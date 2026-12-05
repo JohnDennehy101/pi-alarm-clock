@@ -7,8 +7,8 @@ import (
 
 type playAudioRequest struct {
 	Type     string `json:"type"`
-	Station  string `json:"station,omitempty"`
-	Filename string `json:"filename,omitempty"`
+	Station  string `json:"station"`
+	Filename string `json:"filename"`
 }
 
 func (a *API) playAudio(w http.ResponseWriter, r *http.Request) {

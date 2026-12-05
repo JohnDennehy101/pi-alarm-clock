@@ -59,12 +59,12 @@ func (a *API) connectChromecast(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		DeviceID      string `json:"deviceId,omitempty"`
-		WindowMinutes int    `json:"windowMinutes,omitempty"`
-		StopNumber    string `json:"stopNumber,omitempty"`
-		BoardTimeline string `json:"boardTimeline,omitempty"`
-		BoardIntro    string `json:"boardIntro,omitempty"`
-		SessionStart  string `json:"sessionStart,omitempty"`
+		DeviceID      string `json:"deviceId"`
+		WindowMinutes int    `json:"windowMinutes"`
+		StopNumber    string `json:"stopNumber"`
+		BoardTimeline string `json:"boardTimeline"`
+		BoardIntro    string `json:"boardIntro"`
+		SessionStart  string `json:"sessionStart"`
 	}
 
 	if err := decodeJSON(w, r, &request); err != nil {
@@ -72,12 +72,9 @@ func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deviceID := strings.TrimSpace(request.DeviceID)
-	if deviceID == "" {
-		if deviceID = a.services.Chromecast.SelectedDevice(); deviceID == "" {
-			writeError(w, http.StatusBadRequest, "deviceId is required")
-			return
-		}
+	deviceID, ok := a.chromecastDeviceID(w, request.DeviceID)
+	if !ok {
+		return
 	}
 
 	if request.WindowMinutes < 0 || request.WindowMinutes > maxDisplayWindowMinutes {
@@ -163,9 +160,24 @@ func boardSessionStartForResponse(sessionStart time.Time) string {
 	return sessionStart.Truncate(time.Minute).Format(time.RFC3339)
 }
 
+// chromecastDeviceID resolves the explicit request deviceId, falling
+// back to the currently selected device. ok is false after the error
+// response has been written.
+func (a *API) chromecastDeviceID(w http.ResponseWriter, requestDeviceID string) (string, bool) {
+	deviceID := strings.TrimSpace(requestDeviceID)
+	if deviceID == "" {
+		deviceID = a.services.Chromecast.SelectedDevice()
+	}
+	if deviceID == "" {
+		writeError(w, http.StatusBadRequest, "deviceId is required")
+		return "", false
+	}
+	return deviceID, true
+}
+
 func (a *API) stopChromecastBoard(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		DeviceID string `json:"deviceId,omitempty"`
+		DeviceID string `json:"deviceId"`
 	}
 
 	if err := decodeJSON(w, r, &request); err != nil {
@@ -173,12 +185,9 @@ func (a *API) stopChromecastBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deviceID := strings.TrimSpace(request.DeviceID)
-	if deviceID == "" {
-		if deviceID = a.services.Chromecast.SelectedDevice(); deviceID == "" {
-			writeError(w, http.StatusBadRequest, "deviceId is required")
-			return
-		}
+	deviceID, ok := a.chromecastDeviceID(w, request.DeviceID)
+	if !ok {
+		return
 	}
 
 	if err := a.services.Chromecast.StopBoard(r.Context(), deviceID); err != nil {
