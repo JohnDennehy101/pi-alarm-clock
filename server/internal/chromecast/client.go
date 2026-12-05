@@ -215,6 +215,24 @@ func (c *Client) LoadImage(ctx context.Context, uri string) error {
 	return nil
 }
 
+// LoadVideo plays a silent mp4 clip through the Default Media Receiver,
+// mirroring LoadVideo duration handling in the board cast loop.
+func (c *Client) LoadVideo(ctx context.Context, uri string) error {
+	if uri == "" {
+		return fmt.Errorf("video URI cannot be empty")
+	}
+
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	if err := c.app.Load(uri, 0, "video/mp4", false, true, false); err != nil {
+		return fmt.Errorf("loading video on Chromecast: %w", err)
+	}
+
+	return nil
+}
+
 func (c *Client) Stop() error {
 	if err := c.app.Stop(); err != nil {
 		return fmt.Errorf("stopping Chromecast: %w", err)

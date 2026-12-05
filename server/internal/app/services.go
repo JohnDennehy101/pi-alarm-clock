@@ -18,6 +18,7 @@ type Services struct {
 	Chromecast *ChromecastService
 	Weather    *WeatherService
 	Board      *BoardService
+	Calendar   *CalendarService
 	Audio      *audio.AudioManager
 	Alarm      *AlarmService
 	Executor   *AlarmExecutor
@@ -93,7 +94,12 @@ func NewServices(
 		Alarm:   NewAlarmService(cfg.AlarmRepository),
 	}
 
+	calendar := NewCalendarService(cfg.DataDir)
+	services.Board.SetCalendar(calendar)
+	services.Calendar = calendar
+
 	services.Chromecast.setBusStopNumber(cfg.BusBoard.StopNumber)
+	services.Chromecast.setFestiveLighting(services.Hue, calendar.FestiveLightingFor)
 
 	services.Executor = NewAlarmExecutor(
 		services.Sonos,
@@ -134,6 +140,7 @@ func (s *Services) initMedia(
 	}
 
 	s.Board.setRenderer(boardRenderer)
+	boardRenderer.SetCalendarSource(s.Board.LiveCalendarView)
 }
 
 func (s *Services) initBoardURL(mediaPort int) {

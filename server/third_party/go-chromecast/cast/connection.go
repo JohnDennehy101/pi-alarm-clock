@@ -73,7 +73,10 @@ func (c *Connection) Start(addr string, port int) error {
 }
 
 func (c *Connection) Close() error {
-	// TODO: nothing here is concurrent safe, fix?
+	// Pi Alarm Clock local patch: Start() can fail mid-dial (device
+	// unreachable), leaving no TLS connection to close - callers still
+	// Close() to release the application resources, and closing a nil
+	// conn panicked, taking the caller's goroutine down with it.
 	c.connected = false
 	if c.cancel != nil {
 		c.cancel()
@@ -81,6 +84,9 @@ func (c *Connection) Close() error {
 	defer c.closeChanOnce.Do(func() {
 		close(c.recvMsgChan)
 	})
+	if c.conn == nil {
+		return nil
+	}
 	return c.conn.Close()
 }
 

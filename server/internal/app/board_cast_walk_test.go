@@ -80,7 +80,7 @@ func TestTimelineWalkAlarmBoardSession(t *testing.T) {
 		{8, display.PanelWeather, 8},
 		{9, display.PanelWeather, 9},
 		{10, display.PanelBus, 0},         // intro over: schedule
-		{11, display.PanelBusMap, 0},     // map
+		{11, display.PanelBusMap, 0},      // map
 		{12, display.PanelBusProgress, 0}, // progress, refreshing every 15s
 		{12.25, display.PanelBusProgress, 1},
 		{12.5, display.PanelBusProgress, 2},

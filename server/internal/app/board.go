@@ -83,7 +83,7 @@ func parseScheduleEntry(entry string) ([]BoardSegment, error) {
 	}
 
 	if strings.Contains(entry, "{") {
-		return parseBusGroupEntry(entry)
+		return parseViewGroupEntry(entry)
 	}
 
 	name, minutesValue, found := strings.Cut(entry, ":")
@@ -104,13 +104,34 @@ func parseScheduleEntry(entry string) ([]BoardSegment, error) {
 	return []BoardSegment{{Panel: panel, Minutes: minutes}}, nil
 }
 
-func parseBusGroupEntry(entry string) ([]BoardSegment, error) {
+var boardGroupViews = map[string]func(name string) (display.Panel, error){
+	"bus":      ParseBusView,
+	"calendar": ParseCalendarView,
+}
+
+func ParseCalendarView(name string) (display.Panel, error) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "", "grid":
+		return display.PanelCalendarGrid, nil
+	case "countdown":
+		return display.PanelCalendarCountdown, nil
+	case "reveal":
+		return display.PanelCalendarReveal, nil
+	case "content":
+		return display.PanelCalendarContent, nil
+	default:
+		return display.PanelWeather, fmt.Errorf("unknown calendar board view %q", name)
+	}
+}
+
+func parseViewGroupEntry(entry string) ([]BoardSegment, error) {
 	open := strings.Index(entry, "{")
 	if open < 0 || !strings.HasSuffix(entry, "}") {
 		return nil, fmt.Errorf("invalid board schedule entry %q", entry)
 	}
 
-	if err := parseBusGroupHeader(entry[:open], entry); err != nil {
+	parse, err := parseViewGroupHeader(entry[:open], entry)
+	if err != nil {
 		return nil, err
 	}
 
@@ -118,7 +139,7 @@ func parseBusGroupEntry(entry string) ([]BoardSegment, error) {
 	var segments []BoardSegment
 
 	for _, view := range splitScheduleEntries(views) {
-		seg, err := parseBusGroupView(entry, view)
+		seg, err := parseViewGroupView(entry, view, parse)
 		if err != nil {
 			return nil, err
 		}
@@ -133,27 +154,34 @@ func parseBusGroupEntry(entry string) ([]BoardSegment, error) {
 	return segments, nil
 }
 
-func parseBusGroupHeader(prefix, fullEntry string) error {
+func parseViewGroupHeader(prefix, fullEntry string) (func(string) (display.Panel, error), error) {
 	name, remainder, found := strings.Cut(prefix, ":")
 	if !found || strings.TrimSpace(remainder) != "" {
-		return fmt.Errorf("invalid board schedule entry %q", fullEntry)
+		return nil, fmt.Errorf("invalid board schedule entry %q", fullEntry)
 	}
 
 	name = strings.TrimSpace(name)
-	if name != "bus" {
-		return fmt.Errorf("board view groups are only supported for bus, not %q", name)
+	parse, ok := boardGroupViews[name]
+	if !ok {
+		return nil, fmt.Errorf(
+			"unknown board view group %q (supported: bus, calendar)",
+			name,
+		)
 	}
 
-	return nil
+	return parse, nil
 }
 
-func parseBusGroupView(entry, view string) (BoardSegment, error) {
+func parseViewGroupView(
+	entry, view string,
+	parse func(string) (display.Panel, error),
+) (BoardSegment, error) {
 	viewName, minutesValue, found := strings.Cut(view, ":")
 	if !found {
 		return BoardSegment{}, fmt.Errorf("invalid board schedule entry %q", entry)
 	}
 
-	panel, err := ParseBusView(viewName)
+	panel, err := parse(viewName)
 	if err != nil {
 		return BoardSegment{}, err
 	}
@@ -222,6 +250,8 @@ type BoardService struct {
 	renderer   *display.BoardRenderer
 	boardsRoot string
 	baseURL    string
+	calendar   *CalendarService
+	video      *videoStore
 
 	timetable    *bus.Timetable
 	realtime     *BusRealtimeService
@@ -234,6 +264,8 @@ type BoardProvider interface {
 	ResolveTimeline(order string) (*Timeline, error)
 	ResolveTimelineForCast(order, intro string) (*Timeline, error)
 	BoardURLForTimeline(context.Context, BoardRenderRequest, string) (string, error)
+	BoardVideoURLForTimeline(context.Context, BoardRenderRequest) (string, error)
+	PrewarmVideoForTimeline(context.Context, BoardRenderRequest) error
 }
 
 type BoardTimelineConfig struct {
@@ -260,6 +292,7 @@ func NewBoardService(
 		timeline:     timeline,
 		catalog:      cfg.Catalog,
 		timelinePath: cfg.TimelinePath,
+		video:        newVideoStore(),
 	}
 }
 
@@ -301,6 +334,13 @@ func (b *BoardService) setRenderer(renderer *display.BoardRenderer) {
 	defer b.mu.Unlock()
 
 	b.renderer = renderer
+}
+
+func (b *BoardService) SetCalendar(calendar *CalendarService) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.calendar = calendar
 }
 
 func (b *BoardService) Configure(renderer *display.BoardRenderer, baseURL string) {
@@ -376,7 +416,7 @@ func (b *BoardService) BoardURLForTimeline(
 
 	slot := state.timeline.At(sessionStart, renderTime)
 
-	view, err := b.buildBoardView(ctx, stopNumber, renderTime, slot)
+	view, err := b.buildBoardView(ctx, stopNumber, sessionStart, renderTime, slot, state.timeline)
 	if err != nil {
 		return "", err
 	}
@@ -423,11 +463,32 @@ func (b *BoardService) loadRenderState(timeline *Timeline) (boardRenderState, er
 	return state, nil
 }
 
+func (b *BoardService) loadTimelineState(timeline *Timeline) (boardRenderState, error) {
+	b.mu.Lock()
+	state := boardRenderState{
+		boardsRoot: b.boardsRoot,
+		baseURL:    b.baseURL,
+		timeline:   timeline,
+	}
+	if state.timeline == nil {
+		state.timeline = b.timeline
+	}
+	b.mu.Unlock()
+
+	if state.timeline == nil {
+		return boardRenderState{}, fmt.Errorf("board timeline is not configured")
+	}
+
+	return state, nil
+}
+
 func (b *BoardService) buildBoardView(
 	ctx context.Context,
 	stopNumber string,
+	sessionStart time.Time,
 	renderTime time.Time,
 	slot BoardSlot,
+	timeline *Timeline,
 ) (display.BoardView, error) {
 	view := display.BoardView{Panel: slot.Panel}
 
@@ -450,10 +511,33 @@ func (b *BoardService) buildBoardView(
 			return display.BoardView{}, fmt.Errorf("loading bus progress: %w", err)
 		}
 		view.Progress = progress
+	case display.PanelCalendarCountdown:
+		if b.calendar != nil {
+			remaining := timeline.StepRemaining(sessionStart, renderTime, slot)
+			view.Calendar = b.calendar.CountdownView(renderTime, remaining)
+		}
+	case display.PanelCalendarGrid:
+		if b.calendar != nil {
+			view.Calendar = b.calendar.GridView(renderTime)
+		}
+	case display.PanelCalendarReveal:
+		if b.calendar != nil {
+			stage := min(
+				int(timeline.StepElapsed(sessionStart, renderTime, slot)/degradedVideoRefresh),
+				calendarRevealStages-1,
+			)
+			view.Calendar = b.calendar.RevealView(ctx, renderTime, stage)
+		}
+	case display.PanelCalendarContent:
+		if b.calendar != nil {
+			view.Calendar = b.calendar.ContentView(ctx, renderTime)
+		}
 	}
 
 	return view, nil
 }
+
+const calendarRevealStages = 4
 
 func (b *BoardService) approachingTrips(
 	stopNumber string,

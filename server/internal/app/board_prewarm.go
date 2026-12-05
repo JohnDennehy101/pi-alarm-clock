@@ -1,0 +1,210 @@
+package app
+
+import (
+	"context"
+	"log"
+	"time"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/scheduler"
+)
+
+const (
+	// boardPrewarmInterval is how often the prewarmer looks for upcoming
+	// alarm board sessions. Warm ticks are no-ops (cache hits), so a short
+	// interval is cheap.
+	boardPrewarmInterval = 15 * time.Minute
+
+	// boardPrewarmLookahead is how far ahead alarm board sessions are
+	// prewarmed. Clips are keyed by their step start, so a morning alarm is
+	// encoded with the correct in-clip clock as early as the previous
+	// midnight. The clip retention (24h) is never hit before use because
+	// the prewarm always happens less than a day ahead.
+	boardPrewarmLookahead = 24 * time.Hour
+)
+
+type alarmLister interface {
+	List(ctx context.Context) ([]alarm.Alarm, error)
+}
+
+type BoardPrewarmer struct {
+	alarms   alarmLister
+	board    *BoardService
+	location *time.Location
+}
+
+func NewBoardPrewarmer(
+	alarms alarmLister,
+	board *BoardService,
+	location *time.Location,
+) *BoardPrewarmer {
+	if location == nil {
+		location = time.Local
+	}
+
+	return &BoardPrewarmer{alarms: alarms, board: board, location: location}
+}
+
+func (p *BoardPrewarmer) Run(ctx context.Context) {
+	p.prewarmOnce(ctx)
+
+	ticker := time.NewTicker(boardPrewarmInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			p.prewarmOnce(ctx)
+		}
+	}
+}
+
+func (p *BoardPrewarmer) prewarmOnce(ctx context.Context) {
+	p.prewarm(ctx, time.Now())
+}
+
+func (p *BoardPrewarmer) prewarm(ctx context.Context, now time.Time) {
+	alarms, err := p.alarms.List(ctx)
+	if err != nil {
+		log.Printf("Board prewarm: listing alarms: %v", err)
+
+		return
+	}
+
+	horizon := now.Add(boardPrewarmLookahead)
+
+	for _, a := range alarms {
+		if !a.Enabled || !a.Chromecast.Enabled {
+			continue
+		}
+
+		occurrence, ok := scheduler.NextOccurrence(a, now, p.location)
+		if !ok {
+			continue
+		}
+
+		for {
+			sessionStart := occurrence.Add(
+				time.Duration(a.Chromecast.DisplayOffsetMinutes) * time.Minute,
+			).Truncate(time.Minute)
+
+			if !sessionStart.Before(horizon) {
+				break
+			}
+
+			p.board.PrewarmAlarmBoard(
+				ctx,
+				sessionStart,
+				a.Chromecast.BoardTimeline,
+				a.Chromecast.BoardIntro,
+			)
+
+			next, ok := scheduler.NextOccurrence(
+				a,
+				occurrence.Add(time.Minute),
+				p.location,
+			)
+			if !ok {
+				break
+			}
+
+			occurrence = next
+		}
+	}
+}
+
+func (b *BoardService) PrewarmAlarmBoard(
+	ctx context.Context,
+	sessionStart time.Time,
+	order, intro string,
+) {
+	if !b.VideoEnabled() {
+		return
+	}
+
+	timeline, err := b.ResolveTimelineForCast(order, intro)
+	if err != nil {
+		log.Printf("Board prewarm: timeline %q + intro %q invalid: %v", order, intro, err)
+
+		if timeline, err = b.ResolveTimelineForCast(order, ""); err != nil {
+			if timeline, err = b.ResolveTimelineForCast("", ""); err != nil {
+				return
+			}
+		}
+	}
+
+	b.prewarmTimelineCycle(ctx, sessionStart, timeline)
+}
+
+func (b *BoardService) prewarmTimelineCycle(
+	ctx context.Context,
+	start time.Time,
+	timeline *Timeline,
+) {
+	if timeline == nil {
+		return
+	}
+
+	span := timeline.IntroTotal() + timeline.Total()
+	if span <= 0 {
+		return
+	}
+
+	seen := map[display.Panel]bool{}
+	now := start
+
+	for now.Before(start.Add(span)) {
+		slot := timeline.At(start, now)
+
+		if slot.Kind == StepKindVideo && !seen[slot.Panel] {
+			seen[slot.Panel] = true
+
+			if err := b.PrewarmVideoForTimeline(ctx, BoardRenderRequest{
+				SessionStart: start,
+				RenderTime:   now,
+				Timeline:     timeline,
+			}); err != nil {
+				log.Printf("Board prewarm: prewarming %s: %v", slot.Panel, err)
+			}
+		}
+
+		boundary := timeline.NextBoundary(start, now)
+		if !boundary.After(now) {
+			return
+		}
+
+		now = boundary
+	}
+}
+
+func (b *BoardService) VideoEnabled() bool {
+	return b.video.enabled()
+}
+
+func (v *videoStore) enabled() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	// Materialise the encoder on demand: a fresh process starts with a
+	// nil encoder, and without this probe the prewarmer's VideoEnabled
+	// check reports false on every tick - silently - until a cast path
+	// happens to probe first. Overnight board clips then never warm and
+	// the alarm session encodes them live, far too late for its intro.
+	if v.encoder == nil {
+		v.encoder = newStoryboardEncoder()
+	}
+
+	if v.encoder == nil {
+		v.probeFailedOnce.Do(func() {
+			log.Printf(
+				"Calendar: %s not found in PATH; board videos disabled, frames keyframes only",
+				ffmpegBinary,
+			)
+		})
+	}
+
+	return v.encoder != nil && !v.unavailable
+}

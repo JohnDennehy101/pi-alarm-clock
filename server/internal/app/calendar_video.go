@@ -1,0 +1,582 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"image"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+)
+
+// ffmpegBinary is the external encode dependency probed on demand.
+const ffmpegBinary = "ffmpeg"
+
+const videoEncoderFailureThreshold = 2
+
+// videoTmpInFlightWindow bounds how recent a clip's .tmp file may be to
+// count as an encode in progress; anything older is a corpse from a
+// killed encode and gets overwritten by a fresh attempt.
+const videoTmpInFlightWindow = 10 * time.Minute
+
+var (
+	// ErrVideoUnavailable reports that video clips cannot be produced (no
+	// ffmpeg, or the encoder failed too often); the caller falls back to
+	// the frames pipeline.
+	ErrVideoUnavailable = errors.New("board video unavailable")
+
+	// ErrVideoEncoding reports that the requested clip is still encoding;
+	// the caller falls back to the frames pipeline for this cycle.
+	ErrVideoEncoding = errors.New("board video is encoding")
+)
+
+// StoryboardEncoder renders a storyboard clip into a silent mp4 at target.
+// Implementations write to a temporary sibling file and rename on success.
+type StoryboardEncoder interface {
+	Encode(
+		ctx context.Context,
+		clip *StoryboardClip,
+		render func(FrameSpec) ([]byte, error),
+		target string,
+	) error
+}
+
+// ffmpegStoryboardEncoder streams frame PNGs into ffmpeg over stdin. Frame
+// buffer bytes are piped as generated; nothing is batched in memory.
+type ffmpegStoryboardEncoder struct{}
+
+// ffmpeg encode recipe: silent, software x264 at a Pi-tolerable preset, and
+// the exact flags the Chromecast Default Media Receiver requires
+// (yuv420p, faststart).
+func (ffmpegStoryboardEncoder) Encode(
+	ctx context.Context,
+	clip *StoryboardClip,
+	render func(FrameSpec) ([]byte, error),
+	target string,
+) error {
+	if clip == nil || len(clip.Frames) == 0 || clip.FPS <= 0 {
+		return fmt.Errorf("storyboard clip is empty")
+	}
+
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return fmt.Errorf("creating video cache dir: %w", err)
+	}
+
+	tmp := target + ".tmp"
+
+	cmd := exec.CommandContext(
+		ctx,
+		ffmpegBinary,
+		"-loglevel", "error",
+		"-f", "image2pipe",
+		"-framerate", strconv.Itoa(clip.FPS),
+		"-i", "-",
+		"-c:v", "libx264",
+		"-preset", "ultrafast",
+		"-tune", "fastdecode",
+		"-crf", "26",
+		"-profile:v", "main",
+		"-pix_fmt", "yuv420p",
+		"-movflags", "+faststart",
+		"-an",
+		"-f", "mp4",
+		"-y",
+		tmp,
+	)
+
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("starting %s: %w", ffmpegBinary, err)
+	}
+
+	writeErr := make(chan error, 1)
+
+	go func() {
+		var frameErr error
+
+		defer func() {
+			_ = stdin.Close()
+			writeErr <- frameErr
+		}()
+
+		for _, spec := range clip.Frames {
+			if frameErr = ctx.Err(); frameErr != nil {
+				return
+			}
+
+			png, err := render(spec)
+			if err != nil {
+				frameErr = err
+
+				return
+			}
+
+			if _, frameErr = stdin.Write(png); frameErr != nil {
+				return
+			}
+		}
+	}()
+
+	waitErr := cmd.Wait()
+
+	if err := <-writeErr; err != nil && waitErr == nil {
+		waitErr = err
+	}
+
+	if waitErr != nil {
+		_ = os.Remove(tmp)
+
+		message := strings.TrimSpace(stderr.String())
+		if message != "" {
+			return fmt.Errorf("%s encode: %s: %w", ffmpegBinary, message, waitErr)
+		}
+
+		return fmt.Errorf("%s encode: %w", ffmpegBinary, waitErr)
+	}
+
+	return os.Rename(tmp, target)
+}
+
+// NewStoryboardEncoder returns the production encoder or nil when ffmpeg is
+// not installed on the host.
+func NewStoryboardEncoder() StoryboardEncoder {
+	if _, err := exec.LookPath(ffmpegBinary); err != nil {
+		return nil
+	}
+
+	return ffmpegStoryboardEncoder{}
+}
+
+// newStoryboardEncoder probes the cast tool once per store and is swappable
+// for tests.
+var newStoryboardEncoder = NewStoryboardEncoder
+
+// prewarmEncodeTimeout bounds one background prewarm encode - including its
+// wait for the prewarm gate - so a hung encode cannot block the queue
+// forever. Generous versus the slowest clip (minutes on the Pi) but short
+// enough to reclaim the gate well inside the prewarm tick interval.
+const prewarmEncodeTimeout = 30 * time.Minute
+
+// videoStore caches encoded clips and single-flights encodes per cache key,
+// with a single global encode lock because the target hardware runs one
+// encode at a time.
+type videoStore struct {
+	encoder StoryboardEncoder
+
+	mu          sync.Mutex
+	encoding    map[string]bool
+	failures    int
+	unavailable bool
+
+	// prewarmGate serialises background prewarm encodes: on the Pi,
+	// concurrent encodes contend for CPU, stretch each other out past
+	// their slot boundaries, and fail together against the failure
+	// threshold. Foreground (cast) encodes are unaffected.
+	prewarmGate chan struct{}
+
+	// probeFailedOnce logs the missing-ffmpeg case once instead of on
+	// every prewarm tick.
+	probeFailedOnce sync.Once
+}
+
+func newVideoStore() *videoStore {
+	return &videoStore{
+		encoding:    map[string]bool{},
+		prewarmGate: make(chan struct{}, 1),
+	}
+}
+
+func (v *videoStore) encoderInstance() (StoryboardEncoder, error) {
+	if v.encoder == nil {
+		v.encoder = newStoryboardEncoder()
+	}
+
+	if v.encoder == nil || v.unavailable {
+		return nil, ErrVideoUnavailable
+	}
+
+	return v.encoder, nil
+}
+
+func (v *videoStore) beginEncode(key string) (func(success bool), error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	if v.unavailable {
+		return nil, ErrVideoUnavailable
+	}
+
+	if v.encoding[key] {
+		return nil, ErrVideoEncoding
+	}
+
+	v.encoding[key] = true
+
+	return func(success bool) {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+
+		delete(v.encoding, key)
+
+		if !success {
+			v.failures++
+			if v.failures >= videoEncoderFailureThreshold {
+				v.unavailable = true
+				log.Printf(
+					"Calendar: board video disabled after %d encode failures; "+
+						"falling back to frames keyframes",
+					v.failures,
+				)
+			}
+
+			return
+		}
+
+		// The threshold counts consecutive failures: a healthy encode
+		// clears it so one transient failure does not arm a much later
+		// disable.
+		v.failures = 0
+	}, nil
+}
+
+// acquirePrewarmSlot blocks until this background encode may run or the
+// context ends.
+func (v *videoStore) acquirePrewarmSlot(ctx context.Context) error {
+	select {
+	case v.prewarmGate <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (v *videoStore) releasePrewarmSlot() {
+	<-v.prewarmGate
+}
+
+// BoardVideoURLForTimeline returns the cast URL of the video slot at the
+// render time, encoding it on first use. It reports ErrVideoUnavailable or
+// ErrVideoEncoding when the frames pipeline should take over this cycle.
+func (b *BoardService) BoardVideoURLForTimeline(
+	ctx context.Context,
+	req BoardRenderRequest,
+) (string, error) {
+	return b.boardVideoURLForTimeline(ctx, req, false)
+}
+
+// PrewarmVideoForTimeline starts a background encode of today's video slots
+// so the alarm hot path hits a warm cache. Callers do not wait for it.
+func (b *BoardService) PrewarmVideoForTimeline(ctx context.Context, req BoardRenderRequest) error {
+	prewarmCtx, cancel := context.WithTimeout(
+		context.WithoutCancel(ctx),
+		prewarmEncodeTimeout,
+	)
+
+	go func() {
+		defer cancel()
+
+		// One background encode at a time (see prewarmGate): queued
+		// slots wait behind the running encode. The 15-minute prewarm
+		// tick and the 24h lookahead absorb the wait.
+		if err := b.video.acquirePrewarmSlot(prewarmCtx); err != nil {
+			log.Printf("Calendar: prewarming board video: %v", err)
+			return
+		}
+
+		defer b.video.releasePrewarmSlot()
+
+		if _, err := b.boardVideoURLForTimeline(prewarmCtx, req, true); err != nil {
+			log.Printf("Calendar: prewarming board video: %v", err)
+		}
+	}()
+
+	return nil
+}
+
+func (b *BoardService) boardVideoURLForTimeline(
+	ctx context.Context,
+	req BoardRenderRequest,
+	background bool,
+) (string, error) {
+	state, err := b.loadRenderState(req.Timeline)
+	if err != nil {
+		return "", err
+	}
+
+	renderTime := req.RenderTime.Truncate(time.Second)
+	sessionStart := req.SessionStart.Truncate(time.Minute)
+
+	slot := state.timeline.At(sessionStart, renderTime)
+	if slot.Kind != StepKindVideo {
+		return "", fmt.Errorf(
+			"timeline slot %s at %s is not a video step",
+			slot.Panel,
+			renderTime.Format(time.RFC3339),
+		)
+	}
+
+	// The clip's frames carry the step's own clock: frame N renders at the
+	// step start plus N seconds, so the board clock ticks inside the video
+	// and prewarmed clips stay truthful. The cache key includes the step
+	// start so a clip encoded for one play time is never reused at another.
+	stepStart := renderTime.Add(-state.timeline.StepElapsed(sessionStart, renderTime, slot))
+
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+
+	duration := state.timeline.Duration(slot)
+
+	clip, err := storyboardForSlot(slot, duration)
+	if err != nil {
+		return "", err
+	}
+
+	if b.calendar == nil {
+		return "", fmt.Errorf("calendar service is not configured")
+	}
+
+	// Resolve the day content first: the first request of a date creates
+	// the ledger assignment, and the cache key must include it so the clip
+	// and its key agree.
+	if _, err := b.calendar.DayContent(ctx, stepStart); err != nil {
+		log.Printf("Calendar: resolving day content for video cache key: %v", err)
+	}
+
+	key, err := b.videoCacheKey(state, slot, clip, stepStart)
+	if err != nil {
+		return "", err
+	}
+
+	videoDir := filepath.Join(state.boardsRoot, "videos")
+	target := filepath.Join(videoDir, key+".mp4")
+
+	if _, err := os.Stat(target); err == nil {
+		return videoURL(state.baseURL, key), nil
+	}
+
+	if background {
+		// A fresh .tmp means an encode is in flight (the in-memory
+		// single-flight map normally catches this first). An old .tmp is
+		// a corpse from a killed encode (container restart mid-write):
+		// re-encode rather than waiting forever for a writer that no
+		// longer exists — the new encode overwrites the corpse.
+		if info, err := os.Stat(target + ".tmp"); err == nil &&
+			time.Since(info.ModTime()) < videoTmpInFlightWindow {
+			return "", ErrVideoEncoding
+		}
+	}
+
+	encoder, err := b.video.encoderInstance()
+	if err != nil {
+		return "", err
+	}
+
+	done, err := b.video.beginEncode(key)
+	if err != nil {
+		return "", err
+	}
+
+	render, renderErr := b.storyboardRender(ctx, state, stepStart, slot)
+	if renderErr != nil {
+		done(true)
+
+		return "", renderErr
+	}
+
+	encodeStart := time.Now()
+
+	encodeErr := encoder.Encode(ctx, clip, render, target)
+	done(encodeErr == nil)
+
+	if encodeErr != nil {
+		return "", fmt.Errorf("encoding board video %s: %w", key, encodeErr)
+	}
+
+	log.Printf(
+		"Calendar: encoded board video %s in %s (%d frames at %d fps)",
+		key,
+		time.Since(encodeStart).Round(time.Millisecond),
+		len(clip.Frames),
+		clip.FPS,
+	)
+
+	return videoURL(state.baseURL, key), nil
+}
+
+func videoURL(baseURL, key string) string {
+	return fmt.Sprintf("%s/videos/%s.mp4", baseURL, key)
+}
+
+// videoCacheKeyForRequest resolves the cache key a render request would
+// use, for tests and introspection.
+func (b *BoardService) videoCacheKeyForRequest(
+	ctx context.Context,
+	timeline *Timeline,
+	at time.Time,
+) (string, error) {
+	state, err := b.loadTimelineState(timeline)
+	if err != nil {
+		return "", err
+	}
+
+	renderTime := at.Truncate(time.Second)
+	sessionStart := at.Truncate(time.Minute)
+	slot := state.timeline.At(sessionStart, renderTime)
+
+	stepStart := renderTime.Add(-state.timeline.StepElapsed(sessionStart, renderTime, slot))
+
+	if _, err := b.calendar.DayContent(ctx, stepStart); err != nil {
+		log.Printf("Calendar: resolving day content for video cache key: %v", err)
+	}
+
+	clip, err := storyboardForSlot(slot, state.timeline.Duration(slot))
+	if err != nil {
+		return "", err
+	}
+
+	return b.videoCacheKey(state, slot, clip, stepStart)
+}
+
+// videoCacheKey identifies one clip: the step's start moment (the clip's
+// frames carry that clock), the panel, and the content/theme/recipe inputs.
+func (b *BoardService) videoCacheKey(
+	state boardRenderState,
+	slot BoardSlot,
+	clip *StoryboardClip,
+	stepStart time.Time,
+) (string, error) {
+	resolved, err := b.calendar.resolve()
+	if err != nil {
+		return "", err
+	}
+
+	date := stepStart.Format("2006-01-02")
+
+	content := ""
+	if entry, ok := resolved.Entries[date]; ok {
+		content = entry.Image + "|" + entry.Message
+	} else if name, ok := b.calendar.assignmentFor(date); ok {
+		content = name
+	}
+
+	grid := b.calendar.gridData(stepStart)
+	theme := b.calendar.themeFor(stepStart)
+
+	summary := fmt.Sprintf(
+		"%s|%d|%d-%d-%d|%d|%02x%02x%02x|%d|%s|%s|%s|%d",
+		slot.Panel.String(),
+		clip.FPS,
+		grid.Year,
+		grid.Month,
+		grid.Today,
+		grid.Style,
+		theme.Accent.R,
+		theme.Accent.G,
+		theme.Accent.B,
+		theme.Style,
+		normaliserVersion,
+		stepStart.Format(time.RFC3339),
+		content,
+		len(clip.Frames),
+	)
+
+	hash := fnv.New64a()
+	hash.Write([]byte(summary))
+
+	return fmt.Sprintf(
+		"%s-%s-%s",
+		stepStart.Format("2006-01-02-150405"),
+		slot.Panel,
+		strconv.FormatUint(hash.Sum64(), 16),
+	), nil
+}
+
+// storyboardRender builds per-frame CalendarViews from cached day data and
+// renders them as PNGs. The step start is the clip's clock base: frame N
+// renders at stepStart + N seconds so the board clock ticks inside the
+// video and prewarmed clips show the times the step will actually play.
+func (b *BoardService) storyboardRender(
+	ctx context.Context,
+	state boardRenderState,
+	stepStart time.Time,
+	slot BoardSlot,
+) (func(FrameSpec) ([]byte, error), error) {
+	grid := b.calendar.gridData(stepStart)
+	theme := b.calendar.themeFor(stepStart)
+
+	var (
+		dayImage image.Image
+		title    string
+		message  string
+	)
+
+	if content, err := b.calendar.DayContent(ctx, stepStart); err != nil {
+		log.Printf("Calendar: loading storyboard day content: %v", err)
+	} else if content != nil {
+		dayImage = content.Image
+		title = content.Title
+		message = content.Message
+	}
+
+	renderer := state.renderer
+
+	return func(spec FrameSpec) ([]byte, error) {
+		frameNow := stepStart.Add(time.Duration(spec.Phase * float64(time.Second)))
+
+		view := &display.CalendarView{Theme: theme, Phase: spec.Phase}
+
+		switch spec.Scene {
+		case display.CalendarSceneCountdownTick:
+			view.Scene = spec.Scene
+			view.Countdown = &display.CalendarCountdown{
+				Grid:    *grid,
+				Seconds: spec.Seconds,
+			}
+		case display.CalendarSceneFinalCount:
+			view.Scene = spec.Scene
+			view.Progress = spec.Progress
+			view.Countdown = &display.CalendarCountdown{Seconds: spec.Seconds}
+		case display.CalendarSceneDoorsFocus, display.CalendarSceneDoorsOpen:
+			view.Scene = spec.Scene
+			view.Progress = spec.Progress
+			view.Reveal = &display.CalendarReveal{
+				Grid:    *grid,
+				Image:   dayImage,
+				Title:   title,
+				Message: message,
+			}
+		case display.CalendarSceneSettle:
+			view.Scene = spec.Scene
+			view.Content = &display.CalendarContent{
+				Image:   dayImage,
+				Title:   title,
+				Message: message,
+			}
+		default:
+			return nil, fmt.Errorf("unknown storyboard scene %d", spec.Scene)
+		}
+
+		return renderer.RenderBoard(ctx, frameNow, display.BoardView{
+			Panel:    slot.Panel,
+			Calendar: view,
+		})
+	}, nil
+}

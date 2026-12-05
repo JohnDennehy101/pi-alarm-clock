@@ -31,6 +31,8 @@ func saveBoardImage(sessionDir string, name string, png []byte) error {
 }
 
 func pruneOldSessions(boardsRoot string) {
+	pruneOldBoardClips(boardsRoot)
+
 	entries, err := os.ReadDir(boardsRoot)
 	if err != nil {
 		return
@@ -40,6 +42,30 @@ func pruneOldSessions(boardsRoot string) {
 
 	for _, entry := range entries {
 		pruneSessionEntry(boardsRoot, entry, cutoff)
+	}
+}
+
+func pruneOldBoardClips(boardsRoot string) {
+	videoDir := filepath.Join(boardsRoot, "videos")
+
+	entries, err := os.ReadDir(videoDir)
+	if err != nil {
+		return
+	}
+
+	cutoff := time.Now().Add(-boardSessionsMaxAge)
+
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+
+		info, err := entry.Info()
+		if err != nil || !info.ModTime().Before(cutoff) {
+			continue
+		}
+
+		_ = os.Remove(filepath.Join(videoDir, entry.Name()))
 	}
 }
 

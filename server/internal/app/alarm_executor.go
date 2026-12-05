@@ -78,6 +78,7 @@ func (e *AlarmExecutor) StartBoardDisplay(
 			"",
 			a.Chromecast.BoardTimeline,
 			a.Chromecast.BoardIntro,
+			time.Time{},
 		); err != nil {
 			log.Printf(
 				"alarm %s: displaying Chromecast board failed: %v",

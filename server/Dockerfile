@@ -16,7 +16,9 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 
 FROM alpine:3.22
 
-RUN apk add --no-cache ca-certificates tzdata
+# ffmpeg is required by the calendar storyboard encoder (board videos).
+# Without it the board degrades to fallback keyframes.
+RUN apk add --no-cache ca-certificates tzdata ffmpeg
 
 COPY --from=build /out/pi-alarm-api /usr/local/bin/pi-alarm-api
 

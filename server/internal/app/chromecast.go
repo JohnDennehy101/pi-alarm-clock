@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecast"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
 const (
@@ -41,6 +43,9 @@ type ChromecastService struct {
 
 	boardProvider BoardProvider
 	busStopNumber string
+
+	hue           *HueService
+	festiveLights func(time.Time) ([]string, int, bool)
 }
 
 type persistedCastSelection struct {
@@ -54,6 +59,20 @@ func NewChromecastService(persistPath string) *ChromecastService {
 	return &ChromecastService{
 		persistPath: persistPath,
 	}
+}
+
+// setFestiveLighting wires the optional Hue ceremony lighting: when a board
+// session starts whose intro includes calendar steps, the active theme's
+// configured lights glow for the intro duration.
+func (s *ChromecastService) setFestiveLighting(
+	hue *HueService,
+	resolver func(time.Time) ([]string, int, bool),
+) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.hue = hue
+	s.festiveLights = resolver
 }
 
 func (s *ChromecastService) setBoardProvider(provider BoardProvider) {
@@ -163,8 +182,24 @@ func (s *ChromecastService) Status() ChromecastStatus {
 
 func recoverCastPanic(scope string) {
 	if r := recover(); r != nil {
-		log.Printf("Chromecast: recovered from panic in %s: %v", scope, r)
+		// The stack is the only way to localise a cast panic: the cast
+		// client and the forked go-chromecast library both hide
+		// failures behind a bare recovered error otherwise.
+		log.Printf("Chromecast: recovered from panic in %s: %v\n%s", scope, r, debug.Stack())
 	}
+}
+
+// boardSessionStart resolves when a board session starts: the current
+// minute by default, or an explicitly provided moment. An explicit start
+// recasts a session at its original time - the prewarmer keys board videos
+// by the truncated session start, so a recast that reuses it hits the warm
+// cache instead of encoding fresh clips.
+func boardSessionStart(sessionStart time.Time) time.Time {
+	if sessionStart.IsZero() {
+		return time.Now().Truncate(time.Minute)
+	}
+
+	return sessionStart.Truncate(time.Minute)
 }
 
 func (s *ChromecastService) CastBoard(
@@ -174,6 +209,7 @@ func (s *ChromecastService) CastBoard(
 	stopNumber string,
 	order string,
 	intro string,
+	sessionStart time.Time,
 ) error {
 	timeline, err := s.timelineFor(order, intro)
 	if err != nil {
@@ -184,7 +220,7 @@ func (s *ChromecastService) CastBoard(
 		windowMinutes = 1
 	}
 
-	start := time.Now().Truncate(time.Minute)
+	start := boardSessionStart(sessionStart)
 
 	firstURL, err := s.boardURL(ctx, start, start, stopNumber, timeline)
 	if err != nil {
@@ -195,6 +231,8 @@ func (s *ChromecastService) CastBoard(
 	if err != nil {
 		return err
 	}
+
+	s.playInitialBoardVideo(ctx, client, start, timeline)
 
 	if windowMinutes == 1 {
 		return client.Close()
@@ -228,6 +266,7 @@ func (s *ChromecastService) RunBoardCast(
 	stopNumber string,
 	order string,
 	intro string,
+	sessionStart time.Time,
 ) error {
 	if windowMinutes <= 0 {
 		windowMinutes = chromecastDefaultDisplayDurationMinutes
@@ -255,7 +294,7 @@ func (s *ChromecastService) RunBoardCast(
 		}
 	}
 
-	start := time.Now().Truncate(time.Minute)
+	start := boardSessionStart(sessionStart)
 
 	firstURL, err := s.boardURL(ctx, start, start, stopNumber, timeline)
 	if err != nil {
@@ -268,6 +307,8 @@ func (s *ChromecastService) RunBoardCast(
 	}
 
 	defer client.Close()
+
+	s.playInitialBoardVideo(ctx, client, start, timeline)
 
 	return s.refreshBoardCast(
 		ctx,
@@ -317,7 +358,13 @@ func (s *ChromecastService) refreshBoardCast(
 	)
 
 	now := time.Now()
-	lastLaunched := start
+	// The receiver app launched with this session's connection, not at the
+	// session start - a recast of an old start must not count that age
+	// against it or the refresh restart fires immediately.
+	lastLaunched := now
+
+	s.prewarmBoardVideos(ctx, start, timeline)
+	s.startFestiveLighting(ctx, start, timeline)
 
 	for now.Before(deadline) {
 		boundary := timeline.NextBoundary(start, now)
@@ -340,13 +387,24 @@ func (s *ChromecastService) refreshBoardCast(
 			break
 		}
 
-		// A Chromecast returns the screen to its backdrop after roughly
-		// 10 minutes of a cast session whose media never actively plays
-		// - and the Default Media Receiver parks image loads in a
-		// PAUSED session that ignores PLAY. Restarting the receiver app
-		// just before that threshold resets the device timer: stop the
-		// app, reconnect and let the next load re-launch it.
-		if now.Sub(lastLaunched) >= castSessionRefreshInterval {
+		slot := timeline.At(start, now)
+
+		// Video slots cast one clip and play it until the step boundary.
+		// Active playback also keeps the receiver away from its backdrop,
+		// so the periodic receiver restart only applies to frames slots.
+		if slot.Kind == StepKindVideo {
+			if s.loadBoardVideo(ctx, client, start, now, timeline) {
+				lastLaunched = now
+
+				continue
+			}
+		} else if now.Sub(lastLaunched) >= castSessionRefreshInterval {
+			// A Chromecast returns the screen to its backdrop after roughly
+			// 10 minutes of a cast session whose media never actively plays
+			// - and the Default Media Receiver parks image loads in a
+			// PAUSED session that ignores PLAY. Restarting the receiver app
+			// just before that threshold resets the device timer: stop the
+			// app, reconnect and let the next load re-launch it.
 			log.Printf(
 				"Chromecast: board session %s: cast session age %s, restarting receiver app",
 				start.Format("15:04"),
@@ -407,6 +465,190 @@ func (s *ChromecastService) refreshBoardCast(
 	return nil
 }
 
+// playInitialBoardVideo replaces the opening frames keyframe with the video
+// clip when the cast lands on a video slot. The slot is resolved at cast
+// time rather than session start so a recast of an ongoing session resumes
+// its current step instead of replaying the opening clip.
+func (s *ChromecastService) playInitialBoardVideo(
+	ctx context.Context,
+	client *chromecast.Client,
+	start time.Time,
+	timeline *Timeline,
+) {
+	s.mu.Lock()
+	provider := s.boardProvider
+	s.mu.Unlock()
+
+	if provider == nil {
+		return
+	}
+
+	now := time.Now()
+
+	slot := timeline.At(start, now)
+	if slot.Kind != StepKindVideo {
+		return
+	}
+
+	videoURL, err := provider.BoardVideoURLForTimeline(ctx, BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   now,
+		Timeline:     timeline,
+	})
+	if err != nil {
+		// Sentinels (encoder unavailable, encode in flight) are logged
+		// too: they are why a session opens on the frames keyframe, and
+		// silencing them turns a diagnosable fallback invisible.
+		log.Printf("Chromecast: opening board video unavailable: %v", err)
+
+		return
+	}
+
+	if err := client.LoadVideo(ctx, castURL(videoURL)); err != nil {
+		log.Printf("Chromecast: loading opening board video failed: %v", err)
+	}
+}
+
+// loadBoardVideo casts the video clip for the current slot, returning true
+// when the clip was loaded. On any failure the caller falls back to the
+// frames pipeline, so the board never goes blank mid-sequence.
+func (s *ChromecastService) loadBoardVideo(
+	ctx context.Context,
+	client *chromecast.Client,
+	start time.Time,
+	now time.Time,
+	timeline *Timeline,
+) bool {
+	s.mu.Lock()
+	provider := s.boardProvider
+	s.mu.Unlock()
+
+	if provider == nil {
+		return false
+	}
+
+	videoURL, err := provider.BoardVideoURLForTimeline(ctx, BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   now,
+		Timeline:     timeline,
+	})
+	if err != nil {
+		// Sentinels are logged too (see playInitialBoardVideo): a
+		// silent fallback here is indistinguishable from success.
+		log.Printf("Chromecast: board video unavailable, casting frames: %v", err)
+
+		return false
+	}
+
+	if err := client.LoadVideo(ctx, castURL(videoURL)); err != nil {
+		log.Printf("Chromecast: loading board video failed: %v", err)
+
+		return false
+	}
+
+	log.Printf("Chromecast: board video slot casting %s", videoURL)
+
+	return true
+}
+
+// prewarmBoardVideos walks one full timeline cycle and starts background
+// encodes for every video slot so the alarm hot path hits a warm cache.
+func (s *ChromecastService) prewarmBoardVideos(ctx context.Context,
+	start time.Time,
+	timeline *Timeline,
+) {
+	s.mu.Lock()
+	provider := s.boardProvider
+	s.mu.Unlock()
+
+	if provider == nil {
+		return
+	}
+
+	span := timeline.IntroTotal() + timeline.Total()
+	if span <= 0 {
+		return
+	}
+
+	seen := map[display.Panel]bool{}
+
+	now := start
+	for now.Before(start.Add(span)) {
+		slot := timeline.At(start, now)
+
+		if slot.Kind == StepKindVideo && !seen[slot.Panel] {
+			seen[slot.Panel] = true
+
+			if err := provider.PrewarmVideoForTimeline(ctx, BoardRenderRequest{
+				SessionStart: start,
+				RenderTime:   now,
+				Timeline:     timeline,
+			}); err != nil {
+				log.Printf("Chromecast: prewarming board video failed: %v", err)
+			}
+		}
+
+		boundary := timeline.NextBoundary(start, now)
+		if !boundary.After(now) {
+			return
+		}
+
+		now = boundary
+	}
+}
+
+// startFestiveLighting glows the theme's Hue lights while the calendar
+// ceremony (the board intro) plays, in the colour picked for that day. The
+// board session context ends when the session does, so an early end still
+// restores the lights.
+func (s *ChromecastService) startFestiveLighting(
+	ctx context.Context,
+	start time.Time,
+	timeline *Timeline,
+) {
+	s.mu.Lock()
+	hue := s.hue
+	resolver := s.festiveLights
+	s.mu.Unlock()
+
+	if hue == nil || resolver == nil || !timelineHasCalendarIntro(timeline) {
+		return
+	}
+
+	lights, brightness, ok := resolver(start)
+	if !ok {
+		return
+	}
+
+	go func() {
+		defer recoverCastPanic("festive lighting")
+
+		if err := hue.RunFestiveLighting(
+			ctx,
+			lights,
+			brightness,
+			timeline.IntroTotal(),
+			start,
+		); err != nil {
+			log.Printf("Chromecast: festive lighting during board intro: %v", err)
+		}
+	}()
+}
+
+func timelineHasCalendarIntro(timeline *Timeline) bool {
+	if timeline == nil {
+		return false
+	}
+
+	for _, step := range timeline.Intro {
+		if display.IsCalendarPanel(step.Panel) {
+			return true
+		}
+	}
+
+	return false
+}
+
 func (s *ChromecastService) boardURL(
 	ctx context.Context,
 	sessionStart time.Time,
@@ -446,7 +688,28 @@ func (s *ChromecastService) connectBoardRetry(
 	for attempt := 1; attempt <= loadRetries; attempt++ {
 		client, connectErr := s.connectBoard(ctx, deviceID)
 		if connectErr != nil {
-			return nil, connectErr
+			err = connectErr
+
+			// A device slow to wake from standby can fail the first
+			// dial and be up seconds later; retry rather than losing
+			// the board session to a transient connect failure.
+			if attempt < loadRetries {
+				log.Printf(
+					"Chromecast: board connect failed (attempt %d/%d): %v",
+					attempt,
+					loadRetries,
+					connectErr,
+				)
+
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+
+				case <-time.After(loadRetryDelay):
+				}
+			}
+
+			continue
 		}
 
 		err = client.LoadImage(ctx, castURL(imageURL))

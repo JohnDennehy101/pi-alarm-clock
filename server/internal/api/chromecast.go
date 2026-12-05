@@ -1,8 +1,10 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // maxDisplayWindowMinutes mirrors the app-layer bound on the Chromecast
@@ -62,6 +64,7 @@ func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
 		StopNumber    string `json:"stopNumber,omitempty"`
 		BoardTimeline string `json:"boardTimeline,omitempty"`
 		BoardIntro    string `json:"boardIntro,omitempty"`
+		SessionStart  string `json:"sessionStart,omitempty"`
 	}
 
 	if err := decodeJSON(w, r, &request); err != nil {
@@ -86,6 +89,12 @@ func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
 		request.WindowMinutes = 1
 	}
 
+	sessionStart, err := parseBoardSessionStart(request.SessionStart)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	if err := a.services.Chromecast.CastBoard(
 		r.Context(),
 		deviceID,
@@ -93,6 +102,7 @@ func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
 		strings.TrimSpace(request.StopNumber),
 		strings.TrimSpace(request.BoardTimeline),
 		strings.TrimSpace(request.BoardIntro),
+		sessionStart,
 	); err != nil {
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 		return
@@ -102,7 +112,55 @@ func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
 		"message":       "Board displayed on Chromecast",
 		"deviceId":      deviceID,
 		"windowMinutes": request.WindowMinutes,
+		"sessionStart":  boardSessionStartForResponse(sessionStart),
 	})
+}
+
+func parseBoardSessionStart(value string) (time.Time, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return time.Time{}, nil
+	}
+
+	today := func(at time.Time) time.Time {
+		now := time.Now()
+		return time.Date(
+			now.Year(), now.Month(), now.Day(),
+			at.Hour(), at.Minute(), at.Second(), 0,
+			at.Location(),
+		)
+	}
+
+	for _, layout := range []string{
+		"15:04",
+		"15:04:05",
+		"2006-01-02 15:04",
+		"2006-01-02 15:04:05",
+		time.RFC3339,
+	} {
+		parsed, err := time.ParseInLocation(layout, trimmed, time.Local)
+		if err != nil {
+			continue
+		}
+
+		if layout == "15:04" || layout == "15:04:05" {
+			return today(parsed), nil
+		}
+
+		return parsed, nil
+	}
+
+	return time.Time{}, fmt.Errorf(
+		"sessionStart must be HH:MM, YYYY-MM-DD HH:MM or an RFC3339 timestamp",
+	)
+}
+
+func boardSessionStartForResponse(sessionStart time.Time) string {
+	if sessionStart.IsZero() {
+		return ""
+	}
+
+	return sessionStart.Truncate(time.Minute).Format(time.RFC3339)
 }
 
 func (a *API) stopChromecastBoard(w http.ResponseWriter, r *http.Request) {

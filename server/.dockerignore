@@ -1,3 +1,6 @@
 # Local dev state and secrets must not enter the build context
 .env
 data/
+# Advent images ship to the Pi via deploy.sh (mounted under /data);
+# they are not needed inside the image.
+media/

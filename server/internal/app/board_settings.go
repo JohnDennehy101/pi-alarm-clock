@@ -28,8 +28,9 @@ var (
 var presetNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 type BoardViewSettings struct {
-	DurationSeconds int64 `json:"durationSeconds"`
-	RefreshSeconds  int64 `json:"refreshSeconds"`
+	DurationSeconds int64  `json:"durationSeconds"`
+	RefreshSeconds  int64  `json:"refreshSeconds"`
+	Kind            string `json:"kind"`
 }
 
 type BoardPreset struct {
@@ -47,7 +48,17 @@ type BoardTimelineSettings struct {
 }
 
 func availableViewNames() []string {
-	return []string{"weather", "bus", "schedule", "bus.map", "bus.progress"}
+	return []string{
+		"weather",
+		"bus",
+		"schedule",
+		"bus.map",
+		"bus.progress",
+		"calendar.countdown",
+		"calendar.grid",
+		"calendar.reveal",
+		"calendar.content",
+	}
 }
 
 func canonicalViewName(panel display.Panel) string {
@@ -58,6 +69,14 @@ func canonicalViewName(panel display.Panel) string {
 		return "bus.map"
 	case display.PanelBusProgress:
 		return "bus.progress"
+	case display.PanelCalendarCountdown:
+		return "calendar.countdown"
+	case display.PanelCalendarGrid:
+		return "calendar.grid"
+	case display.PanelCalendarReveal:
+		return "calendar.reveal"
+	case display.PanelCalendarContent:
+		return "calendar.content"
 	default:
 		return "weather"
 	}
@@ -188,6 +207,14 @@ func durationString(d time.Duration) string {
 	return fmt.Sprintf("%ds", d/time.Second)
 }
 
+func stepKindName(kind StepKind) string {
+	if kind == StepKindVideo {
+		return "video"
+	}
+
+	return "frames"
+}
+
 func (c *TimelineCatalog) setViewSettings(
 	name string,
 	duration *time.Duration,
@@ -202,6 +229,10 @@ func (c *TimelineCatalog) setViewSettings(
 		return err
 	}
 
+	if refresh != nil && step.Kind == StepKindVideo {
+		return fmt.Errorf("view %s: kind video cannot set a refreshSeconds", name)
+	}
+
 	if err := applyViewDuration(&step, name, duration); err != nil {
 		return err
 	}
@@ -210,7 +241,7 @@ func (c *TimelineCatalog) setViewSettings(
 		return err
 	}
 
-	if step.Refresh > step.Duration {
+	if step.Kind == StepKindFrames && step.Refresh > step.Duration {
 		return fmt.Errorf(
 			"view %s: refresh %s exceeds duration %s",
 			name,
@@ -236,8 +267,7 @@ func (c *TimelineCatalog) lookupViewStep(name string) (display.Panel, TimelineSt
 
 	step, ok := c.views[panel]
 	if !ok {
-		defaultDuration, defaultRefresh := defaultViewSettings(panel)
-		step = TimelineStep{Duration: defaultDuration, Refresh: defaultRefresh}
+		step = defaultViewSettings(panel)
 	}
 
 	return panel, step, nil
@@ -388,6 +418,7 @@ func (c *TimelineCatalog) settings() BoardTimelineSettings {
 		settings.Views[canonicalViewName(panel)] = BoardViewSettings{
 			DurationSeconds: int64(step.Duration / time.Second),
 			RefreshSeconds:  int64(step.Refresh / time.Second),
+			Kind:            stepKindName(step.Kind),
 		}
 	}
 
@@ -423,6 +454,20 @@ func viewSettingsNode(step TimelineStep) *yaml.Node {
 		node.Content,
 		yamlScalar("duration"),
 		yamlScalar(durationString(step.Duration)),
+	)
+
+	if step.Kind == StepKindVideo {
+		node.Content = append(
+			node.Content,
+			yamlScalar("kind"),
+			yamlScalar("video"),
+		)
+
+		return node
+	}
+
+	node.Content = append(
+		node.Content,
 		yamlScalar("refresh"),
 		yamlScalar(durationString(step.Refresh)),
 	)
@@ -528,8 +573,8 @@ func appendViewNode(
 		return
 	}
 
-	defaultDuration, defaultRefresh := defaultViewSettings(panel)
-	if step.Duration == defaultDuration && step.Refresh == defaultRefresh {
+	defaultStep := defaultViewSettings(panel)
+	if step == defaultStep {
 		return
 	}
 

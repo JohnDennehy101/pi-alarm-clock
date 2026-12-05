@@ -55,6 +55,28 @@ scp -o ControlMaster=auto -o ControlPath="$SSH_CONTROL" -o ControlPersist=1m \
     scp -o ControlMaster=auto -o ControlPath="$SSH_CONTROL" -o ControlPersist=1m \
     "$SERVER_DIR/.env" "$PI_SSH:~/$PI_DIR/.env"
 
+# Calendar config (gitignored data dir) and advent images ship alongside
+# the image: the container mounts ./data as /data, and the calendar service
+# resolves media/images/advent_calendar relative to it.
+if [ -e "$SERVER_DIR/data/calendar/calendar.yml" ]; then
+    echo "==> Copying calendar config"
+    ssh "${SSH_OPTS[@]}" "$PI_SSH" "mkdir -p ~/$PI_DIR/data/calendar"
+    scp -o ControlMaster=auto -o ControlPath="$SSH_CONTROL" -o ControlPersist=1m \
+        "$SERVER_DIR/data/calendar/calendar.yml" "$PI_SSH:~/$PI_DIR/data/calendar/calendar.yml"
+else
+    echo "==> No server/data/calendar/calendar.yml found; skipping calendar config"
+fi
+
+if [ -d "$SERVER_DIR/media/images/advent_calendar" ]; then
+    echo "==> Copying advent images"
+    ssh "${SSH_OPTS[@]}" "$PI_SSH" "mkdir -p ~/$PI_DIR/data/media/images/advent_calendar"
+    scp -r -o ControlMaster=auto -o ControlPath="$SSH_CONTROL" -o ControlPersist=1m \
+        "$SERVER_DIR/media/images/advent_calendar/." \
+        "$PI_SSH:~/$PI_DIR/data/media/images/advent_calendar/"
+else
+    echo "==> No server/media/images/advent_calendar found; skipping advent images"
+fi
+
 echo "==> Loading image and restarting container"
 ssh "${SSH_OPTS[@]}" "$PI_SSH" "cd ~/$PI_DIR \
     && docker load -i pi-alarm-api.tar \

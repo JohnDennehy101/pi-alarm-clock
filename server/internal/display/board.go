@@ -25,14 +25,30 @@ const (
 	hourlySlots = 12
 )
 
+// CalendarSource builds a calendar view payload for live panel rendering.
+// The app layer supplies it so the media endpoint can serve calendar panels
+// without a cast session.
+type CalendarSource func(ctx context.Context, now time.Time, panel Panel) *CalendarView
+
+// IsCalendarPanel reports whether a panel renders from a calendar payload.
+func IsCalendarPanel(panel Panel) bool {
+	switch panel {
+	case PanelCalendarCountdown, PanelCalendarGrid, PanelCalendarReveal, PanelCalendarContent:
+		return true
+	default:
+		return false
+	}
+}
+
 type WeatherService interface {
 	Forecast(ctx context.Context) (*weather.Forecast, error)
 }
 
 type BoardRenderer struct {
-	font    *opentype.Font
-	weather WeatherService
-	basemap BasemapProvider
+	font     *opentype.Font
+	weather  WeatherService
+	basemap  BasemapProvider
+	calendar CalendarSource
 }
 
 type BusDeparture struct {
@@ -51,6 +67,10 @@ const (
 	PanelBus
 	PanelBusMap
 	PanelBusProgress
+	PanelCalendarCountdown
+	PanelCalendarGrid
+	PanelCalendarReveal
+	PanelCalendarContent
 )
 
 func ParsePanel(value string) (Panel, error) {
@@ -63,6 +83,14 @@ func ParsePanel(value string) (Panel, error) {
 		return PanelBusMap, nil
 	case "progress", "track":
 		return PanelBusProgress, nil
+	case "calendar", "grid", "calendar.grid":
+		return PanelCalendarGrid, nil
+	case "calendar.countdown", "countdown":
+		return PanelCalendarCountdown, nil
+	case "calendar.reveal", "reveal":
+		return PanelCalendarReveal, nil
+	case "calendar.content", "content":
+		return PanelCalendarContent, nil
 	default:
 		return PanelWeather, fmt.Errorf("unknown board panel %q", value)
 	}
@@ -76,6 +104,14 @@ func (p Panel) String() string {
 		return "map"
 	case PanelBusProgress:
 		return "progress"
+	case PanelCalendarCountdown:
+		return "calendar.countdown"
+	case PanelCalendarGrid:
+		return "calendar.grid"
+	case PanelCalendarReveal:
+		return "calendar.reveal"
+	case PanelCalendarContent:
+		return "calendar.content"
 	default:
 		return "weather"
 	}
@@ -86,6 +122,7 @@ type BoardView struct {
 	Departures []BusDeparture
 	Map        *MapBoard
 	Progress   *BusProgress
+	Calendar   *CalendarView
 }
 
 func NewBoardRenderer(
@@ -102,6 +139,25 @@ func NewBoardRenderer(
 		weather: weatherClient,
 		basemap: basemapProvider,
 	}, nil
+}
+
+// SetCalendarSource attaches the app-layer calendar payload builder used by
+// the live board endpoint only.
+func (r *BoardRenderer) SetCalendarSource(source CalendarSource) {
+	r.calendar = source
+}
+
+// CalendarViewFor builds a calendar payload for a live panel render.
+func (r *BoardRenderer) CalendarViewFor(
+	ctx context.Context,
+	now time.Time,
+	panel Panel,
+) *CalendarView {
+	if r.calendar == nil || !IsCalendarPanel(panel) {
+		return nil
+	}
+
+	return r.calendar(ctx, now, panel)
 }
 
 func (r *BoardRenderer) face(size float64) font.Face {
@@ -127,7 +183,9 @@ func (r *BoardRenderer) RenderBoard(
 	dc.SetColor(color.RGBA{R: 13, G: 15, B: 20, A: 255})
 	dc.Clear()
 
-	r.drawClock(dc, now)
+	if !view.Calendar.fullBleed() {
+		r.drawClock(dc, now)
+	}
 
 	switch view.Panel {
 	case PanelBus:
@@ -136,6 +194,8 @@ func (r *BoardRenderer) RenderBoard(
 		r.drawBusMap(ctx, dc, view.Map)
 	case PanelBusProgress:
 		r.drawBusProgress(dc, now, view.Progress)
+	case PanelCalendarCountdown, PanelCalendarGrid, PanelCalendarReveal, PanelCalendarContent:
+		r.drawCalendar(dc, now, view.Calendar)
 	default:
 		r.drawWeatherBoard(ctx, dc, now)
 	}

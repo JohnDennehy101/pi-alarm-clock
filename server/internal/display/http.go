@@ -44,8 +44,11 @@ func liveBoard(renderer *BoardRenderer) http.HandlerFunc {
 			panel = parsed
 		}
 
-		png, err := renderer.RenderBoard(r.Context(), time.Now(), BoardView{
-			Panel: panel,
+		now := time.Now()
+
+		png, err := renderer.RenderBoard(r.Context(), now, BoardView{
+			Panel:    panel,
+			Calendar: renderer.CalendarViewFor(r.Context(), now, panel),
 		})
 		if err != nil {
 			http.Error(w, "rendering board failed", http.StatusInternalServerError)

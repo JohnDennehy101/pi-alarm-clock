@@ -63,6 +63,16 @@ func NewRouter(services *app.Services, devices *auth.Store, pairing *PairingHand
 	mux.HandleFunc("PUT /api/v1/board/timeline/presets/{name}", a.updateBoardTimelinePreset)
 	mux.HandleFunc("DELETE /api/v1/board/timeline/presets/{name}", a.deleteBoardTimelinePreset)
 
+	mux.HandleFunc("GET /api/v1/calendar/config", a.getCalendarConfig)
+	mux.HandleFunc("PUT /api/v1/calendar/config/images", a.updateCalendarImages)
+	mux.HandleFunc("GET /api/v1/calendar/day", a.calendarDay)
+	mux.HandleFunc("POST /api/v1/calendar/entries/{date}", a.putCalendarEntry)
+	mux.HandleFunc("DELETE /api/v1/calendar/entries/{date}", a.deleteCalendarEntry)
+	mux.HandleFunc("GET /api/v1/calendar/advent/assignments", a.listAdventAssignments)
+	mux.HandleFunc("PUT /api/v1/calendar/advent/assignments/{date}", a.putAdventAssignment)
+	mux.HandleFunc("POST /api/v1/calendar/video/render", a.renderCalendarVideo)
+	mux.HandleFunc("GET /api/v1/calendar/video/status", a.calendarVideoStatus)
+
 	mux.HandleFunc("GET /api/v1/alarms", a.listAlarms)
 	mux.HandleFunc("POST /api/v1/alarms", a.createAlarm)
 	mux.HandleFunc("GET /api/v1/alarms/{id}", a.getAlarm)

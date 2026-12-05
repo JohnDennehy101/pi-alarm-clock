@@ -14,12 +14,21 @@ import (
 
 const (
 	timelineRefreshFloor = 10 * time.Second
+	degradedVideoRefresh = 10 * time.Second
+)
+
+type StepKind int
+
+const (
+	StepKindFrames StepKind = iota
+	StepKindVideo
 )
 
 type TimelineStep struct {
 	Panel    display.Panel
 	Duration time.Duration
 	Refresh  time.Duration
+	Kind     StepKind
 }
 
 type viewEntry struct {
@@ -182,6 +191,7 @@ type BoardSlot struct {
 	Panel display.Panel
 	Step  int
 	Tick  int
+	Kind  StepKind
 }
 
 func (tl *Timeline) At(start, t time.Time) BoardSlot {
@@ -220,10 +230,16 @@ func slotAtOffset(
 
 	for idx, step := range steps {
 		if remaining < step.Duration {
+			tick := 0
+			if step.Refresh > 0 {
+				tick = int(remaining / step.Refresh)
+			}
+
 			return BoardSlot{
 				Panel: step.Panel,
 				Step:  stepOffset + idx,
-				Tick:  int(remaining / step.Refresh),
+				Tick:  tick,
+				Kind:  step.Kind,
 			}
 		}
 
@@ -271,6 +287,67 @@ func (tl *Timeline) Duration(slot BoardSlot) time.Duration {
 	return tl.Steps[slot.Step-introLen].Duration
 }
 
+func (tl *Timeline) StepElapsed(start, t time.Time, slot BoardSlot) time.Duration {
+	if t.Before(start) || slot.Step < 0 {
+		return 0
+	}
+
+	elapsed := t.Sub(start)
+
+	introLen := len(tl.Intro)
+	if slot.Step < introLen {
+		var stepStart time.Duration
+		for i := 0; i < slot.Step; i++ {
+			stepStart += tl.Intro[i].Duration
+		}
+
+		within := elapsed - stepStart
+		if within > 0 {
+			return min(within, tl.Intro[slot.Step].Duration)
+		}
+
+		return 0
+	}
+
+	loopStep := slot.Step - introLen
+	if loopStep < 0 || loopStep >= len(tl.Steps) {
+		return 0
+	}
+
+	total := tl.Total()
+	if total <= 0 {
+		return 0
+	}
+
+	loopElapsed := elapsed - tl.IntroTotal()
+	if loopElapsed < 0 {
+		loopElapsed = 0
+	}
+
+	offset := loopElapsed % total
+
+	var stepStart time.Duration
+	for i := 0; i < loopStep; i++ {
+		stepStart += tl.Steps[i].Duration
+	}
+
+	within := offset - stepStart
+	if within <= 0 {
+		return 0
+	}
+
+	return min(within, tl.Steps[loopStep].Duration)
+}
+
+func (tl *Timeline) StepRemaining(start, t time.Time, slot BoardSlot) time.Duration {
+	remaining := tl.Duration(slot) - tl.StepElapsed(start, t, slot)
+	if remaining < 0 {
+		return 0
+	}
+
+	return remaining
+}
+
 func (tl *Timeline) NextBoundary(start, t time.Time) time.Time {
 	introTotal := tl.IntroTotal()
 	total := tl.Total()
@@ -314,6 +391,10 @@ func nextBoundaryInSteps(
 			continue
 		}
 
+		if step.Refresh <= 0 {
+			return stepStart + step.Duration
+		}
+
 		nextTick := (remaining/step.Refresh + 1) * step.Refresh
 		if nextTick < step.Duration {
 			return stepStart + nextTick
@@ -325,6 +406,9 @@ func nextBoundaryInSteps(
 	return sectionTotal
 }
 
+const timelineMaxVideoDuration = 5 * time.Minute
+const timelineMaxAnimationSeconds = 15 * time.Second
+
 func (tl *Timeline) validate() error {
 	if len(tl.Steps) == 0 {
 		return fmt.Errorf("board timeline is empty")
@@ -332,33 +416,8 @@ func (tl *Timeline) validate() error {
 
 	for _, steps := range [][]TimelineStep{tl.Intro, tl.Steps} {
 		for i, step := range steps {
-			if step.Duration < time.Second {
-				return fmt.Errorf(
-					"timeline step %d (%s) duration %s is below 1s",
-					i,
-					step.Panel,
-					step.Duration,
-				)
-			}
-
-			if step.Refresh < timelineRefreshFloor {
-				return fmt.Errorf(
-					"timeline step %d (%s) refresh %s is below %s",
-					i,
-					step.Panel,
-					step.Refresh,
-					timelineRefreshFloor,
-				)
-			}
-
-			if step.Refresh > step.Duration {
-				return fmt.Errorf(
-					"timeline step %d (%s) refresh %s exceeds duration %s",
-					i,
-					step.Panel,
-					step.Refresh,
-					step.Duration,
-				)
+			if err := validateStep(step, i); err != nil {
+				return err
 			}
 		}
 	}
@@ -366,12 +425,109 @@ func (tl *Timeline) validate() error {
 	return nil
 }
 
-func defaultViewSettings(panel display.Panel) (duration time.Duration, refresh time.Duration) {
-	if panel == display.PanelBusProgress {
-		return 2 * time.Minute, 25 * time.Second
+func validateStep(step TimelineStep, i int) error {
+	if step.Duration < time.Second {
+		return fmt.Errorf(
+			"timeline step %d (%s) duration %s is below 1s",
+			i,
+			step.Panel,
+			step.Duration,
+		)
 	}
 
-	return 2 * time.Minute, 60 * time.Second
+	if step.Kind == StepKindVideo {
+		if step.Refresh != 0 {
+			return fmt.Errorf(
+				"timeline step %d (%s) is a video step and cannot set a refresh",
+				i,
+				step.Panel,
+			)
+		}
+
+		if step.Duration > timelineMaxVideoDuration {
+			return fmt.Errorf(
+				"timeline step %d (%s) duration %s exceeds the video clip maximum %s",
+				i,
+				step.Panel,
+				step.Duration,
+				timelineMaxVideoDuration,
+			)
+		}
+
+		return nil
+	}
+
+	if step.Refresh < timelineRefreshFloor {
+		return fmt.Errorf(
+			"timeline step %d (%s) refresh %s is below %s",
+			i,
+			step.Panel,
+			step.Refresh,
+			timelineRefreshFloor,
+		)
+	}
+
+	if step.Refresh > step.Duration {
+		return fmt.Errorf(
+			"timeline step %d (%s) refresh %s exceeds duration %s",
+			i,
+			step.Panel,
+			step.Refresh,
+			step.Duration,
+		)
+	}
+
+	return nil
+}
+
+func defaultViewSettings(panel display.Panel) TimelineStep {
+	switch panel {
+	case display.PanelBusProgress:
+		return TimelineStep{
+			Duration: 2 * time.Minute,
+			Refresh:  25 * time.Second,
+		}
+	case display.PanelCalendarCountdown:
+		return TimelineStep{
+			Duration: 2 * time.Minute,
+			Kind:     StepKindVideo,
+		}
+	case display.PanelCalendarReveal:
+		return TimelineStep{
+			Duration: 25 * time.Second,
+			Kind:     StepKindVideo,
+		}
+	case display.PanelCalendarGrid:
+		return TimelineStep{
+			Duration: 2 * time.Minute,
+			Refresh:  60 * time.Second,
+		}
+	case display.PanelCalendarContent:
+		return TimelineStep{
+			Duration: 5 * time.Minute,
+			Refresh:  60 * time.Second,
+		}
+	default:
+		return TimelineStep{
+			Duration: 2 * time.Minute,
+			Refresh:  60 * time.Second,
+		}
+	}
+}
+
+func parseStepKind(value string, viewName string) (StepKind, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "frames":
+		return StepKindFrames, nil
+	case "video":
+		return StepKindVideo, nil
+	default:
+		return StepKindFrames, fmt.Errorf(
+			"view %s: unknown kind %q (expected frames or video)",
+			viewName,
+			value,
+		)
+	}
 }
 
 func panelForViewName(name string) (display.Panel, error) {
@@ -384,6 +540,14 @@ func panelForViewName(name string) (display.Panel, error) {
 		return display.PanelBusMap, nil
 	case "progress", "bus.progress", "track", "bus.track":
 		return display.PanelBusProgress, nil
+	case "calendar", "calendar.grid", "grid":
+		return display.PanelCalendarGrid, nil
+	case "calendar.countdown", "countdown":
+		return display.PanelCalendarCountdown, nil
+	case "calendar.reveal", "reveal":
+		return display.PanelCalendarReveal, nil
+	case "calendar.content", "content":
+		return display.PanelCalendarContent, nil
 	default:
 		return display.PanelWeather, fmt.Errorf("unknown board view %q", name)
 	}
@@ -523,15 +687,34 @@ func (c *TimelineCatalog) validateEntrySettings(entry viewEntry) error {
 		return fmt.Errorf("view %s: duration is below 1s", entry.Name)
 	}
 
-	if entry.Refresh != nil && *entry.Refresh < timelineRefreshFloor {
-		return fmt.Errorf(
-			"view %s: refresh is below %s",
-			entry.Name,
-			timelineRefreshFloor,
-		)
+	if entry.Refresh != nil {
+		if c.viewKind(entry.Name) == StepKindVideo {
+			return fmt.Errorf("view %s: kind video cannot set a refresh", entry.Name)
+		}
+
+		if *entry.Refresh < timelineRefreshFloor {
+			return fmt.Errorf(
+				"view %s: refresh is below %s",
+				entry.Name,
+				timelineRefreshFloor,
+			)
+		}
 	}
 
 	return nil
+}
+
+func (c *TimelineCatalog) viewKind(name string) StepKind {
+	panel, err := panelForViewName(name)
+	if err != nil {
+		return StepKindFrames
+	}
+
+	if step, ok := c.views[panel]; ok {
+		return step.Kind
+	}
+
+	return defaultViewSettings(panel).Kind
 }
 
 func defaultViews() map[display.Panel]TimelineStep {
@@ -542,19 +725,23 @@ func defaultViews() map[display.Panel]TimelineStep {
 		display.PanelBus,
 		display.PanelBusMap,
 		display.PanelBusProgress,
+		display.PanelCalendarCountdown,
+		display.PanelCalendarGrid,
+		display.PanelCalendarReveal,
+		display.PanelCalendarContent,
 	} {
-		duration, refresh := defaultViewSettings(panel)
-
-		views[panel] = TimelineStep{Duration: duration, Refresh: refresh}
+		views[panel] = defaultViewSettings(panel)
 	}
 
 	return views
 }
 
 var builtinPresets = map[string][]string{
-	"default":     {"weather", "bus.map", "bus.schedule", "bus.progress"},
-	"interleaved": {"weather", "bus.map", "weather", "bus.schedule", "weather", "bus.progress"},
-	"bus-focus":   {"bus.map", "bus.schedule", "bus.progress", "weather"},
+	"default":      {"weather", "bus.map", "bus.schedule", "bus.progress"},
+	"interleaved":  {"weather", "bus.map", "weather", "bus.schedule", "weather", "bus.progress"},
+	"bus-focus":    {"bus.map", "bus.schedule", "bus.progress", "weather"},
+	"advent":       {"weather", "bus.schedule", "calendar.grid", "calendar.content"},
+	"advent-intro": {"calendar.countdown", "calendar.reveal", "calendar.content"},
 }
 
 func entriesForNames(names []string) []viewEntry {
@@ -654,12 +841,12 @@ func decodeViewList(node *yaml.Node) ([]viewEntry, error) {
 	entries := make([]viewEntry, 0, len(node.Content))
 
 	for i, item := range node.Content {
-		entry, err := decodeViewEntryNode(item)
+		decoded, err := decodeViewEntryNode(item)
 		if err != nil {
 			return nil, fmt.Errorf("view %d: %w", i+1, err)
 		}
 
-		entries = append(entries, entry)
+		entries = append(entries, decoded...)
 	}
 
 	if len(entries) == 0 {
@@ -669,34 +856,34 @@ func decodeViewList(node *yaml.Node) ([]viewEntry, error) {
 	return entries, nil
 }
 
-func decodeViewEntryNode(item *yaml.Node) (viewEntry, error) {
+func decodeViewEntryNode(item *yaml.Node) ([]viewEntry, error) {
 	switch item.Kind {
 	case yaml.ScalarNode:
 		if item.Tag == "!!null" {
-			return viewEntry{}, fmt.Errorf("expected a view name")
+			return nil, fmt.Errorf("expected a view name")
 		}
 
 		name := strings.TrimSpace(item.Value)
 		if name == "" {
-			return viewEntry{}, fmt.Errorf("expected a view name")
+			return nil, fmt.Errorf("expected a view name")
 		}
 
-		return viewEntry{Name: name}, nil
+		return []viewEntry{{Name: name}}, nil
 	case yaml.MappingNode:
 		return decodeViewEntryMapping(item)
 	default:
-		return viewEntry{}, fmt.Errorf("expected a view name, a view with duration/refresh settings, or a group: view entry")
+		return nil, fmt.Errorf("expected a view name, a view with duration/refresh settings, or a group: view entry")
 	}
 }
 
-func decodeViewEntryMapping(item *yaml.Node) (viewEntry, error) {
+func decodeViewEntryMapping(item *yaml.Node) ([]viewEntry, error) {
 	if len(item.Content) != 2 {
-		return viewEntry{}, fmt.Errorf("expected a single view entry, got %d", len(item.Content)/2)
+		return nil, fmt.Errorf("expected a single view entry, got %d", len(item.Content)/2)
 	}
 
 	name := strings.TrimSpace(item.Content[0].Value)
 	if name == "" {
-		return viewEntry{}, fmt.Errorf("view name is empty")
+		return nil, fmt.Errorf("view name is empty")
 	}
 
 	value := item.Content[1]
@@ -705,49 +892,80 @@ func decodeViewEntryMapping(item *yaml.Node) (viewEntry, error) {
 		return decodeGroupedViewScalar(name, value)
 	case yaml.MappingNode:
 		if isViewSettingsMapping(value) {
-			return viewEntryFromSettings(name, value)
+			return decodeSingleViewSettings(name, value)
 		}
 
 		return decodeGroupedViewSettings(name, value)
 	default:
-		return viewEntry{}, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"view %q: expected a view name, group view, or duration/refresh settings",
 			name,
 		)
 	}
 }
 
-func decodeGroupedViewScalar(prefix string, value *yaml.Node) (viewEntry, error) {
+func decodeSingleViewSettings(name string, value *yaml.Node) ([]viewEntry, error) {
+	entry, err := viewEntryFromSettings(name, value)
+	if err != nil {
+		return nil, err
+	}
+
+	return []viewEntry{entry}, nil
+}
+
+func decodeGroupedViewScalar(prefix string, value *yaml.Node) ([]viewEntry, error) {
 	if value.Tag == "!!null" || strings.TrimSpace(value.Value) == "" {
-		return viewEntry{}, fmt.Errorf("view %q: expected a view name", prefix)
+		return nil, fmt.Errorf("view %q: expected a view name", prefix)
 	}
 
 	// Grouped name: "bus: schedule" resolves to "bus.schedule".
-	return viewEntry{Name: prefix + "." + strings.TrimSpace(value.Value)}, nil
+	return []viewEntry{{Name: prefix + "." + strings.TrimSpace(value.Value)}}, nil
 }
 
-func decodeGroupedViewSettings(prefix string, value *yaml.Node) (viewEntry, error) {
-	// Grouped view with overrides: "bus: schedule: {duration: 2m}".
-	if len(value.Content) != 2 {
-		return viewEntry{}, fmt.Errorf(
-			"view %q: expected a single entry, got %d",
-			prefix,
-			len(value.Content)/2,
-		)
+func decodeGroupedViewSettings(prefix string, value *yaml.Node) ([]viewEntry, error) {
+	entries := make([]viewEntry, 0, len(value.Content)/2)
+
+	for i := 0; i+1 < len(value.Content); i += 2 {
+		viewName := strings.TrimSpace(value.Content[i].Value)
+		item := value.Content[i+1]
+
+		entry, err := decodeGroupedView(prefix, viewName, item)
+		if err != nil {
+			return nil, err
+		}
+
+		entries = append(entries, entry)
 	}
 
-	viewName := strings.TrimSpace(value.Content[0].Value)
-	settings := value.Content[1]
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("view %q: group is empty", prefix)
+	}
 
-	if settings.Kind != yaml.MappingNode || !isViewSettingsMapping(settings) {
+	return entries, nil
+}
+
+func decodeGroupedView(prefix, viewName string, item *yaml.Node) (viewEntry, error) {
+	switch {
+	case item.Kind == yaml.ScalarNode:
+		if item.Tag == "!!null" || strings.TrimSpace(item.Value) == "" {
+			return viewEntry{}, fmt.Errorf("view %q: expected a view name", prefix)
+		}
+
+		duration, err := parseEntryDuration(viewName, "duration", item.Value)
+		if err != nil {
+			return viewEntry{}, fmt.Errorf("view %s.%s: %w", prefix, viewName, err)
+		}
+
+		return viewEntry{Name: prefix + "." + viewName, Duration: &duration}, nil
+	case item.Kind == yaml.MappingNode && isViewSettingsMapping(item):
+		return viewEntryFromSettings(prefix+"."+viewName, item)
+	default:
 		return viewEntry{}, fmt.Errorf(
-			"view %s.%s: expected duration/refresh settings",
+			"view %s.%s: expected a view name, duration or duration/refresh settings",
 			prefix,
 			viewName,
 		)
 	}
-
-	return viewEntryFromSettings(prefix+"."+viewName, settings)
 }
 
 func viewEntryFromSettings(name string, node *yaml.Node) (viewEntry, error) {
@@ -791,6 +1009,7 @@ func applyViewEntrySetting(
 type viewSettingsFile struct {
 	Duration string `yaml:"duration"`
 	Refresh  string `yaml:"refresh"`
+	Kind     string `yaml:"kind"`
 }
 
 func (c *TimelineCatalog) loadViews(views *yaml.Node) error {
@@ -877,7 +1096,7 @@ func isViewSettingsMapping(node *yaml.Node) bool {
 		key := node.Content[i].Value
 
 		switch key {
-		case "duration", "refresh":
+		case "duration", "refresh", "kind":
 		default:
 			return false
 		}
@@ -912,9 +1131,7 @@ func (c *TimelineCatalog) viewStepOrDefault(panel display.Panel) TimelineStep {
 		return step
 	}
 
-	duration, refresh := defaultViewSettings(panel)
-
-	return TimelineStep{Duration: duration, Refresh: refresh}
+	return defaultViewSettings(panel)
 }
 
 func applyStepOverrides(name string, step *TimelineStep, settings viewSettingsFile) error {
@@ -922,7 +1139,50 @@ func applyStepOverrides(name string, step *TimelineStep, settings viewSettingsFi
 		return err
 	}
 
-	return applyRefreshOverride(name, step, settings.Refresh)
+	if strings.TrimSpace(settings.Kind) != "" {
+		kind, err := parseStepKind(settings.Kind, name)
+		if err != nil {
+			return err
+		}
+
+		if kind == StepKindVideo && step.Kind == StepKindFrames {
+			step.Refresh = 0
+		}
+
+		if kind == StepKindFrames && step.Kind == StepKindVideo {
+			if strings.TrimSpace(settings.Refresh) == "" {
+				return fmt.Errorf(
+					"view %s: switching kind video to frames requires a refresh",
+					name,
+				)
+			}
+
+			step.Refresh = timelineRefreshFloor
+		}
+
+		step.Kind = kind
+	}
+
+	if step.Kind == StepKindVideo {
+		if strings.TrimSpace(settings.Refresh) != "" {
+			return fmt.Errorf("view %s: kind video cannot set a refresh", name)
+		}
+
+		step.Refresh = 0
+
+		if step.Duration > timelineMaxVideoDuration {
+			return fmt.Errorf(
+				"view %s: duration %s exceeds the video clip maximum %s",
+				name,
+				step.Duration,
+				timelineMaxVideoDuration,
+			)
+		}
+	} else if err := applyRefreshOverride(name, step, settings.Refresh); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 func applyDurationOverride(name string, step *TimelineStep, raw string) error {
@@ -988,9 +1248,7 @@ func (c *TimelineCatalog) stepsForEntries(entries []viewEntry) ([]TimelineStep, 
 
 		settings, ok := c.views[panel]
 		if !ok {
-			duration, refresh := defaultViewSettings(panel)
-
-			settings = TimelineStep{Duration: duration, Refresh: refresh}
+			settings = defaultViewSettings(panel)
 		}
 
 		if entry.Duration != nil {
@@ -998,14 +1256,23 @@ func (c *TimelineCatalog) stepsForEntries(entries []viewEntry) ([]TimelineStep, 
 		}
 
 		if entry.Refresh != nil {
+			if settings.Kind == StepKindVideo {
+				return nil, fmt.Errorf(
+					"view %s: kind video cannot set a refresh",
+					entry.Name,
+				)
+			}
+
 			settings.Refresh = *entry.Refresh
 		}
 
-		steps = append(steps, TimelineStep{
-			Panel:    panel,
-			Duration: settings.Duration,
-			Refresh:  settings.Refresh,
-		})
+		settings.Panel = panel
+
+		if settings.Kind == StepKindFrames && settings.Refresh > settings.Duration {
+			settings.Refresh = settings.Duration
+		}
+
+		steps = append(steps, settings)
 	}
 
 	return steps, nil
