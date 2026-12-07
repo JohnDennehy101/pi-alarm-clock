@@ -22,9 +22,28 @@ func NewRouter(services *app.Services, devices *auth.Store, pairing *PairingHand
 
 	mux.HandleFunc("GET /api/v1/health", a.health)
 
+	a.registerDeviceRoutes(mux)
+	a.registerSonosRoutes(mux)
+	a.registerHueRoutes(mux)
+	a.registerChromecastRoutes(mux)
+	a.registerAudioRoutes(mux)
+	a.registerBoardTimelineRoutes(mux)
+	a.registerCalendarRoutes(mux)
+	a.registerAlarmRoutes(mux)
+
+	root := http.NewServeMux()
+	root.HandleFunc("POST /api/v1/auth/pair", pairing.Pair)
+	root.Handle("/api/", authMiddleware(mux, devices))
+
+	return root
+}
+
+func (a *API) registerDeviceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/devices", a.listDevices)
 	mux.HandleFunc("DELETE /api/v1/devices/{id}", a.revokeDevice)
+}
 
+func (a *API) registerSonosRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/devices/sonos", a.getSonos)
 	mux.HandleFunc("POST /api/v1/devices/sonos/discover", a.discoverSonos)
 	mux.HandleFunc("POST /api/v1/devices/sonos/connect", a.connectSonos)
@@ -34,25 +53,33 @@ func NewRouter(services *app.Services, devices *auth.Store, pairing *PairingHand
 	mux.HandleFunc("GET /api/v1/devices/sonos/groups/{groupId}/radio-stations", a.getSonosGroupRadioStations)
 	mux.HandleFunc("POST /api/v1/devices/sonos/groups/{groupId}/stop", a.stopSonosGroup)
 	mux.HandleFunc("PUT /api/v1/devices/sonos/groups/{groupId}/volume", a.setSonosGroupVolume)
+}
 
+func (a *API) registerHueRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/devices/hue", a.getHue)
 	mux.HandleFunc("POST /api/v1/devices/hue/connect", a.connectHue)
 	mux.HandleFunc("GET /api/v1/devices/hue/lights", a.getHueLights)
 	mux.HandleFunc("PUT /api/v1/devices/hue/lights/brightness", a.setHueBrightness)
 	mux.HandleFunc("POST /api/v1/devices/hue/lights/on", a.turnHueOn)
 	mux.HandleFunc("POST /api/v1/devices/hue/lights/off", a.turnHueOff)
+}
 
+func (a *API) registerChromecastRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/devices/chromecast", a.getChromecast)
 	mux.HandleFunc("POST /api/v1/devices/chromecast/discover", a.discoverChromecast)
 	mux.HandleFunc("POST /api/v1/devices/chromecast/connect", a.connectChromecast)
 	mux.HandleFunc("POST /api/v1/devices/chromecast/display", a.displayChromecastBoard)
 	mux.HandleFunc("POST /api/v1/devices/chromecast/stop", a.stopChromecastBoard)
+}
 
+func (a *API) registerAudioRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/audio/play", a.playAudio)
 	mux.HandleFunc("POST /api/v1/audio/stop", a.stopAudio)
 	mux.HandleFunc("PUT /api/v1/audio/volume", a.setVolume)
 	mux.HandleFunc("GET /api/v1/audio/radio-stations", a.getRadioStations)
+}
 
+func (a *API) registerBoardTimelineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/board/timeline", a.getBoardTimeline)
 	mux.HandleFunc("PUT /api/v1/board/timeline/views/{view}", a.updateBoardTimelineView)
 	mux.HandleFunc("PUT /api/v1/board/timeline/order", a.setBoardTimelineOrder)
@@ -62,7 +89,9 @@ func NewRouter(services *app.Services, devices *auth.Store, pairing *PairingHand
 	mux.HandleFunc("GET /api/v1/board/timeline/presets/{name}", a.getBoardTimelinePreset)
 	mux.HandleFunc("PUT /api/v1/board/timeline/presets/{name}", a.updateBoardTimelinePreset)
 	mux.HandleFunc("DELETE /api/v1/board/timeline/presets/{name}", a.deleteBoardTimelinePreset)
+}
 
+func (a *API) registerCalendarRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/calendar/config", a.getCalendarConfig)
 	mux.HandleFunc("PUT /api/v1/calendar/config/images", a.updateCalendarImages)
 	mux.HandleFunc("GET /api/v1/calendar/day", a.calendarDay)
@@ -72,18 +101,14 @@ func NewRouter(services *app.Services, devices *auth.Store, pairing *PairingHand
 	mux.HandleFunc("PUT /api/v1/calendar/advent/assignments/{date}", a.putAdventAssignment)
 	mux.HandleFunc("POST /api/v1/calendar/video/render", a.renderCalendarVideo)
 	mux.HandleFunc("GET /api/v1/calendar/video/status", a.calendarVideoStatus)
+}
 
+func (a *API) registerAlarmRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/alarms", a.listAlarms)
 	mux.HandleFunc("POST /api/v1/alarms", a.createAlarm)
 	mux.HandleFunc("GET /api/v1/alarms/{id}", a.getAlarm)
 	mux.HandleFunc("PUT /api/v1/alarms/{id}", a.updateAlarm)
 	mux.HandleFunc("DELETE /api/v1/alarms/{id}", a.deleteAlarm)
-
-	root := http.NewServeMux()
-	root.HandleFunc("POST /api/v1/auth/pair", pairing.Pair)
-	root.Handle("/api/", authMiddleware(mux, devices))
-
-	return root
 }
 
 func (a *API) health(w http.ResponseWriter, r *http.Request) {
