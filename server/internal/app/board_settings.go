@@ -110,27 +110,23 @@ func entriesFromStrings(values []string) ([]viewEntry, error) {
 	return entries, nil
 }
 
+func canonicalizeEntries(entries []viewEntry) ([]viewEntry, error) {
+	for i, entry := range entries {
+		canonical, err := entry.Canonical()
+		if err != nil {
+			return nil, fmt.Errorf("%w (available: %s)", err, strings.Join(availableViewNames(), ", "))
+		}
+		entries[i] = canonical
+	}
+	return entries, nil
+}
+
 func normalizeViewEntries(entries []viewEntry) ([]viewEntry, error) {
 	if len(entries) < 1 || len(entries) > timelineMaxOrder {
 		return nil, fmt.Errorf("order must contain between 1 and %d views", timelineMaxOrder)
 	}
 
-	normalized := make([]viewEntry, 0, len(entries))
-
-	for _, entry := range entries {
-		canonical, err := entry.Canonical()
-		if err != nil {
-			return nil, fmt.Errorf(
-				"%w (available: %s)",
-				err,
-				strings.Join(availableViewNames(), ", "),
-			)
-		}
-
-		normalized = append(normalized, canonical)
-	}
-
-	return normalized, nil
+	return canonicalizeEntries(entries)
 }
 
 func isBuiltinPreset(name string) bool {
@@ -325,19 +321,9 @@ func (c *TimelineCatalog) setIntro(entries []viewEntry) error {
 		return fmt.Errorf("intro must contain at most %d views", timelineMaxOrder)
 	}
 
-	normalized := make([]viewEntry, 0, len(entries))
-
-	for _, entry := range entries {
-		canonical, err := entry.Canonical()
-		if err != nil {
-			return fmt.Errorf(
-				"%w (available: %s)",
-				err,
-				strings.Join(availableViewNames(), ", "),
-			)
-		}
-
-		normalized = append(normalized, canonical)
+	normalized, err := canonicalizeEntries(entries)
+	if err != nil {
+		return err
 	}
 
 	c.intro = normalized
@@ -737,16 +723,20 @@ func (b *BoardService) persistAndSwapLocked(catalog *TimelineCatalog) error {
 	return nil
 }
 
-func (b *BoardService) TimelineSettings() BoardTimelineSettings {
+// snapshotCatalog takes a read-only snapshot of the catalog under lock,
+// defaulting to a fresh DefaultTimelineCatalog when no catalog is loaded.
+func (b *BoardService) snapshotCatalog() *TimelineCatalog {
 	b.mu.Lock()
 	catalog := b.catalog
 	b.mu.Unlock()
-
 	if catalog == nil {
-		catalog = DefaultTimelineCatalog()
+		return DefaultTimelineCatalog()
 	}
+	return catalog
+}
 
-	return catalog.settings()
+func (b *BoardService) TimelineSettings() BoardTimelineSettings {
+	return b.snapshotCatalog().settings()
 }
 
 func (b *BoardService) ListPresets() []BoardPreset {
@@ -759,13 +749,7 @@ func (b *BoardService) GetPreset(name string) (BoardPreset, error) {
 		return BoardPreset{}, err
 	}
 
-	b.mu.Lock()
-	catalog := b.catalog
-	b.mu.Unlock()
-
-	if catalog == nil {
-		catalog = DefaultTimelineCatalog()
-	}
+	catalog := b.snapshotCatalog()
 
 	order, ok := catalog.presets[normalizedName]
 	if !ok {
@@ -845,20 +829,9 @@ func (b *BoardService) DeletePreset(name string) error {
 		return err
 	}
 
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	catalog := b.catalog
-	if catalog == nil {
-		catalog = DefaultTimelineCatalog()
-	}
-
-	cloned := catalog.clone()
-	if err := cloned.deletePreset(normalizedName); err != nil {
-		return err
-	}
-
-	return b.persistAndSwapLocked(cloned)
+	return b.updateCatalogLocked(func(cloned *TimelineCatalog) error {
+		return cloned.deletePreset(normalizedName)
+	})
 }
 
 func (b *BoardService) UpdateViewSettings(
@@ -878,20 +851,9 @@ func (b *BoardService) UpdateViewSettings(
 		refresh = &r
 	}
 
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	catalog := b.catalog
-	if catalog == nil {
-		catalog = DefaultTimelineCatalog()
-	}
-
-	cloned := catalog.clone()
-	if err := cloned.setViewSettings(name, duration, refresh); err != nil {
-		return err
-	}
-
-	return b.persistAndSwapLocked(cloned)
+	return b.updateCatalogLocked(func(cloned *TimelineCatalog) error {
+		return cloned.setViewSettings(name, duration, refresh)
+	})
 }
 
 func (b *BoardService) SetTimelineOrder(expr string) error {

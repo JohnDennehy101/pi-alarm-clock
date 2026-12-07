@@ -443,16 +443,12 @@ func fileExists(path string) bool {
 // viewSettingsForPanel returns the catalog's current step settings for a
 // panel, or its defaults when no catalog is loaded.
 func (b *BoardService) viewSettingsForPanel(panel display.Panel) (TimelineStep, error) {
-	b.mu.Lock()
-	catalog := b.catalog
-	b.mu.Unlock()
+	catalog := b.snapshotCatalog()
 
-	if catalog != nil {
-		if _, step, err := catalog.lookupViewStep(panel.String()); err == nil {
-			step.Panel = panel
+	if _, step, err := catalog.lookupViewStep(panel.String()); err == nil {
+		step.Panel = panel
 
-			return step, nil
-		}
+		return step, nil
 	}
 
 	step := defaultViewSettings(panel)
