@@ -25,6 +25,8 @@ func (a *API) updateCalendarImages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := decodeJSON(w, r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+
 		return
 	}
 
@@ -74,6 +76,8 @@ func (a *API) putCalendarEntry(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := decodeJSON(w, r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+
 		return
 	}
 
@@ -117,6 +121,8 @@ func (a *API) putAdventAssignment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := decodeJSON(w, r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+
 		return
 	}
 

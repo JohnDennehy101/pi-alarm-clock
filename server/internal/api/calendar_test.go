@@ -208,3 +208,36 @@ func TestCalendarAPIValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestCalendarAPIInvalidJSON(t *testing.T) {
+	handler, _ := newCalendarTestAPI(t)
+
+	tests := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPut, "/api/v1/calendar/config/images"},
+		{http.MethodPost, "/api/v1/calendar/entries/2025-01-01"},
+		{http.MethodPut, "/api/v1/calendar/advent/assignments/2025-12-01"},
+	}
+
+	for _, test := range tests {
+		rec := calendarRequest(t, handler, test.method, test.path, "{")
+
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s %s = %d, want 400", test.method, test.path, rec.Code)
+		}
+
+		var payload struct {
+			Error string `json:"error"`
+		}
+
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("%s %s body parse: %v", test.method, test.path, err)
+		}
+
+		if payload.Error == "" {
+			t.Errorf("%s %s error field is empty, want a message", test.method, test.path)
+		}
+	}
+}
