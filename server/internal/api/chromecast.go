@@ -36,8 +36,7 @@ func (a *API) connectChromecast(w http.ResponseWriter, r *http.Request) {
 		DeviceID string `json:"deviceId"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &request) {
 		return
 	}
 
@@ -67,8 +66,7 @@ func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
 		SessionStart  string `json:"sessionStart"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &request) {
 		return
 	}
 
@@ -180,8 +178,7 @@ func (a *API) stopChromecastBoard(w http.ResponseWriter, r *http.Request) {
 		DeviceID string `json:"deviceId"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &request) {
 		return
 	}
 

@@ -24,8 +24,7 @@ func (a *API) playSonosGroup(w http.ResponseWriter, r *http.Request) {
 		Metadata string `json:"metadata"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &request) {
 		return
 	}
 
@@ -55,8 +54,7 @@ func (a *API) playSonosGroupRadio(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &request) {
 		return
 	}
 
@@ -106,12 +104,9 @@ func (a *API) stopSonosGroup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) setSonosGroupVolume(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Volume int `json:"volume"`
-	}
+	var request volumeRequest
 
-	if err := decodeJSON(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &request) {
 		return
 	}
 

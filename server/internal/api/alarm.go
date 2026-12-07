@@ -22,8 +22,7 @@ func (a *API) listAlarms(w http.ResponseWriter, r *http.Request) {
 func (a *API) createAlarm(w http.ResponseWriter, r *http.Request) {
 	var alarmRequest alarm.Alarm
 
-	if err := decodeJSON(w, r, &alarmRequest); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &alarmRequest) {
 		return
 	}
 
@@ -54,8 +53,7 @@ func (a *API) getAlarm(w http.ResponseWriter, r *http.Request) {
 func (a *API) updateAlarm(w http.ResponseWriter, r *http.Request) {
 	var alarmRequest alarm.Alarm
 
-	if err := decodeJSON(w, r, &alarmRequest); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &alarmRequest) {
 		return
 	}
 
