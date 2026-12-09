@@ -21,6 +21,44 @@ func NewAlarmRepository(db *sql.DB) *AlarmRepository {
 	return &AlarmRepository{db: db}
 }
 
+// alarmColumns must match the column order scanned in scanAlarm.
+const alarmColumns = `id, name, time, enabled, days, date,
+			target_type, target_id,
+			source_type, source_uri, source_name,
+			volume, gradual_volume, volume_duration, sonos_start_volume, sonos_start_offset,
+			hue_enabled, hue_light_ids,
+			hue_start_offset,
+			hue_start_brightness, hue_brightness,
+			hue_gradual_brightness, hue_brightness_duration,
+			hue_colour_temperature,
+			chromecast_enabled, chromecast_device_id,
+			chromecast_display_offset, chromecast_display_duration,
+			board_timeline, board_intro,
+			created_at, updated_at`
+
+// alarmValues encodes the JSON columns and nullable scalars for
+// INSERT/UPDATE.
+func alarmValues(a *alarm.Alarm) (days string, lightIDs string, date any, colourTemperature any, err error) {
+	daysRaw, err := json.Marshal(a.Days)
+	if err != nil {
+		return "", "", nil, nil, fmt.Errorf("encoding alarm days: %w", err)
+	}
+
+	lightIDsRaw, err := json.Marshal(a.Hue.LightIDs)
+	if err != nil {
+		return "", "", nil, nil, fmt.Errorf("encoding Hue light IDs: %w", err)
+	}
+
+	if a.Date != nil {
+		date = a.Date.Format("2006-01-02")
+	}
+	if a.Hue.ColourTemperature != 0 {
+		colourTemperature = a.Hue.ColourTemperature
+	}
+
+	return string(daysRaw), string(lightIDsRaw), date, colourTemperature, nil
+}
+
 func (r *AlarmRepository) Create(
 	ctx context.Context,
 	a *alarm.Alarm,
@@ -32,24 +70,9 @@ func (r *AlarmRepository) Create(
 		return fmt.Errorf("generating alarm ID: %w", err)
 	}
 
-	days, err := json.Marshal(a.Days)
+	days, lightIDs, date, colourTemperature, err := alarmValues(a)
 	if err != nil {
-		return fmt.Errorf("encoding alarm days: %w", err)
-	}
-
-	lightIDs, err := json.Marshal(a.Hue.LightIDs)
-	if err != nil {
-		return fmt.Errorf("encoding Hue light IDs: %w", err)
-	}
-
-	var date any
-	if a.Date != nil {
-		date = a.Date.Format("2006-01-02")
-	}
-
-	var colourTemperature any
-	if a.Hue.ColourTemperature != 0 {
-		colourTemperature = a.Hue.ColourTemperature
+		return err
 	}
 
 	_, err = r.db.ExecContext(ctx, `
@@ -131,24 +154,9 @@ func (r *AlarmRepository) Get(
 	ctx context.Context,
 	id string,
 ) (*alarm.Alarm, error) {
-	a, err := scanAlarm(r.db.QueryRowContext(ctx, `
-		SELECT
-			id, name, time, enabled, days, date,
-			target_type, target_id,
-			source_type, source_uri, source_name,
-			volume, gradual_volume, volume_duration, sonos_start_volume, sonos_start_offset,
-			hue_enabled, hue_light_ids,
-			hue_start_offset,
-			hue_start_brightness, hue_brightness,
-			hue_gradual_brightness, hue_brightness_duration,
-			hue_colour_temperature,
-			chromecast_enabled, chromecast_device_id,
-			chromecast_display_offset, chromecast_display_duration,
-			board_timeline, board_intro,
-			created_at, updated_at
-		FROM alarms
-		WHERE id = ?
-	`, id))
+	query := "SELECT " + alarmColumns + " FROM alarms WHERE id = ?"
+
+	a, err := scanAlarm(r.db.QueryRowContext(ctx, query, id))
 
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, alarm.ErrNotFound
@@ -164,24 +172,9 @@ func (r *AlarmRepository) Get(
 func (r *AlarmRepository) List(
 	ctx context.Context,
 ) ([]alarm.Alarm, error) {
-	rows, err := r.db.QueryContext(ctx, `
-		SELECT
-			id, name, time, enabled, days, date,
-			target_type, target_id,
-			source_type, source_uri, source_name,
-			volume, gradual_volume, volume_duration, sonos_start_volume, sonos_start_offset,
-			hue_enabled, hue_light_ids,
-			hue_start_offset,
-			hue_start_brightness, hue_brightness,
-			hue_gradual_brightness, hue_brightness_duration,
-			hue_colour_temperature,
-			chromecast_enabled, chromecast_device_id,
-			chromecast_display_offset, chromecast_display_duration,
-			board_timeline, board_intro,
-			created_at, updated_at
-		FROM alarms
-		ORDER BY time ASC
-	`)
+	query := "SELECT " + alarmColumns + " FROM alarms ORDER BY time ASC"
+
+	rows, err := r.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("listing alarms: %w", err)
 	}
@@ -209,24 +202,9 @@ func (r *AlarmRepository) Update(
 	ctx context.Context,
 	a *alarm.Alarm,
 ) error {
-	days, err := json.Marshal(a.Days)
+	days, lightIDs, date, colourTemperature, err := alarmValues(a)
 	if err != nil {
-		return fmt.Errorf("encoding alarm days: %w", err)
-	}
-
-	lightIDs, err := json.Marshal(a.Hue.LightIDs)
-	if err != nil {
-		return fmt.Errorf("encoding Hue light IDs: %w", err)
-	}
-
-	var date any
-	if a.Date != nil {
-		date = a.Date.Format("2006-01-02")
-	}
-
-	var colourTemperature any
-	if a.Hue.ColourTemperature != 0 {
-		colourTemperature = a.Hue.ColourTemperature
+		return err
 	}
 
 	now := time.Now().UTC()
