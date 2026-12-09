@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"io"
 	"math"
+	"sort"
 	"time"
 )
 
@@ -56,7 +57,7 @@ func (t *Timetable) encodeStops(w *writeCounter) error {
 	for stopNumber := range t.stopIDs {
 		numbers = append(numbers, stopNumber)
 	}
-	sortStrings(numbers)
+	sort.Strings(numbers)
 
 	if err := w.uint32(uint32(len(numbers))); err != nil {
 		return err
@@ -113,7 +114,7 @@ func (t *Timetable) encodeDepartures(w *writeCounter) error {
 	for stopID := range t.departures {
 		stopIDs = append(stopIDs, stopID)
 	}
-	sortStrings(stopIDs)
+	sort.Strings(stopIDs)
 
 	if err := w.uint32(uint32(len(stopIDs))); err != nil {
 		return err
@@ -175,7 +176,7 @@ func (t *Timetable) encodeCalendars(w *writeCounter) error {
 	for serviceID := range t.calendars {
 		serviceIDs = append(serviceIDs, serviceID)
 	}
-	sortStrings(serviceIDs)
+	sort.Strings(serviceIDs)
 
 	if err := w.uint32(uint32(len(serviceIDs))); err != nil {
 		return err
@@ -212,7 +213,7 @@ func (t *Timetable) encodeCalendars(w *writeCounter) error {
 	for serviceID := range t.exceptions {
 		exceptionServiceIDs = append(exceptionServiceIDs, serviceID)
 	}
-	sortStrings(exceptionServiceIDs)
+	sort.Strings(exceptionServiceIDs)
 
 	if err := w.uint32(uint32(len(exceptionServiceIDs))); err != nil {
 		return err
@@ -227,7 +228,7 @@ func (t *Timetable) encodeCalendars(w *writeCounter) error {
 		for dateKey := range t.exceptions[serviceID] {
 			dateKeys = append(dateKeys, dateKey)
 		}
-		sortStrings(dateKeys)
+		sort.Strings(dateKeys)
 
 		if err := w.uint32(uint32(len(dateKeys))); err != nil {
 			return err
@@ -252,7 +253,7 @@ func (t *Timetable) encodeFocusTrips(w *writeCounter) error {
 	for tripID := range t.focusTrips {
 		tripIDs = append(tripIDs, tripID)
 	}
-	sortStrings(tripIDs)
+	sort.Strings(tripIDs)
 
 	if err := w.uint32(uint32(len(tripIDs))); err != nil {
 		return err

@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
-	"sort"
 )
 
 const (
@@ -129,8 +128,4 @@ func stringSlicesEqual(a, b []string) bool {
 	}
 
 	return true
-}
-
-func sortStrings(values []string) {
-	sort.Strings(values)
 }

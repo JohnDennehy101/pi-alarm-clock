@@ -251,7 +251,6 @@ func nextBoundaryInSteps(
 }
 
 const timelineMaxVideoDuration = 5 * time.Minute
-const timelineMaxAnimationSeconds = 15 * time.Second
 
 func (tl *Timeline) validate() error {
 	if len(tl.Steps) == 0 {

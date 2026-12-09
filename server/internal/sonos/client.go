@@ -275,8 +275,6 @@ func (c *Client) SetVolume(
 }
 
 func (c *Client) Stop(ctx context.Context) error {
-	const instanceID uint32 = 0
-
 	if err := c.avTransport.StopCtx(ctx, instanceID); err != nil {
 		return fmt.Errorf("stopping playback: %w", err)
 	}

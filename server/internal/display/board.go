@@ -327,11 +327,6 @@ func (r *BoardRenderer) drawClock(dc *gg.Context, now time.Time) {
 	dc.Stroke()
 }
 
-func clockWidth(dc *gg.Context) int {
-	w, _ := dc.MeasureString("00:00")
-	return int(w)
-}
-
 func (r *BoardRenderer) drawCurrent(
 	dc *gg.Context,
 	now time.Time,
@@ -361,7 +356,7 @@ func (r *BoardRenderer) drawCurrent(
 
 	details := fmt.Sprintf(
 		"%s · Feels like %.0f° · Wind %.0f km/h",
-		Describe(current.Code),
+		describeWeather(current.Code),
 		current.FeelsLike,
 		current.WindSpeed,
 	)
@@ -453,7 +448,7 @@ func (r *BoardRenderer) drawWeatherUnavailable(
 	)
 }
 
-func Describe(code int) string {
+func describeWeather(code int) string {
 	switch code {
 	case 0:
 		return "Clear"
