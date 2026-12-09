@@ -565,36 +565,9 @@ func (s *ChromecastService) prewarmBoardVideos(ctx context.Context,
 		return
 	}
 
-	span := timeline.IntroTotal() + timeline.Total()
-	if span <= 0 {
-		return
-	}
-
-	seen := map[display.Panel]bool{}
-
-	now := start
-	for now.Before(start.Add(span)) {
-		slot := timeline.At(start, now)
-
-		if slot.Kind == StepKindVideo && !seen[slot.Panel] {
-			seen[slot.Panel] = true
-
-			if err := provider.PrewarmVideoForTimeline(ctx, BoardRenderRequest{
-				SessionStart: start,
-				RenderTime:   now,
-				Timeline:     timeline,
-			}); err != nil {
-				log.Printf("Chromecast: prewarming board video failed: %v", err)
-			}
-		}
-
-		boundary := timeline.NextBoundary(start, now)
-		if !boundary.After(now) {
-			return
-		}
-
-		now = boundary
-	}
+	prewarmVideoSlots(ctx, provider, start, timeline, func(panel display.Panel, err error) {
+		log.Printf("Chromecast: prewarming board video failed: %v", err)
+	})
 }
 
 // startFestiveLighting glows the theme's Hue lights while the calendar

@@ -144,6 +144,21 @@ func (b *BoardService) prewarmTimelineCycle(
 	start time.Time,
 	timeline *Timeline,
 ) {
+	prewarmVideoSlots(ctx, b, start, timeline, func(panel display.Panel, err error) {
+		log.Printf("Board prewarm: prewarming %s: %v", panel, err)
+	})
+}
+
+// prewarmVideoSlots walks one full timeline cycle starting at start and
+// kicks off a background encode for each distinct video panel. errLog
+// receives prewarm failures so callers keep their exact log wording.
+func prewarmVideoSlots(
+	ctx context.Context,
+	provider BoardProvider,
+	start time.Time,
+	timeline *Timeline,
+	errLog func(panel display.Panel, err error),
+) {
 	if timeline == nil {
 		return
 	}
@@ -162,12 +177,12 @@ func (b *BoardService) prewarmTimelineCycle(
 		if slot.Kind == StepKindVideo && !seen[slot.Panel] {
 			seen[slot.Panel] = true
 
-			if err := b.PrewarmVideoForTimeline(ctx, BoardRenderRequest{
+			if err := provider.PrewarmVideoForTimeline(ctx, BoardRenderRequest{
 				SessionStart: start,
 				RenderTime:   now,
 				Timeline:     timeline,
 			}); err != nil {
-				log.Printf("Board prewarm: prewarming %s: %v", slot.Panel, err)
+				errLog(slot.Panel, err)
 			}
 		}
 
