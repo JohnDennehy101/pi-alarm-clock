@@ -1,0 +1,295 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"math"
+	"time"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/hue"
+)
+
+// Festive lighting: while the advent ceremony plays on the board, the
+// configured Hue lights glow in a rotating christmas palette, then are
+// restored to whatever state they were in before the ceremony started.
+
+const (
+	// festiveDefaultBrightness is used when the calendar config omits one.
+	festiveDefaultBrightness = 60
+
+	// festiveRestoreTimeout bounds the state-restore pass after the
+	// ceremony, so a wedged bridge cannot hold a goroutine forever.
+	festiveRestoreTimeout = 10 * time.Second
+)
+
+type festiveColour struct {
+	name    string
+	r, g, b float64
+}
+
+// festivePalette matches the board's christmas theme: the light-strand
+// red, pine green, and theme gold.
+var festivePalette = []festiveColour{
+	{name: "red", r: 214, g: 69, b: 69},
+	{name: "green", r: 63, g: 160, b: 96},
+	{name: "gold", r: 230, g: 185, b: 60},
+}
+
+// festiveColourForDay picks the day's festive colour: one palette colour
+// per calendar date, deterministic across restarts and renders.
+func festiveColourForDay(day time.Time) festiveColour {
+	index := int(sumHash(day.Format("2006-01-02"))) % len(festivePalette)
+
+	return festivePalette[index]
+}
+
+// rgbToXY converts 8-bit sRGB to a CIE xy gamut position (the standard
+// Philips Hue conversion).
+func rgbToXY(r, g, b float64) (float64, float64) {
+	rr, gg, bb := gammaExpand(r/255), gammaExpand(g/255), gammaExpand(b/255)
+
+	x := rr*0.4124 + gg*0.3576 + bb*0.1805
+	y := rr*0.2126 + gg*0.7152 + bb*0.0722
+	z := rr*0.0193 + gg*0.1192 + bb*0.9505
+
+	sum := x + y + z
+	if sum <= 0 {
+		return 0.31, 0.33
+	}
+
+	return x / sum, y / sum
+}
+
+func gammaExpand(value float64) float64 {
+	if value <= 0.04045 {
+		return value / 12.92
+	}
+
+	return math.Pow((value+0.055)/1.055, 2.4)
+}
+
+// festiveLightSnapshot captures a light's state before the ceremony so it
+// can be put back afterwards.
+type festiveLightSnapshot struct {
+	id         string
+	on         bool
+	brightness float64
+	xy         *[2]float64
+	mirek      *int
+}
+
+// RunFestiveLighting glows the lights in the day's christmas colour for
+// the ceremony duration — one colour per calendar date, held statically —
+// then restores the prior state. Cancel the context to end early (the
+// restore still runs).
+func (s *HueService) RunFestiveLighting(
+	ctx context.Context,
+	lightIDs []string,
+	brightness int,
+	duration time.Duration,
+	day time.Time,
+) error {
+	if len(lightIDs) == 0 {
+		return fmt.Errorf("no Hue lights selected")
+	}
+
+	if brightness <= 0 {
+		brightness = festiveDefaultBrightness
+	}
+
+	if brightness > 100 {
+		brightness = 100
+	}
+
+	snaps, err := s.snapshotLights(ctx, lightIDs)
+	if err != nil {
+		return fmt.Errorf("snapshotting Hue lights: %w", err)
+	}
+
+	defer s.restoreLights(snaps)
+
+	colour := festiveColourForDay(day)
+	x, y := rgbToXY(colour.r, colour.g, colour.b)
+
+	for _, id := range lightIDs {
+		if err := s.setLightColourXY(ctx, id, x, y, brightness); err != nil {
+			log.Printf(
+				"Hue festive lighting: light %s has no colour gamut (%v); controlling brightness only",
+				id,
+				err,
+			)
+
+			_ = s.setLightBrightness(ctx, id, brightness)
+		}
+	}
+
+	if duration <= 0 {
+		return nil
+	}
+
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+
+	return nil
+}
+
+func (s *HueService) snapshotLights(
+	ctx context.Context,
+	lightIDs []string,
+) ([]festiveLightSnapshot, error) {
+	lights, err := s.GetLights(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	snaps := make([]festiveLightSnapshot, 0, len(lightIDs))
+
+	for _, id := range lightIDs {
+		snap := festiveLightSnapshot{id: id, brightness: 100}
+
+		light, ok := lights[id]
+		if !ok {
+			log.Printf("Hue festive lighting: light %s not found on the bridge", id)
+
+			continue
+		}
+
+		if light.On.On {
+			snap.on = true
+		}
+
+		if light.Dimming != nil && light.Dimming.Brightness != nil {
+			snap.brightness = float64(*light.Dimming.Brightness)
+		}
+
+		if light.Color != nil && light.Color.Xy != nil {
+			xy := [2]float64{float64(light.Color.Xy.X), float64(light.Color.Xy.Y)}
+			snap.xy = &xy
+		}
+
+		if light.ColorTemperature != nil && light.ColorTemperature.Mirek != nil {
+			mirek := *light.ColorTemperature.Mirek
+			snap.mirek = &mirek
+		}
+
+		snaps = append(snaps, snap)
+	}
+
+	return snaps, nil
+}
+
+// restoreLights puts every snapshotted light back, on a fresh context so
+// cancellation of the ceremony (board session end) still restores.
+func (s *HueService) restoreLights(snaps []festiveLightSnapshot) {
+	ctx, cancel := context.WithTimeout(context.Background(), festiveRestoreTimeout)
+	defer cancel()
+
+	for _, snap := range snaps {
+		if !snap.on {
+			_ = s.setLightPower(ctx, snap.id, false)
+
+			continue
+		}
+
+		switch {
+		case snap.xy != nil:
+			if err := s.setLightColourXY(
+				ctx,
+				snap.id,
+				snap.xy[0],
+				snap.xy[1],
+				int(snap.brightness),
+			); err != nil {
+				log.Printf("Hue festive lighting: restoring colour of light %s: %v", snap.id, err)
+			}
+
+		case snap.mirek != nil:
+			kelvin := clampKelvin(1000000 / *snap.mirek)
+			_ = s.setLightColourTemperature(ctx, snap.id, kelvin)
+			_ = s.setLightBrightness(ctx, snap.id, int(snap.brightness))
+
+		default:
+			_ = s.setLightBrightness(ctx, snap.id, int(snap.brightness))
+		}
+	}
+}
+
+func clampKelvin(kelvin int) int {
+	if kelvin < 2000 {
+		return 2000
+	}
+
+	if kelvin > 6500 {
+		return 6500
+	}
+
+	return kelvin
+}
+
+func (s *HueService) connectedClient() (*hue.Client, error) {
+	s.mu.RLock()
+	client := s.client
+	available := s.available
+	s.mu.RUnlock()
+
+	if !available || client == nil {
+		return nil, fmt.Errorf("Hue is not connected")
+	}
+
+	return client, nil
+}
+
+func (s *HueService) setLightPower(ctx context.Context, lightID string, on bool) error {
+	client, err := s.connectedClient()
+	if err != nil {
+		return err
+	}
+
+	return client.SetLightPower(ctx, lightID, on)
+}
+
+func (s *HueService) setLightBrightness(
+	ctx context.Context,
+	lightID string,
+	brightness int,
+) error {
+	client, err := s.connectedClient()
+	if err != nil {
+		return err
+	}
+
+	return client.SetLightBrightness(ctx, lightID, brightness)
+}
+
+func (s *HueService) setLightColourTemperature(
+	ctx context.Context,
+	lightID string,
+	temperature int,
+) error {
+	client, err := s.connectedClient()
+	if err != nil {
+		return err
+	}
+
+	return client.SetLightColourTemperature(ctx, lightID, temperature)
+}
+
+func (s *HueService) setLightColourXY(
+	ctx context.Context,
+	lightID string,
+	x, y float64,
+	brightness int,
+) error {
+	client, err := s.connectedClient()
+	if err != nil {
+		return err
+	}
+
+	return client.SetLightColourXY(ctx, lightID, x, y, brightness)
+}

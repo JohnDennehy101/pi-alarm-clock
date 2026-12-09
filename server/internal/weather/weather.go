@@ -164,7 +164,7 @@ func (c *Client) fetch(ctx context.Context) (*Forecast, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("weather API status: %d", resp.StatusCode)
+		return nil, fmt.Errorf("weather API returned status %s", resp.Status)
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

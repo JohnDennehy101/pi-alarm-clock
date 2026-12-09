@@ -1,0 +1,218 @@
+package app
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+)
+
+type viewEntry struct {
+	Name     string
+	Duration *time.Duration
+	Refresh  *time.Duration
+}
+
+func (e viewEntry) HasOverrides() bool {
+	return e.Duration != nil || e.Refresh != nil
+}
+
+func (e viewEntry) Canonical() (viewEntry, error) {
+	panel, err := panelForViewName(e.Name)
+	if err != nil {
+		return viewEntry{}, err
+	}
+
+	return viewEntry{
+		Name:     canonicalViewName(panel),
+		Duration: e.Duration,
+		Refresh:  e.Refresh,
+	}, nil
+}
+
+func (e viewEntry) String() string {
+	rendered := e.Name
+
+	if e.Duration != nil {
+		rendered += ":" + durationString(*e.Duration)
+	}
+
+	if e.Refresh != nil {
+		rendered += ":" + durationString(*e.Refresh)
+	}
+
+	return rendered
+}
+
+func parseViewExpression(value string) (viewEntry, error) {
+	name, parts, err := splitViewExpression(value)
+	if err != nil {
+		return viewEntry{}, err
+	}
+
+	return parseViewEntryParts(name, parts)
+}
+
+func splitViewExpression(value string) (string, []string, error) {
+	trimmed := strings.TrimSpace(value)
+	parts := strings.Split(trimmed, ":")
+
+	if len(parts) > 3 {
+		return "", nil, fmt.Errorf(
+			"invalid view expression %q: expected view[:duration[:refresh]]",
+			value,
+		)
+	}
+
+	name := strings.TrimSpace(parts[0])
+	if name == "" {
+		return "", nil, fmt.Errorf("invalid view expression %q: view name is empty", value)
+	}
+
+	return name, parts, nil
+}
+
+type durationFieldSpec struct {
+	field  string
+	raw    string
+	target **time.Duration
+}
+
+func parseViewEntryParts(name string, parts []string) (viewEntry, error) {
+	entry := viewEntry{Name: name}
+	specs := buildDurationSpecs(parts, &entry)
+
+	for _, spec := range specs {
+		if err := assignDurationField(name, spec.field, spec.raw, spec.target); err != nil {
+			return viewEntry{}, err
+		}
+	}
+
+	return entry, nil
+}
+
+func buildDurationSpecs(parts []string, entry *viewEntry) []durationFieldSpec {
+	specs := make([]durationFieldSpec, 0, 2)
+
+	if len(parts) >= 2 {
+		specs = append(specs, durationFieldSpec{
+			field:  "duration",
+			raw:    parts[1],
+			target: &entry.Duration,
+		})
+	}
+
+	if len(parts) == 3 {
+		specs = append(specs, durationFieldSpec{
+			field:  "refresh",
+			raw:    parts[2],
+			target: &entry.Refresh,
+		})
+	}
+
+	return specs
+}
+
+func assignDurationField(
+	viewName string,
+	fieldName string,
+	raw string,
+	target **time.Duration,
+) error {
+	parsed, err := parseEntryDuration(viewName, fieldName, raw)
+	if err != nil {
+		return err
+	}
+
+	*target = &parsed
+
+	return nil
+}
+
+func parseEntryDuration(name, field string, value string) (time.Duration, error) {
+	trimmed := strings.TrimSpace(value)
+
+	if trimmed == "" {
+		return 0, fmt.Errorf("view %s: missing %s", name, field)
+	}
+
+	parsed, err := time.ParseDuration(trimmed)
+	if err != nil || parsed < time.Second {
+		return 0, fmt.Errorf(
+			"view %s: invalid %s %q (expected 1s or more, e.g. 30s, 2m)",
+			name,
+			field,
+			value,
+		)
+	}
+
+	if field == "refresh" && parsed < timelineRefreshFloor {
+		return 0, fmt.Errorf(
+			"view %s: invalid refresh %q (minimum %s)",
+			name,
+			value,
+			timelineRefreshFloor,
+		)
+	}
+
+	return parsed, nil
+}
+
+func parseStepKind(value string, viewName string) (StepKind, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "frames":
+		return StepKindFrames, nil
+	case "video":
+		return StepKindVideo, nil
+	default:
+		return StepKindFrames, fmt.Errorf(
+			"view %s: unknown kind %q (expected frames or video)",
+			viewName,
+			value,
+		)
+	}
+}
+
+func panelForViewName(name string) (display.Panel, error) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "weather":
+		return display.PanelWeather, nil
+	case "bus", "schedule", "timetable", "bus.schedule", "bus.timetable":
+		return display.PanelBus, nil
+	case "map", "bus.map":
+		return display.PanelBusMap, nil
+	case "progress", "bus.progress", "track", "bus.track":
+		return display.PanelBusProgress, nil
+	case "calendar", "calendar.grid", "grid":
+		return display.PanelCalendarGrid, nil
+	case "calendar.countdown", "countdown":
+		return display.PanelCalendarCountdown, nil
+	case "calendar.reveal", "reveal":
+		return display.PanelCalendarReveal, nil
+	case "calendar.content", "content":
+		return display.PanelCalendarContent, nil
+	default:
+		return display.PanelWeather, fmt.Errorf("unknown board view %q", name)
+	}
+}
+
+func parseEntryList(expr string) ([]viewEntry, error) {
+	parts := strings.Split(expr, ",")
+	entries := make([]viewEntry, 0, len(parts))
+
+	for _, part := range parts {
+		entry, err := parseViewExpression(part)
+		if err != nil {
+			return nil, err
+		}
+
+		entries = append(entries, entry)
+	}
+
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("view list is empty")
+	}
+
+	return entries, nil
+}

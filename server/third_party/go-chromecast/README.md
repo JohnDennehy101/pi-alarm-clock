@@ -40,6 +40,13 @@ were dropped, along with tests, mocks and testdata.
    requestId-correlated message; the extra delivery now drops instead of
    hanging `recvMessages` forever on a full result channel.
 
+5. **`cast/connection.go` — `Close()` tolerates a never-connected
+   connection.** Upstream `Close()` dereferences `c.conn` unconditionally;
+   when `Start()` fails mid-dial (device unreachable) there is no TLS
+   connection to close, and the cleanup `Close()` panicked with a nil
+   pointer dereference - killing the caller's goroutine instead of
+   surfacing the original connect error. A nil conn now closes cleanly.
+
 ## Applying upstream updates
 
 If a new version is ever published: diff

@@ -46,8 +46,8 @@ func TestRenderBusBoard(t *testing.T) {
 		t.Fatalf("decoding rendered board: %v", err)
 	}
 
-	if decoded.Width != boardWidth || decoded.Height != boardHeight {
-		t.Fatalf("board size = %dx%d, want %dx%d", decoded.Width, decoded.Height, boardWidth, boardHeight)
+	if decoded.Width != BoardWidth || decoded.Height != BoardHeight {
+		t.Fatalf("board size = %dx%d, want %dx%d", decoded.Width, decoded.Height, BoardWidth, BoardHeight)
 	}
 }
 
@@ -111,8 +111,8 @@ func TestRenderMapBoard(t *testing.T) {
 		t.Fatalf("decoding rendered board: %v", err)
 	}
 
-	if decoded.Width != boardWidth || decoded.Height != boardHeight {
-		t.Fatalf("board size = %dx%d, want %dx%d", decoded.Width, decoded.Height, boardWidth, boardHeight)
+	if decoded.Width != BoardWidth || decoded.Height != BoardHeight {
+		t.Fatalf("board size = %dx%d, want %dx%d", decoded.Width, decoded.Height, BoardWidth, BoardHeight)
 	}
 }
 
@@ -168,8 +168,8 @@ func TestRenderProgressPanel(t *testing.T) {
 		t.Fatalf("decoding rendered board: %v", err)
 	}
 
-	if decoded.Width != boardWidth || decoded.Height != boardHeight {
-		t.Fatalf("board size = %dx%d, want %dx%d", decoded.Width, decoded.Height, boardWidth, boardHeight)
+	if decoded.Width != BoardWidth || decoded.Height != BoardHeight {
+		t.Fatalf("board size = %dx%d, want %dx%d", decoded.Width, decoded.Height, BoardWidth, BoardHeight)
 	}
 }
 

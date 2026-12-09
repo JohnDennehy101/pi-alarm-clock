@@ -4,14 +4,50 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openhue/openhue-go"
 )
 
+// hueBridgeRetryDelay is the pause before a single retry of a bridge
+// call: a busy bridge usually recovers immediately.
+const hueBridgeRetryDelay = 500 * time.Millisecond
+
+// requireLightID validates a light ID before any bridge call. Guard lives
+// here so future stricter ID validation happens in one place.
+func requireLightID(lightID string) error {
+	if strings.TrimSpace(lightID) == "" {
+		return fmt.Errorf("Hue light ID is required")
+	}
+	return nil
+}
+
 type Client struct {
 	home *openhue.Home
 	ip   string
+
+	// mu serialises every bridge request: the Hue v2 bridge handles one
+	// request at a time and starts timing out under concurrent load (for
+	// example the alarm wake-up ramp and the festive ceremony lighting
+	// driving the same light together).
+	mu sync.Mutex
+}
+
+// bridgeCall runs one bridge request at a time, retrying once when it
+// fails. Queued callers wait for the lock rather than racing the bridge.
+func (c *Client) bridgeCall(ctx context.Context, call func() error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	err := call()
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+
+	time.Sleep(hueBridgeRetryDelay)
+
+	return call()
 }
 
 func NewClient(ctx context.Context, apiKey string) (*Client, error) {
@@ -46,7 +82,18 @@ func (c *Client) IP() string {
 }
 
 func (c *Client) GetLights(ctx context.Context) (map[string]openhue.LightGet, error) {
-	lights, err := c.home.GetLights(ctx)
+	var lights map[string]openhue.LightGet
+
+	err := c.bridgeCall(ctx, func() error {
+		fetched, err := c.home.GetLights(ctx)
+		if err != nil {
+			return err
+		}
+
+		lights = fetched
+
+		return nil
+	})
 	if err != nil {
 		return nil, fmt.Errorf("getting Hue lights: %w", err)
 	}
@@ -59,14 +106,16 @@ func (c *Client) SetLightPower(
 	lightID string,
 	on bool,
 ) error {
-	if strings.TrimSpace(lightID) == "" {
-		return fmt.Errorf("Hue light ID is required")
+	if err := requireLightID(lightID); err != nil {
+		return err
 	}
 
-	err := c.home.UpdateLight(ctx, lightID, openhue.LightPut{
-		On: &openhue.On{
-			On: on,
-		},
+	err := c.bridgeCall(ctx, func() error {
+		return c.home.UpdateLight(ctx, lightID, openhue.LightPut{
+			On: &openhue.On{
+				On: on,
+			},
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("setting power for light %s: %w", lightID, err)
@@ -80,8 +129,8 @@ func (c *Client) SetLightBrightness(
 	lightID string,
 	brightness int,
 ) error {
-	if strings.TrimSpace(lightID) == "" {
-		return fmt.Errorf("Hue light ID is required")
+	if err := requireLightID(lightID); err != nil {
+		return err
 	}
 
 	if brightness < 0 || brightness > 100 {
@@ -92,13 +141,15 @@ func (c *Client) SetLightBrightness(
 		return c.SetLightPower(ctx, lightID, false)
 	}
 
-	err := c.home.UpdateLight(ctx, lightID, openhue.LightPut{
-		On: &openhue.On{
-			On: true,
-		},
-		Dimming: &openhue.Dimming{
-			Brightness: float32(brightness),
-		},
+	err := c.bridgeCall(ctx, func() error {
+		return c.home.UpdateLight(ctx, lightID, openhue.LightPut{
+			On: &openhue.On{
+				On: true,
+			},
+			Dimming: &openhue.Dimming{
+				Brightness: float32(brightness),
+			},
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("setting brightness for light %s: %w", lightID, err)
@@ -161,8 +212,8 @@ func (c *Client) SetLightColourTemperature(
 	lightID string,
 	temperature int,
 ) error {
-	if strings.TrimSpace(lightID) == "" {
-		return fmt.Errorf("Hue light ID is required")
+	if err := requireLightID(lightID); err != nil {
+		return err
 	}
 
 	if temperature < 2000 || temperature > 6500 {
@@ -171,13 +222,60 @@ func (c *Client) SetLightColourTemperature(
 
 	mirek := 1000000 / temperature
 
-	err := c.home.UpdateLight(ctx, lightID, openhue.LightPut{
-		ColorTemperature: &openhue.ColorTemperature{
-			Mirek: &mirek,
-		},
+	err := c.bridgeCall(ctx, func() error {
+		return c.home.UpdateLight(ctx, lightID, openhue.LightPut{
+			ColorTemperature: &openhue.ColorTemperature{
+				Mirek: &mirek,
+			},
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("setting colour temperature for light %s: %w", lightID, err)
+	}
+
+	return nil
+}
+
+// SetLightColourXY sets a colour light to a CIE xy gamut position at the
+// given brightness (0-100). Lights without a colour gamut reject the update;
+// callers decide how to fall back (e.g. brightness-only).
+func (c *Client) SetLightColourXY(
+	ctx context.Context,
+	lightID string,
+	x, y float64,
+	brightness int,
+) error {
+	if err := requireLightID(lightID); err != nil {
+		return err
+	}
+
+	if brightness < 0 || brightness > 100 {
+		return fmt.Errorf("brightness must be between 0 and 100")
+	}
+
+	put := openhue.LightPut{
+		On: &openhue.On{
+			On: true,
+		},
+		Color: &openhue.Color{
+			Xy: openhue.GamutPosition{
+				X: float32(x),
+				Y: float32(y),
+			},
+		},
+	}
+
+	if brightness > 0 {
+		put.Dimming = &openhue.Dimming{
+			Brightness: float32(brightness),
+		}
+	}
+
+	err := c.bridgeCall(ctx, func() error {
+		return c.home.UpdateLight(ctx, lightID, put)
+	})
+	if err != nil {
+		return fmt.Errorf("setting colour for light %s: %w", lightID, err)
 	}
 
 	return nil

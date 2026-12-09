@@ -19,20 +19,36 @@ import (
 var fontData []byte
 
 const (
-	boardWidth  = 1280
-	boardHeight = 720
+	BoardWidth  = 1280
+	BoardHeight = 720
 
 	hourlySlots = 12
 )
+
+// CalendarSource builds a calendar view payload for live panel rendering.
+// The app layer supplies it so the media endpoint can serve calendar panels
+// without a cast session.
+type CalendarSource func(ctx context.Context, now time.Time, panel Panel) *CalendarView
+
+// IsCalendarPanel reports whether a panel renders from a calendar payload.
+func IsCalendarPanel(panel Panel) bool {
+	switch panel {
+	case PanelCalendarCountdown, PanelCalendarGrid, PanelCalendarReveal, PanelCalendarContent:
+		return true
+	default:
+		return false
+	}
+}
 
 type WeatherService interface {
 	Forecast(ctx context.Context) (*weather.Forecast, error)
 }
 
 type BoardRenderer struct {
-	font    *opentype.Font
-	weather WeatherService
-	basemap BasemapProvider
+	font     *opentype.Font
+	weather  WeatherService
+	basemap  BasemapProvider
+	calendar CalendarSource
 }
 
 type BusDeparture struct {
@@ -51,6 +67,10 @@ const (
 	PanelBus
 	PanelBusMap
 	PanelBusProgress
+	PanelCalendarCountdown
+	PanelCalendarGrid
+	PanelCalendarReveal
+	PanelCalendarContent
 )
 
 func ParsePanel(value string) (Panel, error) {
@@ -63,6 +83,14 @@ func ParsePanel(value string) (Panel, error) {
 		return PanelBusMap, nil
 	case "progress", "track":
 		return PanelBusProgress, nil
+	case "calendar", "grid", "calendar.grid":
+		return PanelCalendarGrid, nil
+	case "calendar.countdown", "countdown":
+		return PanelCalendarCountdown, nil
+	case "calendar.reveal", "reveal":
+		return PanelCalendarReveal, nil
+	case "calendar.content", "content":
+		return PanelCalendarContent, nil
 	default:
 		return PanelWeather, fmt.Errorf("unknown board panel %q", value)
 	}
@@ -76,6 +104,14 @@ func (p Panel) String() string {
 		return "map"
 	case PanelBusProgress:
 		return "progress"
+	case PanelCalendarCountdown:
+		return "calendar.countdown"
+	case PanelCalendarGrid:
+		return "calendar.grid"
+	case PanelCalendarReveal:
+		return "calendar.reveal"
+	case PanelCalendarContent:
+		return "calendar.content"
 	default:
 		return "weather"
 	}
@@ -86,6 +122,7 @@ type BoardView struct {
 	Departures []BusDeparture
 	Map        *MapBoard
 	Progress   *BusProgress
+	Calendar   *CalendarView
 }
 
 func NewBoardRenderer(
@@ -102,6 +139,25 @@ func NewBoardRenderer(
 		weather: weatherClient,
 		basemap: basemapProvider,
 	}, nil
+}
+
+// SetCalendarSource attaches the app-layer calendar payload builder used by
+// the live board endpoint only.
+func (r *BoardRenderer) SetCalendarSource(source CalendarSource) {
+	r.calendar = source
+}
+
+// CalendarViewFor builds a calendar payload for a live panel render.
+func (r *BoardRenderer) CalendarViewFor(
+	ctx context.Context,
+	now time.Time,
+	panel Panel,
+) *CalendarView {
+	if r.calendar == nil || !IsCalendarPanel(panel) {
+		return nil
+	}
+
+	return r.calendar(ctx, now, panel)
 }
 
 func (r *BoardRenderer) face(size float64) font.Face {
@@ -122,12 +178,14 @@ func (r *BoardRenderer) RenderBoard(
 	now time.Time,
 	view BoardView,
 ) ([]byte, error) {
-	dc := gg.NewContext(boardWidth, boardHeight)
+	dc := gg.NewContext(BoardWidth, BoardHeight)
 
 	dc.SetColor(color.RGBA{R: 13, G: 15, B: 20, A: 255})
 	dc.Clear()
 
-	r.drawClock(dc, now)
+	if !view.Calendar.fullBleed() {
+		r.drawClock(dc, now)
+	}
 
 	switch view.Panel {
 	case PanelBus:
@@ -136,6 +194,8 @@ func (r *BoardRenderer) RenderBoard(
 		r.drawBusMap(ctx, dc, view.Map)
 	case PanelBusProgress:
 		r.drawBusProgress(dc, now, view.Progress)
+	case PanelCalendarCountdown, PanelCalendarGrid, PanelCalendarReveal, PanelCalendarContent:
+		r.drawCalendar(dc, now, view.Calendar)
 	default:
 		r.drawWeatherBoard(ctx, dc, now)
 	}
@@ -177,7 +237,7 @@ func (r *BoardRenderer) drawBusDepartures(
 		dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
 		dc.DrawStringAnchored(
 			"No upcoming departures",
-			boardWidth/2,
+			BoardWidth/2,
 			500,
 			0.5,
 			0.5,
@@ -186,7 +246,7 @@ func (r *BoardRenderer) drawBusDepartures(
 		return
 	}
 
-	right := float64(boardWidth) - 60
+	right := float64(BoardWidth) - 60
 
 	for i, departure := range departures {
 		baseline := 404.0 + 64.0*float64(i)
@@ -263,13 +323,8 @@ func (r *BoardRenderer) drawClock(dc *gg.Context, now time.Time) {
 
 	dc.SetColor(color.RGBA{R: 40, G: 46, B: 58, A: 255})
 	dc.SetLineWidth(2)
-	dc.DrawLine(60, 320, boardWidth-60, 320)
+	dc.DrawLine(60, 320, BoardWidth-60, 320)
 	dc.Stroke()
-}
-
-func clockWidth(dc *gg.Context) int {
-	w, _ := dc.MeasureString("00:00")
-	return int(w)
 }
 
 func (r *BoardRenderer) drawCurrent(
@@ -301,7 +356,7 @@ func (r *BoardRenderer) drawCurrent(
 
 	details := fmt.Sprintf(
 		"%s · Feels like %.0f° · Wind %.0f km/h",
-		Describe(current.Code),
+		describeWeather(current.Code),
 		current.FeelsLike,
 		current.WindSpeed,
 	)
@@ -331,7 +386,7 @@ func (r *BoardRenderer) drawHourly(
 		return
 	}
 
-	columnWidth := float64(boardWidth-120) / float64(len(upcoming))
+	columnWidth := float64(BoardWidth-120) / float64(len(upcoming))
 
 	for i, hour := range upcoming {
 		x := 60 + columnWidth*float64(i) + columnWidth/2
@@ -386,14 +441,14 @@ func (r *BoardRenderer) drawWeatherUnavailable(
 	dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
 	dc.DrawStringAnchored(
 		"Weather unavailable",
-		boardWidth/2,
+		BoardWidth/2,
 		480,
 		0.5,
 		0.5,
 	)
 }
 
-func Describe(code int) string {
+func describeWeather(code int) string {
 	switch code {
 	case 0:
 		return "Clear"

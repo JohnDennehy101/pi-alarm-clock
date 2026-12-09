@@ -30,8 +30,7 @@ func (a *API) connectSonos(w http.ResponseWriter, r *http.Request) {
 		SpeakerID string `json:"speakerId"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &request) {
 		return
 	}
 

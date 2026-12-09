@@ -24,7 +24,7 @@ type BusProgress struct {
 
 const (
 	progressTrackStartX = 100.0
-	progressTrackEndX   = float64(boardWidth) - 100
+	progressTrackEndX   = float64(BoardWidth) - 100
 	progressTrackY      = 470.0
 )
 
@@ -199,7 +199,7 @@ func (r *BoardRenderer) drawProgressReadout(
 
 	dc.SetColor(chipColor)
 	dc.DrawRoundedRectangle(
-		float64(boardWidth)-100-chipWidth,
+		float64(BoardWidth)-100-chipWidth,
 		560,
 		chipWidth,
 		40,
@@ -210,7 +210,7 @@ func (r *BoardRenderer) drawProgressReadout(
 	dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
 	dc.DrawStringAnchored(
 		chipText,
-		float64(boardWidth)-100-chipWidth/2,
+		float64(BoardWidth)-100-chipWidth/2,
 		580,
 		0.5,
 		0.36,
@@ -232,7 +232,7 @@ func (r *BoardRenderer) drawProgressReadout(
 		remaining = fmt.Sprintf("at Stop %s", progress.StopNumber)
 	}
 
-	dc.DrawStringAnchored(remaining, float64(boardWidth)-100, 636, 1, 0)
+	dc.DrawStringAnchored(remaining, float64(BoardWidth)-100, 636, 1, 0)
 }
 
 func (r *BoardRenderer) drawProgressUnavailable(dc *gg.Context) {
@@ -240,7 +240,7 @@ func (r *BoardRenderer) drawProgressUnavailable(dc *gg.Context) {
 	dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
 	dc.DrawStringAnchored(
 		"No buses to track",
-		boardWidth/2,
+		BoardWidth/2,
 		480,
 		0.5,
 		0.5,
@@ -250,7 +250,7 @@ func (r *BoardRenderer) drawProgressUnavailable(dc *gg.Context) {
 	dc.SetColor(color.RGBA{R: 90, G: 98, B: 112, A: 255})
 	dc.DrawStringAnchored(
 		"no approaching buses within the tracking window",
-		boardWidth/2,
+		BoardWidth/2,
 		530,
 		0.5,
 		0.5,

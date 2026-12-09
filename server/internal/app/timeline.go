@@ -1,0 +1,359 @@
+package app
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+)
+
+const (
+	timelineRefreshFloor = 10 * time.Second
+	degradedVideoRefresh = 10 * time.Second
+)
+
+type StepKind int
+
+const (
+	StepKindFrames StepKind = iota
+	StepKindVideo
+)
+
+type TimelineStep struct {
+	Panel    display.Panel
+	Duration time.Duration
+	Refresh  time.Duration
+	Kind     StepKind
+}
+
+type Timeline struct {
+	Intro []TimelineStep
+	Steps []TimelineStep
+}
+
+type BoardSlot struct {
+	Panel display.Panel
+	Step  int
+	Tick  int
+	Kind  StepKind
+}
+
+func (tl *Timeline) At(start, t time.Time) BoardSlot {
+	elapsed := max(t.Sub(start), 0)
+
+	introTotal := tl.IntroTotal()
+	if elapsed < introTotal {
+		return slotAtOffset(tl.Intro, elapsed, 0, BoardSlot{})
+	}
+
+	total := tl.Total()
+	if total <= 0 {
+		return BoardSlot{}
+	}
+
+	offset := (elapsed - introTotal) % total
+	if offset < 0 {
+		offset += total
+	}
+
+	fallback := BoardSlot{}
+	if len(tl.Steps) > 0 {
+		fallback = BoardSlot{Panel: tl.Steps[len(tl.Steps)-1].Panel}
+	}
+
+	return slotAtOffset(tl.Steps, offset, len(tl.Intro), fallback)
+}
+
+func slotAtOffset(
+	steps []TimelineStep,
+	offset time.Duration,
+	stepOffset int,
+	fallback BoardSlot,
+) BoardSlot {
+	remaining := offset
+
+	for idx, step := range steps {
+		if remaining < step.Duration {
+			tick := 0
+			if step.Refresh > 0 {
+				tick = int(remaining / step.Refresh)
+			}
+
+			return BoardSlot{
+				Panel: step.Panel,
+				Step:  stepOffset + idx,
+				Tick:  tick,
+				Kind:  step.Kind,
+			}
+		}
+
+		remaining -= step.Duration
+	}
+
+	return fallback
+}
+
+func (tl *Timeline) Total() time.Duration {
+	var total time.Duration
+
+	for _, step := range tl.Steps {
+		total += step.Duration
+	}
+
+	return total
+}
+
+func (tl *Timeline) IntroTotal() time.Duration {
+	var total time.Duration
+
+	for _, step := range tl.Intro {
+		total += step.Duration
+	}
+
+	return total
+}
+
+func (tl *Timeline) Duration(slot BoardSlot) time.Duration {
+	if slot.Step < 0 {
+		return 0
+	}
+
+	introLen := len(tl.Intro)
+
+	if slot.Step < introLen {
+		return tl.Intro[slot.Step].Duration
+	}
+
+	if slot.Step >= introLen+len(tl.Steps) {
+		return 0
+	}
+
+	return tl.Steps[slot.Step-introLen].Duration
+}
+
+func (tl *Timeline) StepElapsed(start, t time.Time, slot BoardSlot) time.Duration {
+	if t.Before(start) || slot.Step < 0 {
+		return 0
+	}
+
+	elapsed := t.Sub(start)
+
+	introLen := len(tl.Intro)
+	if slot.Step < introLen {
+		var stepStart time.Duration
+		for i := 0; i < slot.Step; i++ {
+			stepStart += tl.Intro[i].Duration
+		}
+
+		within := elapsed - stepStart
+		if within > 0 {
+			return min(within, tl.Intro[slot.Step].Duration)
+		}
+
+		return 0
+	}
+
+	loopStep := slot.Step - introLen
+	if loopStep < 0 || loopStep >= len(tl.Steps) {
+		return 0
+	}
+
+	total := tl.Total()
+	if total <= 0 {
+		return 0
+	}
+
+	loopElapsed := elapsed - tl.IntroTotal()
+	if loopElapsed < 0 {
+		loopElapsed = 0
+	}
+
+	offset := loopElapsed % total
+
+	var stepStart time.Duration
+	for i := 0; i < loopStep; i++ {
+		stepStart += tl.Steps[i].Duration
+	}
+
+	within := offset - stepStart
+	if within <= 0 {
+		return 0
+	}
+
+	return min(within, tl.Steps[loopStep].Duration)
+}
+
+func (tl *Timeline) StepRemaining(start, t time.Time, slot BoardSlot) time.Duration {
+	remaining := tl.Duration(slot) - tl.StepElapsed(start, t, slot)
+	if remaining < 0 {
+		return 0
+	}
+
+	return remaining
+}
+
+func (tl *Timeline) NextBoundary(start, t time.Time) time.Time {
+	introTotal := tl.IntroTotal()
+	total := tl.Total()
+
+	if introTotal <= 0 && total <= 0 {
+		return t.Add(time.Minute)
+	}
+
+	elapsed := max(t.Sub(start), 0)
+
+	if elapsed < introTotal {
+		delta := nextBoundaryInSteps(tl.Intro, elapsed, introTotal)
+		return start.Add(delta)
+	}
+
+	if total <= 0 {
+		return t.Add(time.Minute)
+	}
+
+	loopElapsed := elapsed - introTotal
+	cycleBase := loopElapsed - loopElapsed%total
+	offset := loopElapsed % total
+	delta := nextBoundaryInSteps(tl.Steps, offset, total)
+
+	return start.Add(introTotal + cycleBase + delta)
+}
+
+func nextBoundaryInSteps(
+	steps []TimelineStep,
+	offset time.Duration,
+	sectionTotal time.Duration,
+) time.Duration {
+	remaining := offset
+	stepStart := time.Duration(0)
+
+	for _, step := range steps {
+		if remaining >= step.Duration {
+			remaining -= step.Duration
+			stepStart += step.Duration
+
+			continue
+		}
+
+		if step.Refresh <= 0 {
+			return stepStart + step.Duration
+		}
+
+		nextTick := (remaining/step.Refresh + 1) * step.Refresh
+		if nextTick < step.Duration {
+			return stepStart + nextTick
+		}
+
+		return stepStart + step.Duration
+	}
+
+	return sectionTotal
+}
+
+const timelineMaxVideoDuration = 5 * time.Minute
+
+func (tl *Timeline) validate() error {
+	if len(tl.Steps) == 0 {
+		return fmt.Errorf("board timeline is empty")
+	}
+
+	for _, steps := range [][]TimelineStep{tl.Intro, tl.Steps} {
+		for i, step := range steps {
+			if err := validateStep(step, i); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func validateStep(step TimelineStep, i int) error {
+	if step.Duration < time.Second {
+		return fmt.Errorf(
+			"timeline step %d (%s) duration %s is below 1s",
+			i,
+			step.Panel,
+			step.Duration,
+		)
+	}
+
+	if step.Kind == StepKindVideo {
+		if step.Refresh != 0 {
+			return fmt.Errorf(
+				"timeline step %d (%s) is a video step and cannot set a refresh",
+				i,
+				step.Panel,
+			)
+		}
+
+		if step.Duration > timelineMaxVideoDuration {
+			return fmt.Errorf(
+				"timeline step %d (%s) duration %s exceeds the video clip maximum %s",
+				i,
+				step.Panel,
+				step.Duration,
+				timelineMaxVideoDuration,
+			)
+		}
+
+		return nil
+	}
+
+	if step.Refresh < timelineRefreshFloor {
+		return fmt.Errorf(
+			"timeline step %d (%s) refresh %s is below %s",
+			i,
+			step.Panel,
+			step.Refresh,
+			timelineRefreshFloor,
+		)
+	}
+
+	if step.Refresh > step.Duration {
+		return fmt.Errorf(
+			"timeline step %d (%s) refresh %s exceeds duration %s",
+			i,
+			step.Panel,
+			step.Refresh,
+			step.Duration,
+		)
+	}
+
+	return nil
+}
+
+func defaultViewSettings(panel display.Panel) TimelineStep {
+	switch panel {
+	case display.PanelBusProgress:
+		return TimelineStep{
+			Duration: 2 * time.Minute,
+			Refresh:  25 * time.Second,
+		}
+	case display.PanelCalendarCountdown:
+		return TimelineStep{
+			Duration: 2 * time.Minute,
+			Kind:     StepKindVideo,
+		}
+	case display.PanelCalendarReveal:
+		return TimelineStep{
+			Duration: 25 * time.Second,
+			Kind:     StepKindVideo,
+		}
+	case display.PanelCalendarGrid:
+		return TimelineStep{
+			Duration: 2 * time.Minute,
+			Refresh:  60 * time.Second,
+		}
+	case display.PanelCalendarContent:
+		return TimelineStep{
+			Duration: 5 * time.Minute,
+			Refresh:  60 * time.Second,
+		}
+	default:
+		return TimelineStep{
+			Duration: 2 * time.Minute,
+			Refresh:  60 * time.Second,
+		}
+	}
+}

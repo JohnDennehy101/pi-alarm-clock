@@ -32,8 +32,7 @@ func (a *API) setHueBrightness(w http.ResponseWriter, r *http.Request) {
 		Brightness int `json:"brightness"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &request) {
 		return
 	}
 

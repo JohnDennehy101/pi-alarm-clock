@@ -151,7 +151,7 @@ func (p *mapProjection) mercator(lat, lon float64) (float64, float64) {
 func (p *mapProjection) project(point MapPoint) (float64, float64) {
 	x, y := p.mercator(point.Lat, point.Lon)
 
-	return boardWidth/2 + (x - p.centerX), float64(boardHeight)/2 + (y - p.centerY)
+	return BoardWidth/2 + (x - p.centerX), float64(BoardHeight)/2 + (y - p.centerY)
 }
 
 func (r *BoardRenderer) drawBusMap(
@@ -172,8 +172,8 @@ func (r *BoardRenderer) drawBusMap(
 	projection := newMapProjection(
 		board.StopPosition,
 		points,
-		boardWidth,
-		boardHeight,
+		BoardWidth,
+		BoardHeight,
 	)
 
 	if !r.drawBasemap(ctx, dc, board, projection) {
@@ -193,8 +193,8 @@ func (r *BoardRenderer) drawBusMap(
 	dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 180})
 	dc.DrawStringAnchored(
 		"© Mapbox · © OpenStreetMap",
-		boardWidth-12,
-		boardHeight-10,
+		BoardWidth-12,
+		BoardHeight-10,
 		1,
 		1,
 	)
@@ -215,8 +215,8 @@ func (r *BoardRenderer) drawBasemap(
 		board.StopPosition.Lat,
 		board.StopPosition.Lon,
 		projection.zoom,
-		boardWidth,
-		boardHeight,
+		BoardWidth,
+		BoardHeight,
 	)
 	if err != nil || basemap == nil {
 		return false
@@ -234,13 +234,13 @@ func drawMapGridBackdrop(dc *gg.Context) {
 	dc.SetColor(color.RGBA{R: 30, G: 34, B: 44, A: 255})
 	dc.SetLineWidth(1)
 
-	for x := 0; x < boardWidth; x += 64 {
-		dc.DrawLine(float64(x), 330, float64(x), boardHeight)
+	for x := 0; x < BoardWidth; x += 64 {
+		dc.DrawLine(float64(x), 330, float64(x), BoardHeight)
 		dc.Stroke()
 	}
 
-	for y := 320; y < boardHeight; y += 64 {
-		dc.DrawLine(0, float64(y), boardWidth, float64(y))
+	for y := 320; y < BoardHeight; y += 64 {
+		dc.DrawLine(0, float64(y), BoardWidth, float64(y))
 		dc.Stroke()
 	}
 }
@@ -517,7 +517,7 @@ func (r *BoardRenderer) drawMapUnavailable(
 	dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
 	dc.DrawStringAnchored(
 		"Bus map unavailable",
-		boardWidth/2,
+		BoardWidth/2,
 		480,
 		0.5,
 		0.5,
@@ -525,5 +525,5 @@ func (r *BoardRenderer) drawMapUnavailable(
 
 	dc.SetFontFace(r.face(26))
 	dc.SetColor(color.RGBA{R: 90, G: 98, B: 112, A: 255})
-	dc.DrawStringAnchored(reason, boardWidth/2, 530, 0.5, 0.5)
+	dc.DrawStringAnchored(reason, BoardWidth/2, 530, 0.5, 0.5)
 }

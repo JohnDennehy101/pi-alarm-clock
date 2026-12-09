@@ -1,0 +1,566 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+)
+
+type fakeStoryboardEncoder struct {
+	mu    sync.Mutex
+	calls int
+}
+
+func (f *fakeStoryboardEncoder) Encode(
+	ctx context.Context,
+	clip *StoryboardClip,
+	render func(FrameSpec) ([]byte, error),
+	target string,
+) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.calls++
+
+	if len(clip.Frames) == 0 {
+		return errors.New("empty clip")
+	}
+
+	png, err := render(clip.Frames[0])
+	if err != nil {
+		return err
+	}
+
+	if len(png) == 0 || png[0] != 0x89 {
+		return errors.New("rendered frame is not a png")
+	}
+
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+
+	return os.WriteFile(target, []byte("fake mp4"), 0o644)
+}
+
+func (f *fakeStoryboardEncoder) invocations() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.calls
+}
+
+func videoBoardService(t *testing.T) (*BoardService, *CalendarService) {
+	t.Helper()
+
+	dataDir := t.TempDir()
+	imagesDir := filepath.Join(dataDir, "images", "advent_calendar")
+	writeTestJPEG(t, filepath.Join(imagesDir, "a.jpg"), 320, 240)
+	writeCalendarConfig(t, dataDir, "images:\n  advent: "+imagesDir)
+
+	board := NewBoardService(
+		filepath.Join(dataDir, "boards"),
+		nil,
+		nil,
+		BoardTimelineConfig{Timeline: &Timeline{}},
+	)
+
+	renderer, err := display.NewBoardRenderer(nil, nil)
+	if err != nil {
+		t.Fatalf("renderer: %v", err)
+	}
+
+	board.Configure(renderer, "http://boards.local/display/boards")
+
+	calendar := NewCalendarService(dataDir)
+	board.SetCalendar(calendar)
+	board.video.encoder = &fakeStoryboardEncoder{}
+
+	return board, calendar
+}
+
+func countdownTimeline() *Timeline {
+	return &Timeline{Steps: []TimelineStep{
+		{
+			Panel:    display.PanelCalendarCountdown,
+			Duration: 2 * time.Minute,
+			Kind:     StepKindVideo,
+		},
+		{
+			Panel:    display.PanelWeather,
+			Duration: time.Minute,
+			Refresh:  time.Minute,
+		},
+	}}
+}
+
+func TestCountdownStoryboardClip(t *testing.T) {
+	clip, err := CountdownStoryboardClip(2 * time.Minute)
+	if err != nil {
+		t.Fatalf("clip: %v", err)
+	}
+
+	// The clip is the step minus the cast start allowance, so the visible
+	// countdown lands on zero as the reveal loads.
+	want := int((2*time.Minute - countdownClipAllowance) / time.Second)
+
+	if clip.FPS != 1 || len(clip.Frames) != want {
+		t.Fatalf("clip = %d frames at %d fps, want %d at 1", len(clip.Frames), clip.FPS, want)
+	}
+
+	if clip.Frames[0].Seconds != want || clip.Frames[0].Scene != display.CalendarSceneCountdownTick {
+		t.Fatalf("first frame = %+v, want %d seconds countdown tick", clip.Frames[0], want)
+	}
+
+	if clip.Frames[len(clip.Frames)-1].Seconds != 1 {
+		t.Fatalf("last frame seconds = %d, want 1", clip.Frames[len(clip.Frames)-1].Seconds)
+	}
+}
+
+func TestCountdownStoryboardClipRejectsShortSteps(t *testing.T) {
+	if _, err := CountdownStoryboardClip(10 * time.Second); err == nil {
+		t.Fatal("expected a 10s countdown step to be rejected (below the clip minimum plus allowance)")
+	}
+
+	if _, err := CountdownStoryboardClip(29 * time.Second); err == nil {
+		t.Fatal("expected a 29s countdown step to be rejected (one second short of the minimum)")
+	}
+
+	if _, err := CountdownStoryboardClip(30 * time.Second); err != nil {
+		t.Fatalf("expected a 30s countdown step to build: %v", err)
+	}
+}
+
+func TestRevealStoryboardClip(t *testing.T) {
+	clip, err := RevealStoryboardClip(25 * time.Second)
+	if err != nil {
+		t.Fatalf("clip: %v", err)
+	}
+
+	if clip.Duration() != 25*time.Second {
+		t.Fatalf("clip duration = %s, want 25s", clip.Duration())
+	}
+
+	var counts = map[display.CalendarScene]int{}
+	for _, frame := range clip.Frames {
+		counts[frame.Scene]++
+	}
+
+	if counts[display.CalendarSceneFinalCount] != 10*storyboardFPS {
+		t.Errorf("final count frames = %d, want 240", counts[display.CalendarSceneFinalCount])
+	}
+
+	if counts[display.CalendarSceneDoorsFocus] != 2*storyboardFPS {
+		t.Errorf("doors focus frames = %d, want 48", counts[display.CalendarSceneDoorsFocus])
+	}
+
+	if counts[display.CalendarSceneDoorsOpen] != 3*storyboardFPS {
+		t.Errorf("doors open frames = %d, want 72", counts[display.CalendarSceneDoorsOpen])
+	}
+
+	if counts[display.CalendarSceneSettle] != 10*storyboardFPS {
+		t.Errorf("settle frames = %d, want 240", counts[display.CalendarSceneSettle])
+	}
+}
+
+func TestStoryboardClipErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+	}{
+		{"countdown fractional duration", func() error {
+			_, err := CountdownStoryboardClip(90*time.Second + 500*time.Millisecond)
+			return err
+		}()},
+		{"countdown over the cap", func() error {
+			_, err := CountdownStoryboardClip(timelineMaxVideoDuration + time.Minute)
+			return err
+		}()},
+		{"reveal below the animated budget", func() error {
+			_, err := RevealStoryboardClip(10 * time.Second)
+			return err
+		}()},
+		{"reveal over the cap", func() error {
+			_, err := RevealStoryboardClip(timelineMaxVideoDuration + time.Minute)
+			return err
+		}()},
+	}
+
+	for _, test := range tests {
+		if test.err == nil {
+			t.Errorf("%s: expected an error", test.name)
+		}
+	}
+}
+
+func TestBoardServiceVideoURLAndCache(t *testing.T) {
+	board, _ := videoBoardService(t)
+	board.timeline = countdownTimeline()
+
+	start := time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	url, err := board.BoardVideoURLForTimeline(context.Background(), BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   start,
+		Timeline:     board.timeline,
+	})
+	if err != nil {
+		t.Fatalf("video url: %v", err)
+	}
+
+	want := "/videos/"
+	if !strings.Contains(url, want) || !strings.Contains(url, "calendar.countdown") {
+		t.Fatalf("url = %q, want a calendar countdown video", url)
+	}
+
+	encoder := board.video.encoder
+
+	if encoder.(*fakeStoryboardEncoder).invocations() != 1 {
+		t.Fatalf("encodes = %d, want 1", encoder.(*fakeStoryboardEncoder).invocations())
+	}
+
+	url2, err := board.BoardVideoURLForTimeline(context.Background(), BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   start.Add(time.Minute),
+		Timeline:     board.timeline,
+	})
+	if err != nil {
+		t.Fatalf("second url: %v", err)
+	}
+
+	if url != url2 {
+		t.Fatalf("cache miss: %q vs %q", url, url2)
+	}
+
+	if encoder.(*fakeStoryboardEncoder).invocations() != 1 {
+		t.Fatalf("encodes after cache hit = %d, want 1", encoder.(*fakeStoryboardEncoder).invocations())
+	}
+}
+
+func TestBoardServiceVideoSingleFlight(t *testing.T) {
+	board, _ := videoBoardService(t)
+	board.timeline = countdownTimeline()
+
+	start := time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, start)
+	if err != nil {
+		t.Fatalf("cache key: %v", err)
+	}
+
+	_, busy := board.video.beginEncode(key)
+	if busy != nil {
+		t.Fatal("failed to occupy the encode slot")
+	}
+
+	_, err = board.BoardVideoURLForTimeline(context.Background(), BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   start,
+		Timeline:     board.timeline,
+	})
+	if !errors.Is(err, ErrVideoEncoding) {
+		t.Fatalf("err = %v, want ErrVideoEncoding", err)
+	}
+}
+
+func TestBoardServiceVideoUnavailableLatches(t *testing.T) {
+	board, _ := videoBoardService(t)
+	board.timeline = countdownTimeline()
+	board.video.encoder = failingEncoder{}
+
+	start := time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	for range videoEncoderFailureThreshold {
+		_, err := board.BoardVideoURLForTimeline(context.Background(), BoardRenderRequest{
+			SessionStart: start,
+			RenderTime:   start,
+			Timeline:     board.timeline,
+		})
+		if err == nil {
+			t.Fatal("expected the failing encoder to error")
+		}
+	}
+
+	if !board.video.unavailable {
+		t.Fatal("video store did not latch into frames-only mode")
+	}
+
+	_, err := board.BoardVideoURLForTimeline(context.Background(), BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   start,
+		Timeline:     board.timeline,
+	})
+	if !errors.Is(err, ErrVideoUnavailable) {
+		t.Fatalf("err = %v, want ErrVideoUnavailable", err)
+	}
+}
+
+type failingEncoder struct{}
+
+func (failingEncoder) Encode(
+	ctx context.Context,
+	clip *StoryboardClip,
+	render func(FrameSpec) ([]byte, error),
+	target string,
+) error {
+	return errors.New("boom")
+}
+
+func TestBoardServiceVideoSessionFallbackRendersFrames(t *testing.T) {
+	board, _ := videoBoardService(t)
+	board.timeline = countdownTimeline()
+	board.video.unavailable = true
+
+	start := time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	url, err := board.BoardURLForTimeline(context.Background(), BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   start.Add(90 * time.Second),
+		Timeline:     board.timeline,
+	}, "")
+	if err != nil {
+		t.Fatalf("frames fallback: %v", err)
+	}
+
+	framePath := strings.TrimPrefix(url, "http://boards.local/display/boards/")
+
+	if _, err := os.Stat(filepath.Join(board.boardsRoot, framePath)); err != nil {
+		t.Fatalf("fallback frame file %s: %v", framePath, err)
+	}
+}
+
+// TestFFmpegStoryboardEncodeIntegration runs the production encoder against
+// the installed ffmpeg: a short countdown clip must become a real mp4.
+// Skipped on hosts without ffmpeg.
+func TestFFmpegStoryboardEncodeIntegration(t *testing.T) {
+	if NewStoryboardEncoder() == nil {
+		t.Skip("ffmpeg not installed")
+	}
+
+	board, _ := videoBoardService(t)
+	board.video.encoder = nil
+	board.video.unavailable = false
+
+	board.timeline = &Timeline{Steps: []TimelineStep{
+		{Panel: display.PanelCalendarCountdown, Duration: 45 * time.Second, Kind: StepKindVideo},
+	}}
+
+	start := time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	url, err := board.BoardVideoURLForTimeline(context.Background(), BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   start,
+		Timeline:     board.timeline,
+	})
+	if err != nil {
+		t.Fatalf("video url: %v", err)
+	}
+
+	path := filepath.Join(board.boardsRoot, strings.TrimPrefix(url, "http://boards.local/display/boards/"))
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("encoded clip: %v", err)
+	}
+
+	if info.Size() < 1000 {
+		t.Fatalf("encoded clip size = %d, want a real mp4", info.Size())
+	}
+
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		return
+	}
+
+	probe, err := exec.Command(
+		"ffprobe",
+		"-v", "error",
+		"-select_streams", "v:0",
+		"-show_entries", "stream=codec_name,pix_fmt,width,height",
+		"-of", "csv=p=0",
+		path,
+	).Output()
+	if err != nil {
+		t.Fatalf("ffprobe: %v", err)
+	}
+
+	fields := strings.Split(strings.TrimSpace(string(probe)), ",")
+	if len(fields) != 4 || fields[0] != "h264" || fields[1] != "1280" ||
+		fields[2] != "720" || fields[3] != "yuv420p" {
+		t.Fatalf("clip stream = %q, want h264,1280,720,yuv420p", probe)
+	}
+}
+
+func TestStoryboardFramesAdvanceClock(t *testing.T) {
+	board, _ := videoBoardService(t)
+	board.timeline = countdownTimeline()
+
+	start := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	state, err := board.loadRenderState(board.timeline)
+	if err != nil {
+		t.Fatalf("render state: %v", err)
+	}
+
+	slot := BoardSlot{Panel: display.PanelCalendarCountdown, Step: 0, Kind: StepKindVideo}
+
+	render, err := board.storyboardRender(context.Background(), state, start, slot)
+	if err != nil {
+		t.Fatalf("storyboard render: %v", err)
+	}
+
+	// Same countdown numeral one minute apart: with the plain theme the
+	// only thing that can differ is the board clock ticking forward.
+	early, err := render(FrameSpec{
+		Scene:   display.CalendarSceneCountdownTick,
+		Seconds: 100,
+		Phase:   0,
+	})
+	if err != nil {
+		t.Fatalf("rendering early frame: %v", err)
+	}
+
+	later, err := render(FrameSpec{
+		Scene:   display.CalendarSceneCountdownTick,
+		Seconds: 100,
+		Phase:   61,
+	})
+	if err != nil {
+		t.Fatalf("rendering later frame: %v", err)
+	}
+
+	if bytes.Equal(early, later) {
+		t.Fatal("frames one minute apart are identical: the clip clock does not tick")
+	}
+}
+
+func TestVideoCacheKeyFollowsStepStart(t *testing.T) {
+	board, _ := videoBoardService(t)
+	board.timeline = countdownTimeline()
+
+	start := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	midStep, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, start.Add(37*time.Second))
+	if err != nil {
+		t.Fatalf("mid-step key: %v", err)
+	}
+
+	stepStartKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, start)
+	if err != nil {
+		t.Fatalf("step-start key: %v", err)
+	}
+
+	if midStep != stepStartKey {
+		t.Fatalf("mid-step request split the cache: %q vs %q", midStep, stepStartKey)
+	}
+
+	// A later loop of the same step is a different play time, so its clip
+	// (which carries that step's clock) needs its own key.
+	laterLoop, err := board.videoCacheKeyForRequest(
+		context.Background(),
+		board.timeline,
+		start.Add(10*time.Minute),
+	)
+	if err != nil {
+		t.Fatalf("later loop key: %v", err)
+	}
+
+	if laterLoop == stepStartKey {
+		t.Fatal("clips encoded for different play times share a cache key")
+	}
+}
+
+func TestVideoCacheKeyIncludesGridStyle(t *testing.T) {
+	board, calendar := videoBoardService(t)
+	board.timeline = countdownTimeline()
+
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	doorsKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, at)
+	if err != nil {
+		t.Fatalf("doors key: %v", err)
+	}
+
+	// Same service, but the config forces the month grid for December: the
+	// clip backs onto a different backdrop, so the key must change.
+	dataDir := filepath.Dir(filepath.Dir(calendar.configPath))
+	writeCalendarConfig(t, dataDir, `
+grid:
+  style: month
+images:
+  advent: `+filepath.Join(dataDir, "images", "advent_calendar")+`
+`)
+
+	monthKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, at)
+	if err != nil {
+		t.Fatalf("month key: %v", err)
+	}
+
+	if doorsKey == monthKey {
+		t.Fatal("doors and month grid styles share a clip cache key")
+	}
+}
+
+func TestPrewarmIgnoresStaleClipTmp(t *testing.T) {
+	board, _ := videoBoardService(t)
+	board.timeline = countdownTimeline()
+
+	start := time.Date(2026, 11, 30, 18, 43, 0, 0, time.UTC)
+
+	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, start)
+	if err != nil {
+		t.Fatalf("cache key: %v", err)
+	}
+
+	videoDir := filepath.Join(board.boardsRoot, "videos")
+	if err := os.MkdirAll(videoDir, 0o755); err != nil {
+		t.Fatalf("video dir: %v", err)
+	}
+
+	// A fresh tmp: an encode is in flight, prewarm must back off.
+	freshTmp := filepath.Join(videoDir, key+".mp4.tmp")
+	if err := os.WriteFile(freshTmp, []byte("half an mp4"), 0o644); err != nil {
+		t.Fatalf("writing fresh tmp: %v", err)
+	}
+
+	err = board.PrewarmVideoForTimeline(context.Background(), BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   start,
+		Timeline:     board.timeline,
+	})
+	if err != nil {
+		t.Fatalf("prewarm: %v", err)
+	}
+
+	time.Sleep(150 * time.Millisecond)
+
+	encoder := board.video.encoder.(*fakeStoryboardEncoder)
+	if encoder.invocations() != 0 {
+		t.Fatalf("encodes = %d, want 0 while a fresh tmp marks an in-flight encode", encoder.invocations())
+	}
+
+	// The same tmp aged past the in-flight window is a corpse from a
+	// killed encode: prewarm must re-encode (overwriting it) instead of
+	// skipping the key forever.
+	old := time.Now().Add(-videoTmpInFlightWindow - time.Minute)
+	if err := os.Chtimes(freshTmp, old, old); err != nil {
+		t.Fatalf("aging tmp: %v", err)
+	}
+
+	if err := board.PrewarmVideoForTimeline(context.Background(), BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   start,
+		Timeline:     board.timeline,
+	}); err != nil {
+		t.Fatalf("prewarm with stale tmp: %v", err)
+	}
+
+	waitForInvocations(t, encoder, 1)
+}

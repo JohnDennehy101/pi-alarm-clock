@@ -7,14 +7,13 @@ import (
 
 type playAudioRequest struct {
 	Type     string `json:"type"`
-	Station  string `json:"station,omitempty"`
-	Filename string `json:"filename,omitempty"`
+	Station  string `json:"station"`
+	Filename string `json:"filename"`
 }
 
 func (a *API) playAudio(w http.ResponseWriter, r *http.Request) {
 	var req playAudioRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -83,17 +82,14 @@ func (a *API) stopAudio(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) setVolume(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Volume int `json:"volume"`
-	}
+	var request volumeRequest
 
-	if err := decodeJSON(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &request) {
 		return
 	}
 
-	if request.Volume < 0 || request.Volume > 100 {
-		writeError(w, http.StatusBadRequest, "volume must be between 0 and 100")
+	if err := validateRange(request.Volume, 0, 100, "volume"); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 

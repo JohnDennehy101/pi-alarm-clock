@@ -39,6 +39,17 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
 	return nil
 }
 
+// decodeBody decodes the request body into destination, writing a 400
+// response and returning false if the body is invalid.
+func decodeBody(w http.ResponseWriter, r *http.Request, destination any) bool {
+	if err := decodeJSON(w, r, destination); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return false
+	}
+
+	return true
+}
+
 func validateRange(value, min, max int, field string) error {
 	if value < min || value > max {
 		return fmt.Errorf("%s must be between %d and %d", field, min, max)

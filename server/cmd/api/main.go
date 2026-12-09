@@ -40,6 +40,7 @@ type application struct {
 	fingerprint  string
 	db           *database.Database
 	scheduler    *scheduler.Scheduler
+	prewarmer    *app.BoardPrewarmer
 	timetable    *bus.Timetable
 }
 
@@ -112,6 +113,13 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 		time.Local,
 	)
 
+	// Overnight (lookahead) prewarming of the calendar clips each alarm's
+	// board session will play, so the alarm never races an encode.
+	var prewarmer *app.BoardPrewarmer
+	if cfg.ChromecastEnabled {
+		prewarmer = app.NewBoardPrewarmer(services.Alarm, services.Board, time.Local)
+	}
+
 	deviceStore, err := auth.OpenStore(filepath.Join(cfg.DataDir, "devices.json"))
 	if err != nil {
 		return nil, fmt.Errorf("opening device store: %w", err)
@@ -135,6 +143,7 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 		fingerprint:  fingerprint,
 		db:           db,
 		scheduler:    alarmScheduler,
+		prewarmer:    prewarmer,
 		timetable:    timetable,
 	}, nil
 }
@@ -215,6 +224,12 @@ func serve(ctx context.Context, app *application) error {
 		defer close(schedulerDone)
 		app.scheduler.Run(schedulerCtx)
 	}()
+
+	if app.prewarmer != nil {
+		go func() {
+			app.prewarmer.Run(schedulerCtx)
+		}()
+	}
 
 	defer func() {
 		cancelScheduler()

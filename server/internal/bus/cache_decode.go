@@ -1,0 +1,582 @@
+package bus
+
+import (
+	"bufio"
+	"encoding/binary"
+	"errors"
+	"io"
+	"os"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+func loadTimetableCache(
+	path string,
+	gtfsSum [32]byte,
+	location *time.Location,
+	focusStopNumbers []string,
+) (*Timetable, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+
+	if info.Size() > 0 {
+		data, mapErr := syscall.Mmap(
+			int(file.Fd()),
+			0,
+			int(info.Size()),
+			syscall.PROT_READ,
+			syscall.MAP_PRIVATE,
+		)
+		if mapErr == nil {
+			timetable, decodeErr := decodeCacheBytes(data, gtfsSum, location, focusStopNumbers)
+			if decodeErr == nil {
+				timetable.cacheMmap = data
+
+				return timetable, nil
+			}
+
+			_ = syscall.Munmap(data)
+
+			if errors.Is(decodeErr, ErrCacheInvalid) {
+				return nil, decodeErr
+			}
+
+			return nil, decodeErr
+		}
+	}
+
+	counter := &readCounter{r: bufio.NewReaderSize(file, 1<<20)}
+
+	timetable, err := decodeCache(counter, gtfsSum, location, focusStopNumbers, func(rows int) ([]stopDeparture, error) {
+		entries := make([]stopDeparture, rows)
+
+		if err := binary.Read(counter.r, binary.LittleEndian, &entries); err != nil {
+			return nil, err
+		}
+
+		counter.n += int64(rows) * 8
+
+		return entries, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if err := counter.ensureDrained(); err != nil {
+		return nil, err
+	}
+
+	return timetable, nil
+}
+
+type cacheCursor interface {
+	next(n int) ([]byte, error)
+	pos() int64
+}
+
+type bytesCursor struct {
+	data []byte
+	off  int
+}
+
+func (c *bytesCursor) next(n int) ([]byte, error) {
+	if n < 0 || c.off+n > len(c.data) {
+		return nil, ErrCacheInvalid
+	}
+
+	b := c.data[c.off : c.off+n]
+	c.off += n
+
+	return b, nil
+}
+
+func (c *bytesCursor) pos() int64 {
+	return int64(c.off)
+}
+
+func decodeCacheBytes(
+	data []byte,
+	gtfsSum [32]byte,
+	location *time.Location,
+	focusStopNumbers []string,
+) (*Timetable, error) {
+	cursor := &bytesCursor{data: data}
+
+	return decodeCache(cursor, gtfsSum, location, focusStopNumbers,
+		func(rows int) ([]stopDeparture, error) {
+			base := cursor.pos()
+
+			b := data[base : base+int64(rows)*8]
+			cursor.off += rows * 8
+
+			return unsafe.Slice(
+				(*stopDeparture)(unsafe.Pointer(&b[0])),
+				rows,
+			), nil
+		})
+}
+
+func decodeCache(
+	cursor cacheCursor,
+	gtfsSum [32]byte,
+	location *time.Location,
+	focusStopNumbers []string,
+	loadRows func(rows int) ([]stopDeparture, error),
+) (*Timetable, error) {
+	magic, err := cursor.next(len(cacheMagic))
+	if err != nil || string(magic) != cacheMagic {
+		return nil, ErrCacheInvalid
+	}
+
+	version, err := cursorUint16(cursor)
+	if err != nil || version != cacheVersion {
+		return nil, ErrCacheInvalid
+	}
+
+	sum, err := cursor.next(32)
+	if err != nil || string(sum) != string(gtfsSum[:]) {
+		return nil, ErrCacheInvalid
+	}
+
+	focus, err := readStringSlice(cursor)
+	if err != nil {
+		return nil, err
+	}
+
+	if !stringSlicesEqual(focus, focusStopNumbers) {
+		return nil, ErrCacheInvalid
+	}
+
+	timetable, err := readStops(cursor, location)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := readTrips(cursor, timetable); err != nil {
+		return nil, err
+	}
+
+	if err := readDepartures(cursor, timetable, loadRows); err != nil {
+		return nil, err
+	}
+
+	if err := readCalendars(cursor, timetable); err != nil {
+		return nil, err
+	}
+
+	if err := readFocusTrips(cursor, timetable); err != nil {
+		return nil, err
+	}
+
+	return timetable, nil
+}
+
+func readStops(cursor cacheCursor, location *time.Location) (*Timetable, error) {
+	timetable := &Timetable{
+		location:   location,
+		stopIDs:    make(map[string]string),
+		stopPlaces: make(map[string]stopPosition),
+		departures: make(map[string][]stopDeparture),
+		calendars:  make(map[string]serviceCalendar),
+		exceptions: make(map[string]map[string]int),
+		tripIndex:  make(map[string]int),
+	}
+
+	count, err := cursorUint32(cursor)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := uint32(0); i < count; i++ {
+		stopNumber, err := readString(cursor)
+		if err != nil {
+			return nil, err
+		}
+
+		stopID, err := readString(cursor)
+		if err != nil {
+			return nil, err
+		}
+
+		lat, err := cursorFloat64(cursor)
+		if err != nil {
+			return nil, err
+		}
+
+		lon, err := cursorFloat64(cursor)
+		if err != nil {
+			return nil, err
+		}
+
+		timetable.stopIDs[stopNumber] = stopID
+		timetable.stopPlaces[stopID] = stopPosition{Lat: lat, Lon: lon}
+	}
+
+	return timetable, nil
+}
+
+func readTrips(cursor cacheCursor, timetable *Timetable) error {
+	count, err := cursorUint32(cursor)
+	if err != nil {
+		return err
+	}
+
+	timetable.tripInfos = make([]tripInfo, 0, count)
+
+	for i := uint32(0); i < count; i++ {
+		var info tripInfo
+
+		for idx := 0; idx < 5; idx++ {
+			field, err := readString(cursor)
+			if err != nil {
+				return err
+			}
+
+			switch idx {
+			case 0:
+				info.TripID = field
+			case 1:
+				info.ServiceID = field
+			case 2:
+				info.Route = field
+			case 3:
+				info.Destination = field
+			case 4:
+				info.ShapeID = field
+			}
+		}
+
+		timetable.tripIndex[info.TripID] = len(timetable.tripInfos)
+		timetable.tripInfos = append(timetable.tripInfos, info)
+	}
+
+	return nil
+}
+
+func readDepartures(
+	cursor cacheCursor,
+	timetable *Timetable,
+	loadRows func(rows int) ([]stopDeparture, error),
+) error {
+	count, err := cursorUint32(cursor)
+	if err != nil {
+		return err
+	}
+
+	type stopSpan struct {
+		entries uint32
+		offset  uint64
+	}
+
+	spans := make(map[string]stopSpan, count)
+
+	for i := uint32(0); i < count; i++ {
+		stopID, err := readString(cursor)
+		if err != nil {
+			return err
+		}
+
+		entries, err := cursorUint32(cursor)
+		if err != nil {
+			return err
+		}
+
+		offset, err := cursorUint64(cursor)
+		if err != nil {
+			return err
+		}
+
+		spans[stopID] = stopSpan{entries: entries, offset: offset}
+	}
+
+	remainder := cursor.pos() % int64(cacheAlignment)
+	if remainder != 0 {
+		if _, err := cursor.next(
+			int(int64(cacheAlignment) - remainder),
+		); err != nil {
+			return err
+		}
+	}
+
+	rowsCount, err := cursorUint64(cursor)
+	if err != nil {
+		return err
+	}
+
+	if rowsCount > 1<<32 {
+		return ErrCacheInvalid
+	}
+
+	rows, err := loadRows(int(rowsCount))
+	if err != nil {
+		return err
+	}
+
+	for stopID, span := range spans {
+		if span.offset%8 != 0 {
+			return ErrCacheInvalid
+		}
+
+		start := span.offset / 8
+		end := start + uint64(span.entries)
+
+		if end > uint64(len(rows)) {
+			return ErrCacheInvalid
+		}
+
+		timetable.departures[stopID] = rows[start:end]
+	}
+
+	return nil
+}
+
+func readCalendars(cursor cacheCursor, timetable *Timetable) error {
+	count, err := cursorUint32(cursor)
+	if err != nil {
+		return err
+	}
+
+	for i := uint32(0); i < count; i++ {
+		serviceID, err := readString(cursor)
+		if err != nil {
+			return err
+		}
+
+		startUnix, err := cursorInt64(cursor)
+		if err != nil {
+			return err
+		}
+
+		endUnix, err := cursorInt64(cursor)
+		if err != nil {
+			return err
+		}
+
+		weekdaysBytes, err := cursor.next(7)
+		if err != nil {
+			return err
+		}
+
+		var weekdays [7]bool
+		for day, value := range weekdaysBytes {
+			weekdays[day] = value == 1
+		}
+
+		timetable.calendars[serviceID] = serviceCalendar{
+			StartDate: time.Unix(startUnix, 0),
+			EndDate:   time.Unix(endUnix, 0),
+			Weekdays:  weekdays,
+		}
+	}
+
+	exceptionCount, err := cursorUint32(cursor)
+	if err != nil {
+		return err
+	}
+
+	for i := uint32(0); i < exceptionCount; i++ {
+		serviceID, err := readString(cursor)
+		if err != nil {
+			return err
+		}
+
+		entryCount, err := cursorUint32(cursor)
+		if err != nil {
+			return err
+		}
+
+		if timetable.exceptions[serviceID] == nil {
+			timetable.exceptions[serviceID] = make(map[string]int)
+		}
+
+		for j := uint32(0); j < entryCount; j++ {
+			dateKey, err := readString(cursor)
+			if err != nil {
+				return err
+			}
+
+			exceptionType, err := cursorUint8(cursor)
+			if err != nil {
+				return err
+			}
+
+			timetable.exceptions[serviceID][dateKey] = int(exceptionType)
+		}
+	}
+
+	return nil
+}
+
+func readFocusTrips(cursor cacheCursor, timetable *Timetable) error {
+	count, err := cursorUint32(cursor)
+	if err != nil {
+		return err
+	}
+
+	timetable.focusTrips = make(map[string]*focusTrip, count)
+
+	for i := uint32(0); i < count; i++ {
+		trip := &focusTrip{}
+
+		for idx := 0; idx < 5; idx++ {
+			value, err := readString(cursor)
+			if err != nil {
+				return err
+			}
+
+			switch idx {
+			case 0:
+				trip.TripID = value
+			case 1:
+				trip.Route = value
+			case 2:
+				trip.Destination = value
+			case 3:
+				trip.ServiceID = value
+			case 4:
+				trip.ShapeID = value
+			}
+		}
+
+		focusIndex, err := cursorInt32(cursor)
+		if err != nil {
+			return err
+		}
+
+		trip.focusIndex = int(focusIndex)
+
+		stopCount, err := cursorUint32(cursor)
+		if err != nil {
+			return err
+		}
+
+		trip.Stops = make([]focusTripStop, 0, stopCount)
+
+		for j := uint32(0); j < stopCount; j++ {
+			stopID, err := readString(cursor)
+			if err != nil {
+				return err
+			}
+
+			lat, err := cursorFloat64(cursor)
+			if err != nil {
+				return err
+			}
+
+			lon, err := cursorFloat64(cursor)
+			if err != nil {
+				return err
+			}
+
+			sequence, err := cursorInt32(cursor)
+			if err != nil {
+				return err
+			}
+
+			seconds, err := cursorInt64(cursor)
+			if err != nil {
+				return err
+			}
+
+			trip.Stops = append(trip.Stops, focusTripStop{
+				StopID:   stopID,
+				Lat:      lat,
+				Lon:      lon,
+				Sequence: int(sequence),
+				Duration: time.Duration(seconds) * time.Second,
+			})
+		}
+
+		shapeCount, err := cursorUint32(cursor)
+		if err != nil {
+			return err
+		}
+
+		trip.Shape = make([]shapePoint, 0, shapeCount)
+
+		for j := uint32(0); j < shapeCount; j++ {
+			lat, err := cursorFloat64(cursor)
+			if err != nil {
+				return err
+			}
+
+			lon, err := cursorFloat64(cursor)
+			if err != nil {
+				return err
+			}
+
+			dist, err := cursorFloat64(cursor)
+			if err != nil {
+				return err
+			}
+
+			trip.Shape = append(trip.Shape, shapePoint{
+				Lat:  lat,
+				Lon:  lon,
+				Dist: dist,
+			})
+		}
+
+		distCount, err := cursorUint32(cursor)
+		if err != nil {
+			return err
+		}
+
+		trip.shapeAtStop = make([]float64, 0, distCount)
+
+		for j := uint32(0); j < distCount; j++ {
+			distance, err := cursorFloat64(cursor)
+			if err != nil {
+				return err
+			}
+
+			trip.shapeAtStop = append(trip.shapeAtStop, distance)
+		}
+
+		if trip.focusIndex < 0 || trip.focusIndex >= len(trip.Stops) {
+			return ErrCacheInvalid
+		}
+
+		timetable.focusTrips[trip.TripID] = trip
+	}
+
+	return nil
+}
+
+type readCounter struct {
+	r *bufio.Reader
+	n int64
+}
+
+func (c *readCounter) next(n int) ([]byte, error) {
+	b := make([]byte, n)
+
+	if _, err := io.ReadFull(c.r, b); err != nil {
+		return nil, ErrCacheInvalid
+	}
+
+	c.n += int64(n)
+
+	return b, nil
+}
+
+func (c *readCounter) pos() int64 {
+	return c.n
+}
+
+func (c *readCounter) ensureDrained() error {
+	if _, err := c.r.ReadByte(); err == nil {
+		return ErrCacheInvalid
+	}
+
+	return nil
+}

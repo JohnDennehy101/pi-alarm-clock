@@ -19,8 +19,7 @@ func (a *API) updateBoardTimelineView(w http.ResponseWriter, r *http.Request) {
 		RefreshSeconds  *int64 `json:"refreshSeconds"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &request) {
 		return
 	}
 
@@ -46,8 +45,7 @@ func (a *API) setBoardTimelineOrder(w http.ResponseWriter, r *http.Request) {
 		Order json.RawMessage `json:"order"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &request) {
 		return
 	}
 
@@ -104,8 +102,7 @@ func (a *API) setBoardTimelineIntro(w http.ResponseWriter, r *http.Request) {
 		Intro *[]string `json:"intro"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &request) {
 		return
 	}
 
@@ -134,8 +131,7 @@ func (a *API) createBoardTimelinePreset(w http.ResponseWriter, r *http.Request) 
 		Order []string `json:"order"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &request) {
 		return
 	}
 
@@ -166,8 +162,7 @@ func (a *API) updateBoardTimelinePreset(w http.ResponseWriter, r *http.Request) 
 		Order []string `json:"order"`
 	}
 
-	if err := decodeJSON(w, r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !decodeBody(w, r, &request) {
 		return
 	}
 

@@ -10,7 +10,9 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"path"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
@@ -32,18 +34,30 @@ func main() {
 		"",
 		"board timeline to render: preset name or comma-separated view list",
 	)
+	video := flag.String(
+		"video",
+		"",
+		"render a calendar video clip (calendar.reveal or calendar.countdown) "+
+			"instead of the frame walk",
+	)
+	date := flag.String(
+		"date",
+		"",
+		"render as if it were this date (YYYY-MM-DD); December dates exercise "+
+			"the advent content",
+	)
 	flag.Parse()
 
 	if *minutes < 1 {
 		log.Fatalf("-minutes must be at least 1")
 	}
 
-	if err := run(*minutes, *stop, *order); err != nil {
+	if err := run(*minutes, *stop, *order, *video, *date); err != nil {
 		log.Fatalf("board preview failed: %v", err)
 	}
 }
 
-func run(minutes int, stop string, order string) error {
+func run(minutes int, stop string, order string, video string, date string) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("loading configuration: %w", err)
@@ -97,6 +111,8 @@ func run(minutes int, stop string, order string) error {
 		},
 	)
 
+	board.SetCalendar(app.NewCalendarService(cfg.DataDir))
+
 	var basemapProvider display.BasemapProvider
 	if cfg.MapboxToken != "" {
 		basemapProvider = basemap.NewMapboxProvider(
@@ -123,7 +139,11 @@ func run(minutes int, stop string, order string) error {
 		timeline, _ = app.DefaultTimelineCatalog().Resolve("")
 	}
 
-	start := time.Now().Truncate(time.Minute)
+	if video != "" {
+		return renderVideoClip(ctx, board, cfg.DataDir, video, date)
+	}
+
+	start := sessionStart(date)
 	end := start.Add(time.Duration(minutes) * time.Minute)
 
 	fmt.Printf("Rendering %d minutes to %s\n", minutes, boardsRoot)
@@ -152,6 +172,50 @@ func run(minutes int, stop string, order string) error {
 	session := start.Format("20060102T1504")
 
 	fmt.Printf("Session written to %s\n", filepath.Join(boardsRoot, session))
+	fmt.Println("No Chromecast devices were contacted.")
+
+	return nil
+}
+
+func sessionStart(date string) time.Time {
+	if date == "" {
+		return time.Now().Truncate(time.Minute)
+	}
+
+	parsed, err := time.ParseInLocation("2006-01-02", date, time.Local)
+	if err != nil {
+		log.Fatalf("-date must be YYYY-MM-DD")
+	}
+
+	return parsed.Add(7 * time.Hour).Truncate(time.Minute)
+}
+
+func renderVideoClip(
+	ctx context.Context,
+	board *app.BoardService,
+	dataDir string,
+	video string,
+	date string,
+) error {
+	panel, err := display.ParsePanel(video)
+	if err != nil {
+		return fmt.Errorf("-video: %w", err)
+	}
+
+	at := sessionStart(date)
+	if date == "" {
+		at = time.Now().Truncate(time.Minute)
+	}
+
+	url, err := board.RenderVideoForPanel(ctx, panel, at)
+	if err != nil {
+		return fmt.Errorf("rendering %s: %w", video, err)
+	}
+
+	key := strings.TrimSuffix(path.Base(url), ".mp4")
+	target := filepath.Join(dataDir, "boards", "videos", key+".mp4")
+
+	fmt.Printf("Clip rendered: %s\n", target)
 	fmt.Println("No Chromecast devices were contacted.")
 
 	return nil
