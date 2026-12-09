@@ -14,6 +14,15 @@ import (
 // call: a busy bridge usually recovers immediately.
 const hueBridgeRetryDelay = 500 * time.Millisecond
 
+// requireLightID validates a light ID before any bridge call. Guard lives
+// here so future stricter ID validation happens in one place.
+func requireLightID(lightID string) error {
+	if strings.TrimSpace(lightID) == "" {
+		return fmt.Errorf("Hue light ID is required")
+	}
+	return nil
+}
+
 type Client struct {
 	home *openhue.Home
 	ip   string
@@ -97,8 +106,8 @@ func (c *Client) SetLightPower(
 	lightID string,
 	on bool,
 ) error {
-	if strings.TrimSpace(lightID) == "" {
-		return fmt.Errorf("Hue light ID is required")
+	if err := requireLightID(lightID); err != nil {
+		return err
 	}
 
 	err := c.bridgeCall(ctx, func() error {
@@ -120,8 +129,8 @@ func (c *Client) SetLightBrightness(
 	lightID string,
 	brightness int,
 ) error {
-	if strings.TrimSpace(lightID) == "" {
-		return fmt.Errorf("Hue light ID is required")
+	if err := requireLightID(lightID); err != nil {
+		return err
 	}
 
 	if brightness < 0 || brightness > 100 {
@@ -203,8 +212,8 @@ func (c *Client) SetLightColourTemperature(
 	lightID string,
 	temperature int,
 ) error {
-	if strings.TrimSpace(lightID) == "" {
-		return fmt.Errorf("Hue light ID is required")
+	if err := requireLightID(lightID); err != nil {
+		return err
 	}
 
 	if temperature < 2000 || temperature > 6500 {
@@ -236,8 +245,8 @@ func (c *Client) SetLightColourXY(
 	x, y float64,
 	brightness int,
 ) error {
-	if strings.TrimSpace(lightID) == "" {
-		return fmt.Errorf("Hue light ID is required")
+	if err := requireLightID(lightID); err != nil {
+		return err
 	}
 
 	if brightness < 0 || brightness > 100 {
