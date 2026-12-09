@@ -98,13 +98,13 @@ func (r *BoardRenderer) drawCalendarFinalCount(
 	numeralY := (calendarRegionTop+calendarRegionBottom)/2 - 60
 
 	dc.Push()
-	dc.ScaleAbout(scale, scale, boardWidth/2, numeralY)
+	dc.ScaleAbout(scale, scale, BoardWidth/2, numeralY)
 
 	dc.SetFontFace(r.face(340))
 	dc.SetColor(theme.Accent)
 	dc.DrawStringAnchored(
 		fmt.Sprintf("%d", numeral),
-		boardWidth/2,
+		BoardWidth/2,
 		numeralY,
 		0.5,
 		0.5,

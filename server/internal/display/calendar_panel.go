@@ -228,7 +228,7 @@ func drawContainImage(dc *gg.Context, img image.Image, x, y, w, h float64) {
 
 func drawScrim(dc *gg.Context, alpha float64) {
 	dc.SetColor(color.RGBA{R: 13, G: 15, B: 20, A: uint8(alpha * 255)})
-	dc.DrawRectangle(0, 0, boardWidth, boardHeight)
+	dc.DrawRectangle(0, 0, BoardWidth, BoardHeight)
 	dc.Fill()
 }
 
@@ -242,8 +242,8 @@ func (r *BoardRenderer) drawCalendarBackdrop(dc *gg.Context, theme *CalendarThem
 		theme.Background,
 		0,
 		0,
-		boardWidth,
-		boardHeight,
+		BoardWidth,
+		BoardHeight,
 	)
 }
 
@@ -303,7 +303,7 @@ func (r *BoardRenderer) drawCalendarCountdown(
 	dc.SetColor(theme.Accent)
 	dc.DrawStringAnchored(
 		fmt.Sprintf("%d", seconds),
-		boardWidth/2,
+		BoardWidth/2,
 		(calendarRegionTop+calendarRegionBottom)/2-56,
 		0.5,
 		0.5,
@@ -313,7 +313,7 @@ func (r *BoardRenderer) drawCalendarCountdown(
 	dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
 	dc.DrawStringAnchored(
 		"seconds until the reveal",
-		boardWidth/2,
+		BoardWidth/2,
 		calendarRegionBottom-66,
 		0.5,
 		0.5,
@@ -425,7 +425,7 @@ func (r *BoardRenderer) drawCalendarMonth(
 	dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
 	dc.DrawStringAnchored(
 		fmt.Sprintf("%s %d", grid.Month, grid.Year),
-		boardWidth/2,
+		BoardWidth/2,
 		calendarRegionTop+8,
 		0.5,
 		0,
@@ -509,7 +509,7 @@ func (r *BoardRenderer) drawCalendarReveal(
 		dc.SetColor(theme.Accent)
 		dc.DrawStringAnchored(
 			"today's door",
-			boardWidth/2,
+			BoardWidth/2,
 			calendarRegionTop-8,
 			0.5,
 			1,
@@ -524,7 +524,7 @@ func (r *BoardRenderer) drawCalendarReveal(
 				fadeImage(reveal.Image, 0.6),
 				0,
 				calendarRegionTop,
-				boardWidth,
+				BoardWidth,
 				calendarRegionBottom-calendarRegionTop,
 			)
 		}
@@ -574,7 +574,7 @@ func (r *BoardRenderer) drawCalendarContentFrame(
 		dc.SetColor(color.RGBA{R: 154, G: 164, B: 178, A: 255})
 		dc.DrawStringAnchored(
 			"See you in December",
-			boardWidth/2,
+			BoardWidth/2,
 			(calendarRegionTop+calendarRegionBottom)/2,
 			0.5,
 			0.5,
@@ -634,7 +634,7 @@ func (r *BoardRenderer) drawCalendarContentView(
 		return
 	}
 
-	drawCoverImage(dc, content.Image, 0, 0, boardWidth, boardHeight)
+	drawCoverImage(dc, content.Image, 0, 0, BoardWidth, BoardHeight)
 }
 
 func daysInMonth(year int, month time.Month) int {

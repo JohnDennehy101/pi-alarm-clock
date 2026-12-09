@@ -19,8 +19,8 @@ import (
 var fontData []byte
 
 const (
-	boardWidth  = 1280
-	boardHeight = 720
+	BoardWidth  = 1280
+	BoardHeight = 720
 
 	hourlySlots = 12
 )
@@ -178,7 +178,7 @@ func (r *BoardRenderer) RenderBoard(
 	now time.Time,
 	view BoardView,
 ) ([]byte, error) {
-	dc := gg.NewContext(boardWidth, boardHeight)
+	dc := gg.NewContext(BoardWidth, BoardHeight)
 
 	dc.SetColor(color.RGBA{R: 13, G: 15, B: 20, A: 255})
 	dc.Clear()
@@ -237,7 +237,7 @@ func (r *BoardRenderer) drawBusDepartures(
 		dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
 		dc.DrawStringAnchored(
 			"No upcoming departures",
-			boardWidth/2,
+			BoardWidth/2,
 			500,
 			0.5,
 			0.5,
@@ -246,7 +246,7 @@ func (r *BoardRenderer) drawBusDepartures(
 		return
 	}
 
-	right := float64(boardWidth) - 60
+	right := float64(BoardWidth) - 60
 
 	for i, departure := range departures {
 		baseline := 404.0 + 64.0*float64(i)
@@ -323,7 +323,7 @@ func (r *BoardRenderer) drawClock(dc *gg.Context, now time.Time) {
 
 	dc.SetColor(color.RGBA{R: 40, G: 46, B: 58, A: 255})
 	dc.SetLineWidth(2)
-	dc.DrawLine(60, 320, boardWidth-60, 320)
+	dc.DrawLine(60, 320, BoardWidth-60, 320)
 	dc.Stroke()
 }
 
@@ -391,7 +391,7 @@ func (r *BoardRenderer) drawHourly(
 		return
 	}
 
-	columnWidth := float64(boardWidth-120) / float64(len(upcoming))
+	columnWidth := float64(BoardWidth-120) / float64(len(upcoming))
 
 	for i, hour := range upcoming {
 		x := 60 + columnWidth*float64(i) + columnWidth/2
@@ -446,7 +446,7 @@ func (r *BoardRenderer) drawWeatherUnavailable(
 	dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
 	dc.DrawStringAnchored(
 		"Weather unavailable",
-		boardWidth/2,
+		BoardWidth/2,
 		480,
 		0.5,
 		0.5,

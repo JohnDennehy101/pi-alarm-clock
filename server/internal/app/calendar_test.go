@@ -212,13 +212,13 @@ func TestCalendarNormalisesImages(t *testing.T) {
 	}
 
 	bounds := content.Image.Bounds()
-	if bounds.Dx() != calendarNormalisedWidth || bounds.Dy() != calendarNormalisedHeight {
+	if bounds.Dx() != display.BoardWidth || bounds.Dy() != display.BoardHeight {
 		t.Fatalf(
 			"normalised size = %dx%d, want %dx%d",
 			bounds.Dx(),
 			bounds.Dy(),
-			calendarNormalisedWidth,
-			calendarNormalisedHeight,
+			display.BoardWidth,
+			display.BoardHeight,
 		)
 	}
 }
@@ -244,13 +244,13 @@ func TestCalendarNormalisationLetterboxesPortraitImages(t *testing.T) {
 
 	img := content.Image
 	bounds := img.Bounds()
-	if bounds.Dx() != calendarNormalisedWidth || bounds.Dy() != calendarNormalisedHeight {
+	if bounds.Dx() != display.BoardWidth || bounds.Dy() != display.BoardHeight {
 		t.Fatalf(
 			"normalised size = %dx%d, want %dx%d",
 			bounds.Dx(),
 			bounds.Dy(),
-			calendarNormalisedWidth,
-			calendarNormalisedHeight,
+			display.BoardWidth,
+			display.BoardHeight,
 		)
 	}
 
@@ -261,7 +261,7 @@ func TestCalendarNormalisationLetterboxesPortraitImages(t *testing.T) {
 		t.Fatalf("letterbox bar = %d,%d,%d, want the board background", r, g, b)
 	}
 
-	cr32, cg32, cb32, _ := img.At(calendarNormalisedWidth/2, calendarNormalisedHeight/2).RGBA()
+	cr32, cg32, cb32, _ := img.At(display.BoardWidth/2, display.BoardHeight/2).RGBA()
 	cr, cg, cb := int(cr32>>8), int(cg32>>8), int(cb32>>8)
 	if nearColour(cr, cg, cb, 13, 15, 20, 24) {
 		t.Fatal("image centre is letterbox background; the photo did not survive normalisation")

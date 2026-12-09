@@ -92,13 +92,13 @@ func drawFestiveLights(dc *gg.Context, phase float64) {
 // so the fall loops for as long as the clip runs.
 func drawFestiveSnow(dc *gg.Context, phase float64) {
 	for i := range festiveSnowFlakes {
-		x := festiveJitter(i, 12.9898) * boardWidth
-		base := festiveJitter(i, 78.233) * boardHeight
+		x := festiveJitter(i, 12.9898) * BoardWidth
+		base := festiveJitter(i, 78.233) * BoardHeight
 		speed := 14 + festiveJitter(i, 37.719)*30
 		size := 1.4 + festiveJitter(i, 53.171)*2.2
 		alpha := 70 + festiveJitter(i, 94.331)*110
 
-		y := math.Mod(base+phase*speed, boardHeight)
+		y := math.Mod(base+phase*speed, BoardHeight)
 
 		dc.DrawCircle(x, y, size)
 		dc.SetColor(color.RGBA{R: 255, G: 255, B: 255, A: uint8(alpha)})
