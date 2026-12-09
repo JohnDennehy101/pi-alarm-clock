@@ -16,7 +16,6 @@ type Services struct {
 	Sonos      *SonosService
 	Hue        *HueService
 	Chromecast *ChromecastService
-	Weather    *WeatherService
 	Board      *BoardService
 	Calendar   *CalendarService
 	Audio      *audio.AudioManager
@@ -90,9 +89,10 @@ func NewServices(
 				TimelinePath: filepath.Join(cfg.DataDir, "board-timeline.yml"),
 			},
 		),
-		Weather: NewWeatherService(cfg.Location.Latitude, cfg.Location.Longitude),
-		Alarm:   NewAlarmService(cfg.AlarmRepository),
+		Alarm: NewAlarmService(cfg.AlarmRepository),
 	}
+
+	weatherClient := NewWeatherService(cfg.Location.Latitude, cfg.Location.Longitude)
 
 	calendar := NewCalendarService(cfg.DataDir)
 	services.Board.SetCalendar(calendar)
@@ -100,6 +100,7 @@ func NewServices(
 
 	services.Chromecast.setBusStopNumber(cfg.BusBoard.StopNumber)
 	services.Chromecast.setFestiveLighting(services.Hue, calendar.FestiveLightingFor)
+	services.Chromecast.setBoardProvider(services.Board)
 
 	services.Executor = NewAlarmExecutor(
 		services.Sonos,
@@ -107,7 +108,7 @@ func NewServices(
 		services.Chromecast,
 	)
 
-	services.initMedia(cfg.MediaPort, services.Weather, cfg.BusBoard.BasemapProvider)
+	services.initMedia(cfg.MediaPort, weatherClient, cfg.BusBoard.BasemapProvider)
 	services.initBoardURL(cfg.MediaPort)
 	services.initSonos(ctx, cfg.Devices.SonosEnabled)
 	services.initHue(ctx, cfg.Devices.HueAPIKey)
@@ -158,8 +159,6 @@ func (s *Services) initBoardURL(mediaPort int) {
 		ip,
 		mediaPort,
 	))
-
-	s.Chromecast.setBoardProvider(s.Board)
 }
 
 func (s *Services) initSonos(ctx context.Context, enabled bool) {
