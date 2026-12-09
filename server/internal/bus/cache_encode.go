@@ -1,0 +1,443 @@
+package bus
+
+import (
+	"encoding/binary"
+	"io"
+	"math"
+	"time"
+)
+
+func (t *Timetable) encode(
+	w *writeCounter,
+	gtfsSum [32]byte,
+	focusStopNumbers []string,
+) error {
+	if _, err := w.Write([]byte(cacheMagic)); err != nil {
+		return err
+	}
+
+	if err := w.uint16(cacheVersion); err != nil {
+		return err
+	}
+
+	if _, err := w.Write(gtfsSum[:]); err != nil {
+		return err
+	}
+
+	if err := w.stringSlice(focusStopNumbers); err != nil {
+		return err
+	}
+
+	if err := t.encodeStops(w); err != nil {
+		return err
+	}
+
+	if err := t.encodeTrips(w); err != nil {
+		return err
+	}
+
+	if err := t.encodeDepartures(w); err != nil {
+		return err
+	}
+
+	if err := t.encodeCalendars(w); err != nil {
+		return err
+	}
+
+	if err := t.encodeFocusTrips(w); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (t *Timetable) encodeStops(w *writeCounter) error {
+	numbers := make([]string, 0, len(t.stopIDs))
+	for stopNumber := range t.stopIDs {
+		numbers = append(numbers, stopNumber)
+	}
+	sortStrings(numbers)
+
+	if err := w.uint32(uint32(len(numbers))); err != nil {
+		return err
+	}
+
+	for _, stopNumber := range numbers {
+		stopID := t.stopIDs[stopNumber]
+		place := t.stopPlaces[stopID]
+
+		if err := w.string(stopNumber); err != nil {
+			return err
+		}
+
+		if err := w.string(stopID); err != nil {
+			return err
+		}
+
+		if err := w.float64(place.Lat); err != nil {
+			return err
+		}
+
+		if err := w.float64(place.Lon); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (t *Timetable) encodeTrips(w *writeCounter) error {
+	if err := w.uint32(uint32(len(t.tripInfos))); err != nil {
+		return err
+	}
+
+	for _, info := range t.tripInfos {
+		for _, value := range []string{
+			info.TripID,
+			info.ServiceID,
+			info.Route,
+			info.Destination,
+			info.ShapeID,
+		} {
+			if err := w.string(value); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func (t *Timetable) encodeDepartures(w *writeCounter) error {
+	stopIDs := make([]string, 0, len(t.departures))
+	for stopID := range t.departures {
+		stopIDs = append(stopIDs, stopID)
+	}
+	sortStrings(stopIDs)
+
+	if err := w.uint32(uint32(len(stopIDs))); err != nil {
+		return err
+	}
+
+	totalRows := 0
+	for _, stopID := range stopIDs {
+		totalRows += len(t.departures[stopID])
+	}
+
+	offset := 0
+
+	for _, stopID := range stopIDs {
+		entries := len(t.departures[stopID])
+
+		if err := w.string(stopID); err != nil {
+			return err
+		}
+
+		if err := w.uint32(uint32(entries)); err != nil {
+			return err
+		}
+
+		// Byte offset into the rows array, matching the decoder.
+		if err := w.uint64(uint64(offset) * 8); err != nil {
+			return err
+		}
+
+		offset += entries
+	}
+
+	// Pad to a page boundary so a mapped rows array is aligned.
+	pad := (cacheAlignment - int(w.n%cacheAlignment)) % cacheAlignment
+	if err := w.zeros(pad); err != nil {
+		return err
+	}
+
+	if err := w.uint64(uint64(totalRows)); err != nil {
+		return err
+	}
+
+	for _, stopID := range stopIDs {
+		for _, departure := range t.departures[stopID] {
+			if err := w.int32(departure.TripIndex); err != nil {
+				return err
+			}
+
+			if err := w.int32(departure.Seconds); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func (t *Timetable) encodeCalendars(w *writeCounter) error {
+	serviceIDs := make([]string, 0, len(t.calendars))
+	for serviceID := range t.calendars {
+		serviceIDs = append(serviceIDs, serviceID)
+	}
+	sortStrings(serviceIDs)
+
+	if err := w.uint32(uint32(len(serviceIDs))); err != nil {
+		return err
+	}
+
+	for _, serviceID := range serviceIDs {
+		calendar := t.calendars[serviceID]
+
+		if err := w.string(serviceID); err != nil {
+			return err
+		}
+
+		if err := w.int64(calendar.StartDate.Unix()); err != nil {
+			return err
+		}
+
+		if err := w.int64(calendar.EndDate.Unix()); err != nil {
+			return err
+		}
+
+		var weekdays [7]byte
+		for i, day := range calendar.Weekdays {
+			if day {
+				weekdays[i] = 1
+			}
+		}
+
+		if _, err := w.Write(weekdays[:]); err != nil {
+			return err
+		}
+	}
+
+	exceptionServiceIDs := make([]string, 0, len(t.exceptions))
+	for serviceID := range t.exceptions {
+		exceptionServiceIDs = append(exceptionServiceIDs, serviceID)
+	}
+	sortStrings(exceptionServiceIDs)
+
+	if err := w.uint32(uint32(len(exceptionServiceIDs))); err != nil {
+		return err
+	}
+
+	for _, serviceID := range exceptionServiceIDs {
+		if err := w.string(serviceID); err != nil {
+			return err
+		}
+
+		dateKeys := make([]string, 0, len(t.exceptions[serviceID]))
+		for dateKey := range t.exceptions[serviceID] {
+			dateKeys = append(dateKeys, dateKey)
+		}
+		sortStrings(dateKeys)
+
+		if err := w.uint32(uint32(len(dateKeys))); err != nil {
+			return err
+		}
+
+		for _, dateKey := range dateKeys {
+			if err := w.string(dateKey); err != nil {
+				return err
+			}
+
+			if err := w.uint8(byte(t.exceptions[serviceID][dateKey])); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func (t *Timetable) encodeFocusTrips(w *writeCounter) error {
+	tripIDs := make([]string, 0, len(t.focusTrips))
+	for tripID := range t.focusTrips {
+		tripIDs = append(tripIDs, tripID)
+	}
+	sortStrings(tripIDs)
+
+	if err := w.uint32(uint32(len(tripIDs))); err != nil {
+		return err
+	}
+
+	for _, tripID := range tripIDs {
+		trip := t.focusTrips[tripID]
+
+		for _, value := range []string{
+			trip.TripID,
+			trip.Route,
+			trip.Destination,
+			trip.ServiceID,
+			trip.ShapeID,
+		} {
+			if err := w.string(value); err != nil {
+				return err
+			}
+		}
+
+		if err := w.int32(int32(trip.focusIndex)); err != nil {
+			return err
+		}
+
+		if err := w.uint32(uint32(len(trip.Stops))); err != nil {
+			return err
+		}
+
+		for _, stop := range trip.Stops {
+			if err := w.string(stop.StopID); err != nil {
+				return err
+			}
+
+			if err := w.float64(stop.Lat); err != nil {
+				return err
+			}
+
+			if err := w.float64(stop.Lon); err != nil {
+				return err
+			}
+
+			if err := w.int32(int32(stop.Sequence)); err != nil {
+				return err
+			}
+
+			if err := w.int64(int64(stop.Duration / time.Second)); err != nil {
+				return err
+			}
+		}
+
+		if err := w.uint32(uint32(len(trip.Shape))); err != nil {
+			return err
+		}
+
+		for _, point := range trip.Shape {
+			if err := w.float64(point.Lat); err != nil {
+				return err
+			}
+
+			if err := w.float64(point.Lon); err != nil {
+				return err
+			}
+
+			if err := w.float64(point.Dist); err != nil {
+				return err
+			}
+		}
+
+		if err := w.uint32(uint32(len(trip.shapeAtStop))); err != nil {
+			return err
+		}
+
+		for _, distance := range trip.shapeAtStop {
+			if err := w.float64(distance); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+type writeCounter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *writeCounter) Write(p []byte) (int, error) {
+	written, err := c.w.Write(p)
+	c.n += int64(written)
+
+	return written, err
+}
+
+func (c *writeCounter) uint8(value uint8) error {
+	_, err := c.Write([]byte{value})
+
+	return err
+}
+
+func (c *writeCounter) uint16(value uint16) error {
+	var buf [2]byte
+	binary.LittleEndian.PutUint16(buf[:], value)
+
+	_, err := c.Write(buf[:])
+
+	return err
+}
+
+func (c *writeCounter) uint32(value uint32) error {
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], value)
+
+	_, err := c.Write(buf[:])
+
+	return err
+}
+
+func (c *writeCounter) uint64(value uint64) error {
+	var buf [8]byte
+	binary.LittleEndian.PutUint64(buf[:], value)
+
+	_, err := c.Write(buf[:])
+
+	return err
+}
+
+func (c *writeCounter) int32(value int32) error {
+	return c.uint32(uint32(value))
+}
+
+func (c *writeCounter) int64(value int64) error {
+	return c.uint64(uint64(value))
+}
+
+func (c *writeCounter) float64(value float64) error {
+	return c.uint64(math.Float64bits(value))
+}
+
+func (c *writeCounter) string(value string) error {
+	if len(value) > cacheStringMax {
+		return ErrCacheInvalid
+	}
+
+	if err := c.uint32(uint32(len(value))); err != nil {
+		return err
+	}
+
+	_, err := c.Write([]byte(value))
+
+	return err
+}
+
+func (c *writeCounter) stringSlice(values []string) error {
+	if err := c.uint32(uint32(len(values))); err != nil {
+		return err
+	}
+
+	for _, value := range values {
+		if err := c.string(value); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (c *writeCounter) zeros(n int) error {
+	if n <= 0 {
+		return nil
+	}
+
+	buf := make([]byte, 4096)
+	for n > 0 {
+		chunk := n
+		if chunk > len(buf) {
+			chunk = len(buf)
+		}
+
+		if _, err := c.Write(buf[:chunk]); err != nil {
+			return err
+		}
+
+		n -= chunk
+	}
+
+	return nil
+}
