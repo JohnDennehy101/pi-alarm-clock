@@ -5,11 +5,9 @@ import (
 	"net/http"
 	"strings"
 	"time"
-)
 
-// maxDisplayWindowMinutes mirrors the app-layer bound on the Chromecast
-// display window (see app.chromecastMaxDisplayDurationMinutes).
-const maxDisplayWindowMinutes = 240
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
+)
 
 func (a *API) getChromecast(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -75,8 +73,11 @@ func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if request.WindowMinutes < 0 || request.WindowMinutes > maxDisplayWindowMinutes {
-		writeError(w, http.StatusBadRequest, "windowMinutes must be between 0 and 240")
+	if request.WindowMinutes < 0 || request.WindowMinutes > app.MaxChromecastDisplayDurationMinutes {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf(
+			"windowMinutes must be between 0 and %d",
+			app.MaxChromecastDisplayDurationMinutes,
+		))
 		return
 	}
 

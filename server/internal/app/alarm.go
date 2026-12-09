@@ -79,7 +79,7 @@ func (s *AlarmService) Delete(
 
 var alarmTimePattern = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 
-const chromecastMaxDisplayDurationMinutes = 240
+const MaxChromecastDisplayDurationMinutes = 240
 
 func validateAlarm(a *alarm.Alarm) error {
 	if a == nil {
@@ -341,10 +341,10 @@ func validateChromecastTiming(settings alarm.ChromecastSettings) error {
 	}
 
 	if settings.DisplayDurationMinutes < 0 ||
-		settings.DisplayDurationMinutes > chromecastMaxDisplayDurationMinutes {
+		settings.DisplayDurationMinutes > MaxChromecastDisplayDurationMinutes {
 		return fmt.Errorf(
 			"Chromecast display duration must be between 0 and %d minutes",
-			chromecastMaxDisplayDurationMinutes,
+			MaxChromecastDisplayDurationMinutes,
 		)
 	}
 
