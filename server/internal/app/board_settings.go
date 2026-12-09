@@ -692,16 +692,8 @@ func (b *BoardService) persistCatalog(catalog *TimelineCatalog) error {
 		return fmt.Errorf("creating board timeline directory: %w", err)
 	}
 
-	tmpPath := b.timelinePath + ".tmp"
-
-	if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
+	if err := writeFileAtomic(b.timelinePath, data, 0o644); err != nil {
 		return fmt.Errorf("writing board timeline: %w", err)
-	}
-
-	if err := os.Rename(tmpPath, b.timelinePath); err != nil {
-		_ = os.Remove(tmpPath)
-
-		return fmt.Errorf("replacing board timeline: %w", err)
 	}
 
 	return nil

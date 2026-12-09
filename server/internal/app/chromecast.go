@@ -867,7 +867,7 @@ func (s *ChromecastService) persistSelection(device chromecast.Device) {
 		return
 	}
 
-	if err := os.WriteFile(s.persistPath, data, 0o600); err != nil {
+	if err := writeFileAtomic(s.persistPath, data, 0o600); err != nil {
 		log.Printf("Chromecast: saving persisted selection: %v", err)
 	}
 }

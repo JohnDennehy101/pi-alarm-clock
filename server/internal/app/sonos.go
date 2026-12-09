@@ -224,7 +224,7 @@ func (s *SonosService) persistSelection(speaker sonos.Speaker) {
 		return
 	}
 
-	if err := os.WriteFile(s.persistPath, data, 0o600); err != nil {
+	if err := writeFileAtomic(s.persistPath, data, 0o600); err != nil {
 		log.Printf("Sonos: saving persisted selection: %v", err)
 	}
 }

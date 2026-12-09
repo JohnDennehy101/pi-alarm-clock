@@ -149,13 +149,8 @@ func (s *CalendarService) updateConfig(mutate func(*calendarFile)) error {
 		return fmt.Errorf("serializing calendar config: %w", err)
 	}
 
-	tmp := s.configPath + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	if err := writeFileAtomic(s.configPath, data, 0o644); err != nil {
 		return fmt.Errorf("writing calendar config: %w", err)
-	}
-
-	if err := os.Rename(tmp, s.configPath); err != nil {
-		return fmt.Errorf("saving calendar config: %w", err)
 	}
 
 	info, err := os.Stat(s.configPath)

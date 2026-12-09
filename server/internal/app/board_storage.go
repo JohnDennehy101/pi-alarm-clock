@@ -15,15 +15,7 @@ func saveBoardImage(sessionDir string, name string, png []byte) error {
 		return fmt.Errorf("creating board session dir: %w", err)
 	}
 
-	tmpPath := filepath.Join(sessionDir, name+".tmp")
-
-	if err := os.WriteFile(tmpPath, png, 0o644); err != nil {
-		return fmt.Errorf("saving board frame %s: %w", name, err)
-	}
-
-	if err := os.Rename(tmpPath, filepath.Join(sessionDir, name)); err != nil {
-		_ = os.Remove(tmpPath)
-
+	if err := writeFileAtomic(filepath.Join(sessionDir, name), png, 0o644); err != nil {
 		return fmt.Errorf("saving board frame %s: %w", name, err)
 	}
 

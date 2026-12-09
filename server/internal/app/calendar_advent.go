@@ -208,12 +208,7 @@ func (s *CalendarService) saveLedgerLocked() error {
 		return err
 	}
 
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-
-	return os.Rename(tmp, path)
+	return writeFileAtomic(path, data, 0o644)
 }
 
 func sumHash(value string) uint64 {
