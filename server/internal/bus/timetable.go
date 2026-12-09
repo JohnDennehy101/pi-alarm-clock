@@ -26,6 +26,14 @@ type Timetable struct {
 	cacheMmap  []byte
 }
 
+func (t *Timetable) stopID(stopNumber string) (string, error) {
+	stopID, ok := t.stopIDs[stopNumber]
+	if !ok {
+		return "", fmt.Errorf("unknown bus stop number %q", stopNumber)
+	}
+	return stopID, nil
+}
+
 func NewTimetable(
 	zipPath string,
 	location *time.Location,
@@ -338,9 +346,9 @@ func (t *Timetable) GetDepartures(
 	now time.Time,
 	limit int,
 ) ([]Departure, error) {
-	stopID, exists := t.stopIDs[stopNumber]
-	if !exists {
-		return nil, fmt.Errorf("unknown bus stop number %q", stopNumber)
+	stopID, err := t.stopID(stopNumber)
+	if err != nil {
+		return nil, err
 	}
 
 	if limit <= 0 {

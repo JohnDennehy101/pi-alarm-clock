@@ -384,9 +384,9 @@ func (t *Timetable) MapTrips(
 	windowMinutes int,
 	updates map[string]map[string]time.Time,
 ) ([]MapTrip, error) {
-	stopID, exists := t.stopIDs[stopNumber]
-	if !exists {
-		return nil, fmt.Errorf("unknown bus stop number %q", stopNumber)
+	stopID, err := t.stopID(stopNumber)
+	if err != nil {
+		return nil, err
 	}
 
 	if t.focusTrips == nil {
@@ -506,9 +506,9 @@ func (t *Timetable) MapTrips(
 }
 
 func (t *Timetable) StopPosition(stopNumber string) (MapCoordinate, error) {
-	stopID, ok := t.stopIDs[stopNumber]
-	if !ok {
-		return MapCoordinate{}, fmt.Errorf("unknown bus stop number %q", stopNumber)
+	stopID, err := t.stopID(stopNumber)
+	if err != nil {
+		return MapCoordinate{}, err
 	}
 
 	place, ok := t.stopPlaces[stopID]
