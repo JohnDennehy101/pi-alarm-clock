@@ -296,6 +296,19 @@ class AlarmEditorController extends ChangeNotifier {
       date: _isOneOff ? _date : null,
       sonos: sonos,
       hue: hue,
+      // The editor has no Kasa/Chromecast UI yet; pass the existing
+      // groups through so saves never reset settings from other clients.
+      kasa: existing?.kasa ?? const KasaSettings(enabled: false, plugIds: []),
+      chromecast:
+          existing?.chromecast ??
+          const ChromecastSettings(
+            enabled: false,
+            deviceId: '',
+            displayOffsetMinutes: 0,
+            displayDurationMinutes: 0,
+            boardTimeline: '',
+            boardIntro: '',
+          ),
       createdAt: existing?.createdAt,
       updatedAt: existing?.updatedAt,
     );

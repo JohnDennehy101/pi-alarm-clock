@@ -2,14 +2,14 @@
 
 ## 1. Alarm model parity (`apps/pi_alarm_clock_mobile/lib/features/alarms/domain`)
 
-- [ ] 1.1 Add `KasaSettings` (enabled, plugIds) and `ChromecastSettings`
+- [x] 1.1 Add `KasaSettings` (enabled, plugIds) and `ChromecastSettings`
       (enabled, deviceId, displayOffset, duration, timeline, intro)
       domain models matching the server's JSON field names exactly
       (`kasa`, `chromecast` on the alarm). Verify with unit tests over
       fromJson/toJson round trips: an alarm payload captured from
       `GET /api/v1/alarms` decodes and re-encodes without losing or
       renaming any field
-- [ ] 1.2 Wire the new settings into the alarm model's fromJson/toJson
+- [x] 1.2 Wire the new settings into the alarm model's fromJson/toJson
       so every settings group is always emitted on save. Verify with a
       unit test: a server alarm with Kasa/Chromecast settings round trips
       through the model byte-for-byte on the settings groups (the
