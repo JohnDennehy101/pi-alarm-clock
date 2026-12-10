@@ -7,6 +7,94 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 )
 
+func TestKasaRepoRoundTrip(t *testing.T) {
+	ctx := context.Background()
+
+	db, err := New(ctx, t.TempDir())
+	if err != nil {
+		t.Fatalf("db: %v", err)
+	}
+	defer db.Close()
+
+	a := &alarm.Alarm{
+		Name:    "kasa enabled",
+		Time:    "07:30",
+		Enabled: true,
+		Days:    []alarm.Weekday{alarm.Monday},
+		Kasa: alarm.KasaSettings{
+			Enabled: true,
+			PlugIDs: []string{"plug-1", "plug-2"},
+		},
+	}
+
+	if err := db.AlarmRepository.Create(ctx, a); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	got, err := db.AlarmRepository.Get(ctx, a.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+
+	if !got.Kasa.Enabled {
+		t.Fatalf("kasa enabled flag was not persisted: %+v", got.Kasa)
+	}
+	if len(got.Kasa.PlugIDs) != 2 || got.Kasa.PlugIDs[0] != "plug-1" || got.Kasa.PlugIDs[1] != "plug-2" {
+		t.Fatalf("kasa plug list mismatch: %+v", got.Kasa.PlugIDs)
+	}
+
+	got.Kasa.Enabled = false
+	got.Kasa.PlugIDs = []string{"plug-2"}
+
+	if err := db.AlarmRepository.Update(ctx, got); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+
+	updated, err := db.AlarmRepository.Get(ctx, got.ID)
+	if err != nil {
+		t.Fatalf("get2: %v", err)
+	}
+
+	if updated.Kasa.Enabled {
+		t.Fatalf("kasa disabled state was not persisted: %+v", updated.Kasa)
+	}
+	if len(updated.Kasa.PlugIDs) != 1 || updated.Kasa.PlugIDs[0] != "plug-2" {
+		t.Fatalf("kasa plug list was not persisted: %+v", updated.Kasa.PlugIDs)
+	}
+}
+
+func TestKasaRepoDefaultsRoundTrip(t *testing.T) {
+	ctx := context.Background()
+
+	db, err := New(ctx, t.TempDir())
+	if err != nil {
+		t.Fatalf("db: %v", err)
+	}
+	defer db.Close()
+
+	a := &alarm.Alarm{
+		Name:    "kasa defaults",
+		Time:    "08:00",
+		Enabled: true,
+	}
+
+	if err := db.AlarmRepository.Create(ctx, a); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	got, err := db.AlarmRepository.Get(ctx, a.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+
+	if got.Kasa.Enabled {
+		t.Fatalf("kasa should default to disabled: %+v", got.Kasa)
+	}
+	if len(got.Kasa.PlugIDs) != 0 {
+		t.Fatalf("kasa plug list should default to empty: %+v", got.Kasa.PlugIDs)
+	}
+}
+
 func TestChromecastRepoRoundTrip(t *testing.T) {
 	ctx := context.Background()
 

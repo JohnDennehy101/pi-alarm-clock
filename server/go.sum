@@ -4,6 +4,12 @@ github.com/apapsch/go-jsonmerge/v2 v2.0.0/go.mod h1:lvDnEdqiQrp0O42VQGgmlKpxL1AP
 github.com/bmatcuk/doublestar v1.1.1/go.mod h1:UD6OnuiIn0yFxxA2le/rnRU1G4RaI4UvFv1sNto9p6w=
 github.com/buger/jsonparser v1.1.1 h1:2PnMjfWD7wBILjqQbt530v576A/cAbQvEW9gGIpYMUs=
 github.com/buger/jsonparser v1.1.1/go.mod h1:6RYKKt7H4d4+iWqouImQ9R2FZql3VbhNgx27UK13J/0=
+github.com/cB-Sigma/lanbcast v0.2.0 h1:cBr09Cfi5K7bGEqYPhERuvV6qh8EZ4oGTbViKlOsnMs=
+github.com/cB-Sigma/lanbcast v0.2.0/go.mod h1:BA2P5y9A0SIKMsELKIUiQU9dC4ErTOMwjCKl8+dPC5M=
+github.com/cB-Sigma/tplink v0.4.0 h1:FJjdSAESYOxQKFOxb4ZgSNwBVPZ09YKZGb91xOp/E9Q=
+github.com/cB-Sigma/tplink v0.4.0/go.mod h1:HuZhhVpkYH5sGm3j9AtUQg76C5waZQNmgy/RTFSHa5Y=
+github.com/cB-Sigma/tplink-sim v0.4.0 h1:OWcOuEUjHcyv6j3LCCyKYihWc2InudU6GmRVAezhGuQ=
+github.com/cB-Sigma/tplink-sim v0.4.0/go.mod h1:2BuzfCXJ83eooT2fxF+FFAM6nawoLjFkWa0/5K0WwDM=
 github.com/cenkalti/backoff v2.2.1+incompatible h1:tNowT99t7UNflLxfYYSlKYsBpXdEet03Pg2g16Swow4=
 github.com/cenkalti/backoff v2.2.1+incompatible/go.mod h1:90ReRw6GdpyfrHakVjL/QHaoyV4aDUVVkXQJJJ3NXXM=
 github.com/creack/pty v1.1.9/go.mod h1:oKZEueFk5CKHvIhNR5MUki03XCEU+Q6VDXinZuGJ33E=

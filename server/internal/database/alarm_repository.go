@@ -31,6 +31,7 @@ const alarmColumns = `id, name, time, enabled, days, date,
 			hue_start_brightness, hue_brightness,
 			hue_gradual_brightness, hue_brightness_duration,
 			hue_colour_temperature,
+			kasa_enabled, kasa_plug_ids,
 			chromecast_enabled, chromecast_device_id,
 			chromecast_display_offset, chromecast_display_duration,
 			board_timeline, board_intro,
@@ -38,15 +39,20 @@ const alarmColumns = `id, name, time, enabled, days, date,
 
 // alarmValues encodes the JSON columns and nullable scalars for
 // INSERT/UPDATE.
-func alarmValues(a *alarm.Alarm) (days string, lightIDs string, date any, colourTemperature any, err error) {
+func alarmValues(a *alarm.Alarm) (days string, lightIDs string, plugIDs string, date any, colourTemperature any, err error) {
 	daysRaw, err := json.Marshal(a.Days)
 	if err != nil {
-		return "", "", nil, nil, fmt.Errorf("encoding alarm days: %w", err)
+		return "", "", "", nil, nil, fmt.Errorf("encoding alarm days: %w", err)
 	}
 
 	lightIDsRaw, err := json.Marshal(a.Hue.LightIDs)
 	if err != nil {
-		return "", "", nil, nil, fmt.Errorf("encoding Hue light IDs: %w", err)
+		return "", "", "", nil, nil, fmt.Errorf("encoding Hue light IDs: %w", err)
+	}
+
+	plugIDsRaw, err := json.Marshal(a.Kasa.PlugIDs)
+	if err != nil {
+		return "", "", "", nil, nil, fmt.Errorf("encoding Kasa plug IDs: %w", err)
 	}
 
 	if a.Date != nil {
@@ -56,7 +62,7 @@ func alarmValues(a *alarm.Alarm) (days string, lightIDs string, date any, colour
 		colourTemperature = a.Hue.ColourTemperature
 	}
 
-	return string(daysRaw), string(lightIDsRaw), date, colourTemperature, nil
+	return string(daysRaw), string(lightIDsRaw), string(plugIDsRaw), date, colourTemperature, nil
 }
 
 func (r *AlarmRepository) Create(
@@ -70,7 +76,7 @@ func (r *AlarmRepository) Create(
 		return fmt.Errorf("generating alarm ID: %w", err)
 	}
 
-	days, lightIDs, date, colourTemperature, err := alarmValues(a)
+	days, lightIDs, plugIDs, date, colourTemperature, err := alarmValues(a)
 	if err != nil {
 		return err
 	}
@@ -86,6 +92,7 @@ func (r *AlarmRepository) Create(
 			hue_start_brightness, hue_brightness,
 			hue_gradual_brightness, hue_brightness_duration,
 			hue_colour_temperature,
+			kasa_enabled, kasa_plug_ids,
 			chromecast_enabled, chromecast_device_id,
 			chromecast_display_offset, chromecast_display_duration,
 			board_timeline, board_intro,
@@ -101,6 +108,7 @@ func (r *AlarmRepository) Create(
 			?, ?,
 			?, ?,
 			?,
+			?, ?,
 			?, ?,
 			?, ?,
 			?, ?, ?, ?
@@ -130,6 +138,8 @@ func (r *AlarmRepository) Create(
 		a.Hue.GradualBrightness,
 		a.Hue.BrightnessDuration,
 		colourTemperature,
+		a.Kasa.Enabled,
+		string(plugIDs),
 		a.Chromecast.Enabled,
 		a.Chromecast.DeviceID,
 		a.Chromecast.DisplayOffsetMinutes,
@@ -202,7 +212,7 @@ func (r *AlarmRepository) Update(
 	ctx context.Context,
 	a *alarm.Alarm,
 ) error {
-	days, lightIDs, date, colourTemperature, err := alarmValues(a)
+	days, lightIDs, plugIDs, date, colourTemperature, err := alarmValues(a)
 	if err != nil {
 		return err
 	}
@@ -235,6 +245,8 @@ func (r *AlarmRepository) Update(
 			hue_gradual_brightness = ?,
 			hue_brightness_duration = ?,
 			hue_colour_temperature = ?,
+			kasa_enabled = ?,
+			kasa_plug_ids = ?,
 			chromecast_enabled = ?,
 			chromecast_device_id = ?,
 			chromecast_display_offset = ?,
@@ -267,6 +279,8 @@ func (r *AlarmRepository) Update(
 		a.Hue.GradualBrightness,
 		a.Hue.BrightnessDuration,
 		colourTemperature,
+		a.Kasa.Enabled,
+		string(plugIDs),
 		a.Chromecast.Enabled,
 		a.Chromecast.DeviceID,
 		a.Chromecast.DisplayOffsetMinutes,
@@ -329,10 +343,12 @@ func scanAlarm(row rowScanner) (*alarm.Alarm, error) {
 		enabled           bool
 		gradualVolume     bool
 		hueEnabled        bool
+		kasaEnabled       bool
 		castEnabled       bool
 		gradualBrightness bool
 		days              string
 		lightIDs          string
+		plugIDs           string
 		date              sql.NullString
 		colourTemperature sql.NullInt64
 		createdAt         string
@@ -364,6 +380,8 @@ func scanAlarm(row rowScanner) (*alarm.Alarm, error) {
 		&gradualBrightness,
 		&a.Hue.BrightnessDuration,
 		&colourTemperature,
+		&kasaEnabled,
+		&plugIDs,
 		&castEnabled,
 		&a.Chromecast.DeviceID,
 		&a.Chromecast.DisplayOffsetMinutes,
@@ -383,6 +401,10 @@ func scanAlarm(row rowScanner) (*alarm.Alarm, error) {
 
 	if err := json.Unmarshal([]byte(lightIDs), &a.Hue.LightIDs); err != nil {
 		return nil, fmt.Errorf("decoding Hue light IDs: %w", err)
+	}
+
+	if err := json.Unmarshal([]byte(plugIDs), &a.Kasa.PlugIDs); err != nil {
+		return nil, fmt.Errorf("decoding Kasa plug IDs: %w", err)
 	}
 
 	if date.Valid {
@@ -411,6 +433,7 @@ func scanAlarm(row rowScanner) (*alarm.Alarm, error) {
 	a.Sonos.GradualVolume = gradualVolume
 	a.Hue.Enabled = hueEnabled
 	a.Hue.GradualBrightness = gradualBrightness
+	a.Kasa.Enabled = kasaEnabled
 	a.Chromecast.Enabled = castEnabled
 
 	return &a, nil

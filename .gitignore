@@ -2,5 +2,6 @@
 /server/data/
 /server/deploy/deploy.env
 server/bin/
+server/cmd/kasa/probe/probe
 docs/*
 .gocache/

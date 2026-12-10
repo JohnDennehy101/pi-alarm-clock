@@ -3,6 +3,8 @@ module github.com/johndennehy101/pi-alarm-clock/server
 go 1.27.4
 
 require (
+	github.com/cB-Sigma/tplink v0.4.0
+	github.com/cB-Sigma/tplink-sim v0.4.0
 	github.com/fogleman/gg v1.3.0
 	github.com/golang-migrate/migrate/v4 v4.20.1
 	github.com/huin/goupnp v1.3.1
@@ -17,6 +19,7 @@ require (
 require (
 	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
 	github.com/buger/jsonparser v1.1.1 // indirect
+	github.com/cB-Sigma/lanbcast v0.2.0 // indirect
 	github.com/cenkalti/backoff v2.2.1+incompatible // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/gogo/protobuf v1.3.2 // indirect

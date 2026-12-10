@@ -12,17 +12,20 @@ import (
 type AlarmExecutor struct {
 	sonos      *SonosService
 	hue        *HueService
+	kasa       *KasaService
 	chromecast *ChromecastService
 }
 
 func NewAlarmExecutor(
 	sonos *SonosService,
 	hue *HueService,
+	kasa *KasaService,
 	chromecast *ChromecastService,
 ) *AlarmExecutor {
 	return &AlarmExecutor{
 		sonos:      sonos,
 		hue:        hue,
+		kasa:       kasa,
 		chromecast: chromecast,
 	}
 }
@@ -46,6 +49,39 @@ func (e *AlarmExecutor) StartLighting(
 				a.ID,
 				err,
 			)
+		}
+	}()
+
+	return nil
+}
+
+// StartPlugControl switches every plug selected on the alarm on when
+// it fires. Plugs are switched sequentially in the background so slow
+// or unreachable plugs never block the scheduler or the alarm's other
+// actions; per-plug failures are logged and the remaining plugs are
+// still switched.
+func (e *AlarmExecutor) StartPlugControl(
+	ctx context.Context,
+	a alarm.Alarm,
+) error {
+	if !a.Kasa.Enabled {
+		return nil
+	}
+
+	if e.kasa == nil {
+		return fmt.Errorf("Kasa is enabled but Kasa service is not configured")
+	}
+
+	go func() {
+		for _, plugID := range a.Kasa.PlugIDs {
+			if err := e.kasa.SwitchOn(ctx, plugID); err != nil {
+				log.Printf(
+					"alarm %s: switching Kasa plug %s on failed: %v",
+					a.ID,
+					plugID,
+					err,
+				)
+			}
 		}
 	}()
 
