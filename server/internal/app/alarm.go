@@ -106,6 +106,10 @@ func validateAlarm(a *alarm.Alarm) error {
 		return err
 	}
 
+	if err := validateKasa(a.Kasa); err != nil {
+		return err
+	}
+
 	if err := validateChromecast(a.Chromecast); err != nil {
 		return err
 	}
@@ -310,6 +314,27 @@ func validateHueColourTemp(settings alarm.HueSettings) error {
 
 	if settings.ColourTemperature < 2000 || settings.ColourTemperature > 6500 {
 		return fmt.Errorf("Hue colour temperature must be between 2000 and 6500 Kelvin")
+	}
+
+	return nil
+}
+
+// validateKasa enforces the per-alarm Kasa plug settings: enabled plug
+// control requires at least one non-empty plug ID; disabled settings
+// ignore the list entirely (same shape as the Hue light validation).
+func validateKasa(settings alarm.KasaSettings) error {
+	if !settings.Enabled {
+		return nil
+	}
+
+	if len(settings.PlugIDs) == 0 {
+		return fmt.Errorf("at least one Kasa plug is required")
+	}
+
+	for _, id := range settings.PlugIDs {
+		if strings.TrimSpace(id) == "" {
+			return fmt.Errorf("Kasa plug ID cannot be empty")
+		}
 	}
 
 	return nil

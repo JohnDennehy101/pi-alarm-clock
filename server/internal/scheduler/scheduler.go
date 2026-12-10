@@ -110,6 +110,7 @@ type AlarmProvider interface {
 type AlarmExecutor interface {
 	StartAudio(ctx context.Context, a alarm.Alarm) error
 	StartLighting(ctx context.Context, a alarm.Alarm) error
+	StartPlugControl(ctx context.Context, a alarm.Alarm) error
 	StartBoardDisplay(ctx context.Context, a alarm.Alarm) error
 }
 
@@ -146,16 +147,17 @@ func (s *Scheduler) Run(ctx context.Context) {
 
 	audioFired := make(map[string]string)
 	lightingFired := make(map[string]string)
+	plugsFired := make(map[string]string)
 	imageFired := make(map[string]string)
 
-	s.check(ctx, audioFired, lightingFired, imageFired)
+	s.check(ctx, audioFired, lightingFired, plugsFired, imageFired)
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.check(ctx, audioFired, lightingFired, imageFired)
+			s.check(ctx, audioFired, lightingFired, plugsFired, imageFired)
 		}
 	}
 }
@@ -164,6 +166,7 @@ func (s *Scheduler) check(
 	ctx context.Context,
 	audioFired map[string]string,
 	lightingFired map[string]string,
+	plugsFired map[string]string,
 	imageFired map[string]string,
 ) {
 	alarms, err := s.alarms.List(ctx)
@@ -207,6 +210,23 @@ func (s *Scheduler) check(
 				if err := s.executor.StartLighting(ctx, a); err != nil {
 					log.Printf(
 						"scheduler: failed to start lighting for alarm %q: %v",
+						a.ID,
+						err,
+					)
+				}
+			}
+		}
+
+		if a.Kasa.Enabled {
+			// Plugs switch on exactly at fire time: no start offset.
+			if occurrence.Equal(currentMinute) &&
+				plugsFired[a.ID] != occurrenceKey {
+
+				plugsFired[a.ID] = occurrenceKey
+
+				if err := s.executor.StartPlugControl(ctx, a); err != nil {
+					log.Printf(
+						"scheduler: failed to start plug control for alarm %q: %v",
 						a.ID,
 						err,
 					)

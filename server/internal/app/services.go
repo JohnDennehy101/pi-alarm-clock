@@ -10,11 +10,13 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/audio"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasa"
 )
 
 type Services struct {
 	Sonos      *SonosService
 	Hue        *HueService
+	Kasa       *KasaService
 	Chromecast *ChromecastService
 	Board      *BoardService
 	Calendar   *CalendarService
@@ -78,6 +80,7 @@ func NewServices(
 	services := &Services{
 		Sonos:      NewSonosService(filepath.Join(cfg.DataDir, "sonos.json")),
 		Hue:        NewHueService(cfg.Devices.HueAPIKey),
+		Kasa:       NewKasaService(&kasa.Client{}),
 		Chromecast: NewChromecastService(filepath.Join(cfg.DataDir, "chromecast.json")),
 		Board: NewBoardService(
 			filepath.Join(cfg.DataDir, "boards"),
@@ -105,6 +108,7 @@ func NewServices(
 	services.Executor = NewAlarmExecutor(
 		services.Sonos,
 		services.Hue,
+		services.Kasa,
 		services.Chromecast,
 	)
 
@@ -112,6 +116,7 @@ func NewServices(
 	services.initBoardURL(cfg.MediaPort)
 	services.initSonos(ctx, cfg.Devices.SonosEnabled)
 	services.initHue(ctx, cfg.Devices.HueAPIKey)
+	services.initKasa(ctx)
 	services.initChromecast(ctx, cfg.Devices.ChromecastEnabled)
 
 	return services, nil
@@ -181,6 +186,23 @@ func (s *Services) initHue(ctx context.Context, apiKey string) {
 	if err := s.Hue.Connect(ctx); err != nil {
 		log.Printf("Hue unavailable at startup: %v", err)
 	}
+}
+
+// initKasa discovers the Kasa plugs at startup. Legacy plugs need no
+// configuration or credentials, so discovery is always attempted;
+// failure just marks the service unavailable in the status endpoint
+// (the connect endpoint rediscovers on demand) and never exits. The
+// startup log records the attempt either way.
+func (s *Services) initKasa(ctx context.Context) {
+	if err := s.Kasa.Discover(ctx); err != nil {
+		log.Printf("Kasa unavailable at startup: %v", err)
+		return
+	}
+
+	log.Printf(
+		"Kasa: discovered %d plug(s) at startup",
+		len(s.Kasa.Plugs()),
+	)
 }
 
 func (s *Services) initChromecast(ctx context.Context, enabled bool) {

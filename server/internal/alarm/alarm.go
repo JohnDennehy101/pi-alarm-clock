@@ -28,6 +28,7 @@ type Alarm struct {
 
 	Sonos      SonosSettings      `json:"sonos"`
 	Hue        HueSettings        `json:"hue"`
+	Kasa       KasaSettings       `json:"kasa"`
 	Chromecast ChromecastSettings `json:"chromecast"`
 
 	CreatedAt time.Time `json:"createdAt"`

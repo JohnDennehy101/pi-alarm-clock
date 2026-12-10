@@ -25,6 +25,7 @@ func NewRouter(services *app.Services, devices *auth.Store, pairing *PairingHand
 	a.registerDeviceRoutes(mux)
 	a.registerSonosRoutes(mux)
 	a.registerHueRoutes(mux)
+	a.registerKasaRoutes(mux)
 	a.registerChromecastRoutes(mux)
 	a.registerAudioRoutes(mux)
 	a.registerBoardTimelineRoutes(mux)
@@ -62,6 +63,14 @@ func (a *API) registerHueRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/devices/hue/lights/brightness", a.setHueBrightness)
 	mux.HandleFunc("POST /api/v1/devices/hue/lights/on", a.turnHueOn)
 	mux.HandleFunc("POST /api/v1/devices/hue/lights/off", a.turnHueOff)
+}
+
+func (a *API) registerKasaRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/devices/kasa", a.getKasa)
+	mux.HandleFunc("POST /api/v1/devices/kasa/connect", a.connectKasa)
+	mux.HandleFunc("GET /api/v1/devices/kasa/plugs", a.getKasaPlugs)
+	mux.HandleFunc("POST /api/v1/devices/kasa/plugs/on", a.turnKasaPlugOn)
+	mux.HandleFunc("POST /api/v1/devices/kasa/plugs/off", a.turnKasaPlugOff)
 }
 
 func (a *API) registerChromecastRoutes(mux *http.ServeMux) {
