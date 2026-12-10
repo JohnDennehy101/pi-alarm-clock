@@ -67,10 +67,12 @@ cd server && go build ./... && go vet ./... && go test ./...
 gofmt -l .   # must print nothing
 ```
 
-When the change touches the mobile app, also:
+When the change touches the mobile app, also (see AGENTS.md for the full
+Flutter workflow):
 
 ```bash
 cd apps/pi_alarm_clock_mobile && flutter analyze && flutter test
+dart format --output=none --set-exit-if-changed .   # must exit 0
 ```
 
 Run them; read the output. Do not report "green" without the output in

@@ -15,11 +15,24 @@ go test ./...         # full suite; run the targeted package during work
 gofmt -l .            # must print nothing for files you touched
 ```
 
+Flutter work happens from `apps/pi_alarm_clock_mobile/`:
+
+```bash
+cd apps/pi_alarm_clock_mobile
+flutter pub get      # after changing pubspec dependencies
+flutter analyze      # must be clean before any task is done
+flutter test         # full suite; one file: flutter test test/<name>_test.dart
+dart format --output=none --set-exit-if-changed .   # must exit 0
+flutter build apk --debug   # smoke build; the server never depends on the app
+```
+
 ## Conventions
 
 - Match the style of the package you are editing: table-driven tests, stdlib
   only unless the package already uses a helper, error wrapping with
   `fmt.Errorf("...: %w", err)`.
+- Dart is formatted by `dart format`, never hand-wrapped: run it on the
+  files you touched before declaring done.
 - Comments: doc comments on exported identifiers and comments that explain
   a non-obvious choice (protocol facts, hardware quirks, traps). No
   narration of the obvious, no implementation history — the code is the
