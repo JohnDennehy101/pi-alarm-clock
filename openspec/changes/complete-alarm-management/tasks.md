@@ -44,10 +44,17 @@
 
 ## 3. Integration verification
 
-- [ ] 3.1 Run the full app test suite and analyzer
+- [ ] 3.1 Fix the pre-existing analyzer and test breakage so the suite
+      can gate this work: remove the unused import in
+      `lib/features/home/infra/home_api_service.dart` and repair
+      `test/widget_test.dart`, which references a `MyApp` class that does
+      not exist (delete or replace the orphaned default test). Verify
+      with `flutter analyze` reporting no issues before any new code
+      lands
+- [ ] 3.2 Run the full app test suite and analyzer
       (`cd apps/pi_alarm_clock_mobile && flutter test && flutter analyze`)
       and confirm it is green
-- [ ] 3.2 End-to-end against the running server: create an alarm with
+- [ ] 3.3 End-to-end against the running server: create an alarm with
       Kasa plugs and a Chromecast device selected, edit it from the app,
       and confirm via `GET /api/v1/alarms` that every settings group
       survives the round trip; then edit that alarm's Hue brightness
