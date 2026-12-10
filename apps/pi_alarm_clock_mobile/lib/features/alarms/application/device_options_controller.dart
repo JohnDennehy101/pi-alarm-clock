@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_device.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_light.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plug.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_station.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_group.dart';
 
@@ -12,12 +14,18 @@ class DeviceOptionsController extends ChangeNotifier {
 
   List<SonosGroup> _sonosGroups = [];
   List<HueLight> _hueLights = [];
+  List<KasaPlug> _kasaPlugs = [];
+  List<ChromecastDevice> _chromecastDevices = [];
 
   bool _isLoadingSonosGroups = false;
   bool _isLoadingHueLights = false;
+  bool _isLoadingKasaPlugs = false;
+  bool _isLoadingChromecastDevices = false;
 
   bool _sonosGroupsLoaded = false;
   bool _hueLightsLoaded = false;
+  bool _kasaPlugsLoaded = false;
+  bool _chromecastDevicesLoaded = false;
 
   final Map<String, List<RadioStation>> _radioStations = {};
   final Set<String> _loadingRadioGroups = {};
@@ -25,6 +33,8 @@ class DeviceOptionsController extends ChangeNotifier {
 
   String? _sonosError;
   String? _hueError;
+  String? _kasaError;
+  String? _chromecastError;
 
   List<RadioStation> radioStationsForGroup(String groupId) =>
       List.unmodifiable(_radioStations[groupId] ?? []);
@@ -36,12 +46,19 @@ class DeviceOptionsController extends ChangeNotifier {
 
   List<SonosGroup> get sonosGroups => List.unmodifiable(_sonosGroups);
   List<HueLight> get hueLights => List.unmodifiable(_hueLights);
+  List<KasaPlug> get kasaPlugs => List.unmodifiable(_kasaPlugs);
+  List<ChromecastDevice> get chromecastDevices =>
+      List.unmodifiable(_chromecastDevices);
 
   bool get isLoadingSonosGroups => _isLoadingSonosGroups;
   bool get isLoadingHueLights => _isLoadingHueLights;
+  bool get isLoadingKasaPlugs => _isLoadingKasaPlugs;
+  bool get isLoadingChromecastDevices => _isLoadingChromecastDevices;
 
   String? get sonosError => _sonosError;
   String? get hueError => _hueError;
+  String? get kasaError => _kasaError;
+  String? get chromecastError => _chromecastError;
 
   Future<void> loadSonosGroups({bool force = false}) async {
     if (_isLoadingSonosGroups) return;
@@ -105,6 +122,48 @@ class DeviceOptionsController extends ChangeNotifier {
       _hueError = error.toString();
     } finally {
       _isLoadingHueLights = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadKasaPlugs({bool force = false}) async {
+    if (_isLoadingKasaPlugs) return;
+    if (_kasaPlugsLoaded && !force) return;
+
+    _isLoadingKasaPlugs = true;
+    _kasaError = null;
+    notifyListeners();
+
+    try {
+      final response = await _devicesApi.getKasaPlugs();
+
+      _kasaPlugs = response.plugs;
+      _kasaPlugsLoaded = true;
+    } catch (error) {
+      _kasaError = error.toString();
+    } finally {
+      _isLoadingKasaPlugs = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadChromecastDevices({bool force = false}) async {
+    if (_isLoadingChromecastDevices) return;
+    if (_chromecastDevicesLoaded && !force) return;
+
+    _isLoadingChromecastDevices = true;
+    _chromecastError = null;
+    notifyListeners();
+
+    try {
+      final response = await _devicesApi.getChromecastDevices();
+
+      _chromecastDevices = response.devices;
+      _chromecastDevicesLoaded = true;
+    } catch (error) {
+      _chromecastError = error.toString();
+    } finally {
+      _isLoadingChromecastDevices = false;
       notifyListeners();
     }
   }

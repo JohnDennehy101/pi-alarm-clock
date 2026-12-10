@@ -1,0 +1,234 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/application/device_options_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_device.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_devices_response.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_lights_response.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plug.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_stations_response.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_groups_response.dart';
+
+/// Fake [DevicesApi] whose Kasa/Chromecast loads can be made to fail or
+/// return empty lists; the Sonos/Hue methods are never exercised here.
+class _FakeDevicesApi implements DevicesApi {
+  KasaPlugsResponse kasaResponse = const KasaPlugsResponse(plugs: []);
+
+  ChromecastDevicesResponse chromecastResponse =
+      const ChromecastDevicesResponse(devices: []);
+
+  Object? kasaError;
+  Object? chromecastError;
+
+  int kasaCalls = 0;
+  int chromecastCalls = 0;
+
+  @override
+  Future<KasaPlugsResponse> getKasaPlugs() {
+    kasaCalls++;
+    if (kasaError != null) {
+      return Future.error(kasaError!);
+    }
+    return Future.value(kasaResponse);
+  }
+
+  @override
+  Future<ChromecastDevicesResponse> getChromecastDevices() {
+    chromecastCalls++;
+    if (chromecastError != null) {
+      return Future.error(chromecastError!);
+    }
+    return Future.value(chromecastResponse);
+  }
+
+  @override
+  Future<SonosGroupsResponse> getSonosGroups() => throw UnimplementedError();
+
+  @override
+  Future<HueLightsResponse> getHueLights() => throw UnimplementedError();
+
+  @override
+  Future<RadioStationsResponse> getSonosRadioStations(String groupId) =>
+      throw UnimplementedError();
+}
+
+void main() {
+  group('DeviceOptionsController.loadKasaPlugs', () {
+    test('loads discovered plugs', () async {
+      final api = _FakeDevicesApi()
+        ..kasaResponse = KasaPlugsResponse(
+          plugs: const [
+            KasaPlug(
+              id: 'plug-1',
+              alias: 'Lamp',
+              model: 'HS110',
+              ip: '192.168.1.50',
+              isOn: true,
+            ),
+            KasaPlug(
+              id: 'plug-2',
+              alias: 'Coffee maker',
+              model: 'KP115',
+              ip: '192.168.1.51',
+              isOn: false,
+            ),
+          ],
+        );
+      final controller = DeviceOptionsController(api);
+
+      await controller.loadKasaPlugs();
+
+      expect(controller.kasaPlugs.map((plug) => plug.id), ['plug-1', 'plug-2']);
+      expect(controller.kasaError, isNull);
+      expect(controller.isLoadingKasaPlugs, isFalse);
+    });
+
+    test('an empty discovery clears the options without an error', () async {
+      final api = _FakeDevicesApi();
+      final controller = DeviceOptionsController(api);
+
+      await controller.loadKasaPlugs();
+
+      expect(controller.kasaPlugs, isEmpty);
+      expect(controller.kasaError, isNull);
+    });
+
+    test('a failed load keeps options empty and records the error', () async {
+      final api = _FakeDevicesApi()..kasaError = const HttpException('503');
+      final controller = DeviceOptionsController(api);
+
+      await controller.loadKasaPlugs();
+
+      expect(controller.kasaPlugs, isEmpty);
+      expect(controller.kasaError, contains('503'));
+      expect(controller.isLoadingKasaPlugs, isFalse);
+    });
+
+    test('a retry after failure reloads the plugs', () async {
+      final api = _FakeDevicesApi()..kasaError = const HttpException('503');
+      final controller = DeviceOptionsController(api);
+
+      await controller.loadKasaPlugs();
+      expect(controller.kasaError, isNotNull);
+
+      api
+        ..kasaError = null
+        ..kasaResponse = const KasaPlugsResponse(
+          plugs: [
+            KasaPlug(
+              id: 'plug-1',
+              alias: 'Lamp',
+              model: 'HS110',
+              ip: '192.168.1.50',
+              isOn: false,
+            ),
+          ],
+        );
+
+      await controller.loadKasaPlugs();
+
+      expect(api.kasaCalls, 2);
+      expect(controller.kasaError, isNull);
+      expect(controller.kasaPlugs.single.id, 'plug-1');
+    });
+
+    test('a successful load is not repeated without force', () async {
+      final api = _FakeDevicesApi();
+      final controller = DeviceOptionsController(api);
+
+      await controller.loadKasaPlugs();
+      await controller.loadKasaPlugs();
+
+      expect(api.kasaCalls, 1);
+
+      await controller.loadKasaPlugs(force: true);
+
+      expect(api.kasaCalls, 2);
+    });
+  });
+
+  group('DeviceOptionsController.loadChromecastDevices', () {
+    test('loads discovered devices', () async {
+      final api = _FakeDevicesApi()
+        ..chromecastResponse = ChromecastDevicesResponse(
+          devices: const [
+            ChromecastDevice(
+              id: 'cast-1',
+              name: 'Living room',
+              ip: '192.168.1.60',
+              port: 8009,
+            ),
+          ],
+        );
+      final controller = DeviceOptionsController(api);
+
+      await controller.loadChromecastDevices();
+
+      expect(controller.chromecastDevices.single.id, 'cast-1');
+      expect(controller.chromecastDevices.single.name, 'Living room');
+      expect(controller.chromecastError, isNull);
+      expect(controller.isLoadingChromecastDevices, isFalse);
+    });
+
+    test('an empty discovery clears the options without an error', () async {
+      final api = _FakeDevicesApi();
+      final controller = DeviceOptionsController(api);
+
+      await controller.loadChromecastDevices();
+
+      expect(controller.chromecastDevices, isEmpty);
+      expect(controller.chromecastError, isNull);
+    });
+
+    test('a failed load keeps options empty and records the error', () async {
+      final api = _FakeDevicesApi()
+        ..chromecastError = const HttpException('503');
+      final controller = DeviceOptionsController(api);
+
+      await controller.loadChromecastDevices();
+
+      expect(controller.chromecastDevices, isEmpty);
+      expect(controller.chromecastError, contains('503'));
+      expect(controller.isLoadingChromecastDevices, isFalse);
+    });
+
+    test('a successful load is not repeated without force', () async {
+      final api = _FakeDevicesApi();
+      final controller = DeviceOptionsController(api);
+
+      await controller.loadChromecastDevices();
+      await controller.loadChromecastDevices();
+
+      expect(api.chromecastCalls, 1);
+
+      await controller.loadChromecastDevices(force: true);
+
+      expect(api.chromecastCalls, 2);
+    });
+  });
+
+  test('a failing Kasa load does not block the Chromecast load', () async {
+    final api = _FakeDevicesApi()
+      ..kasaError = const HttpException('503')
+      ..chromecastResponse = ChromecastDevicesResponse(
+        devices: const [
+          ChromecastDevice(
+            id: 'cast-1',
+            name: 'Living room',
+            ip: '192.168.1.60',
+            port: 8009,
+          ),
+        ],
+      );
+    final controller = DeviceOptionsController(api);
+
+    await controller.loadKasaPlugs();
+    await controller.loadChromecastDevices();
+
+    expect(controller.kasaError, isNotNull);
+    expect(controller.chromecastDevices.single.id, 'cast-1');
+    expect(controller.chromecastError, isNull);
+  });
+}

@@ -17,7 +17,7 @@
 
 ## 2. Editor integration (`lib/features/alarms`)
 
-- [ ] 2.1 Load Kasa plugs (`GET /api/v1/devices/kasa/plugs`) and
+- [x] 2.1 Load Kasa plugs (`GET /api/v1/devices/kasa/plugs`) and
       Chromecast devices (`GET /api/v1/devices/chromecast`) in the
       device options controller alongside the existing Sonos/Hue
       loaders, each failing independently with an inline retry state.
