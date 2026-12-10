@@ -1,0 +1,64 @@
+# Pi Alarm Clock
+
+Raspberry Pi alarm clock: a Go API server (`server/`) and a mobile app
+(`apps/pi_alarm_clock_mobile/`). Development happens on macOS; deployment to
+the Raspberry Pi happens only when a piece of work is complete.
+
+## Commands
+
+All Go work happens from `server/`:
+
+```bash
+cd server
+go build ./...        # must pass before any task is done
+go test ./...         # full suite; run the targeted package during work
+gofmt -l .            # must print nothing for files you touched
+```
+
+## Conventions
+
+- Match the style of the package you are editing: table-driven tests, stdlib
+  only unless the package already uses a helper, error wrapping with
+  `fmt.Errorf("...: %w", err)`.
+- Comments: doc comments on exported identifiers and comments that explain
+  a non-obvious choice (protocol facts, hardware quirks, traps). No
+  narration of the obvious, no implementation history — the code is the
+  source of truth.
+- Assertions must reflect the code's ACTUAL current behavior. If a test or
+  task reveals a bug in production code, do not fix it silently: report it
+  and stop, unless the task explicitly says to change that code.
+- `server/third_party/` is off-limits. It holds a vendored, locally patched
+  `go-chromecast`; do not modify or "upgrade" it unless the task names it.
+- Verify before declaring done: a task is complete only when its stated
+  verification command (or `go build ./... && go test ./...` for general
+  work) actually passes. Never claim success you have not run.
+- If a verification fails and the fix is outside the task's stated scope,
+  stop and report instead of expanding scope.
+- Implementation agents do not commit. The orchestrator commits through the
+  review-and-commit skill once a task's diff has been reviewed and verified.
+- Do not push or open PRs unless explicitly asked.
+
+## OpenSpec workflow
+
+Planned changes live in `openspec/changes/<name>/`: `proposal.md` (why),
+`specs/` (behavior contract), `design.md` (how), `tasks.md` (work
+breakdown). The main specs in `openspec/specs/` are updated by the
+orchestrator at archive time — do not edit them during implementation.
+
+- Implement tasks in `tasks.md` order, one group at a time.
+- Tick a task's checkbox in `tasks.md` only after its verification passes.
+- After each task, the orchestrator runs the review-and-commit skill: diff
+  review, comment cleanup, build/vet/test, one commit per task.
+- Do not modify `proposal.md`, `design.md`, or `specs/` while implementing.
+
+## Agent split
+
+Mistral Vibe orchestrates: explore, propose, review diffs, run the full test
+suite, archive changes. The `pi` agent (local Qwen via oMLX) implements
+`tasks.md` groups. Implementation sessions are pointed at a change's
+`design.md` and `tasks.md` — everything else is read on demand.
+
+The `openspec` CLI is orchestrator-only (it is installed under `~/.nvm`,
+which the pi sandbox cannot read — do not try to run it; do not "fix" this).
+Implementation agents work from the change files directly and tick
+`tasks.md` checkboxes by editing the file.
