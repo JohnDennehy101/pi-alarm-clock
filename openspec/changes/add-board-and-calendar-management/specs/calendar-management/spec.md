@@ -1,0 +1,47 @@
+# Spec Delta
+
+## Purpose
+
+The mobile app manages calendar day entries, advent assignments, the
+image configuration, and the seasonal video render through the calendar
+endpoints.
+
+## ADDED Requirements
+
+### Requirement: Calendar day management
+
+The mobile app SHALL show a day's calendar and SHALL create and delete
+entries for a date through the calendar entry endpoints.
+
+#### Scenario: Adding an entry
+
+- **WHEN** the user adds an entry for a date
+- **THEN** it is saved through the entry endpoint and appears in that
+  day's view
+
+#### Scenario: Deleting an entry
+
+- **WHEN** the user deletes a date's entry
+- **THEN** it is removed and the day view updates
+
+### Requirement: Advent assignments
+
+The mobile app SHALL list the advent assignments and SHALL set the
+assignment for a date.
+
+#### Scenario: Assigning an advent entry
+
+- **WHEN** the user sets a date's advent assignment
+- **THEN** the assignment is saved and the list reflects it
+
+### Requirement: Calendar images and video
+
+The mobile app SHALL edit the calendar image configuration and SHALL
+trigger the calendar video render and show its progress from the status
+endpoint.
+
+#### Scenario: Rendering the video
+
+- **WHEN** the user triggers the render
+- **THEN** the render starts and its status is shown until it completes
+  or fails
