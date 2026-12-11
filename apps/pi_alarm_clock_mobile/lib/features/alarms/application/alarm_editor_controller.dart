@@ -43,6 +43,10 @@ class AlarmEditorController extends ChangeNotifier {
   bool _gradualBrightness = false;
   int _brightnessDuration = 2;
 
+  // Kasa settings
+  bool _kasaEnabled = false;
+  final Set<String> _selectedKasaPlugIds = {};
+
   // Existing alarm state
   Alarm? _existingAlarm;
   bool _isLoading = false;
@@ -69,6 +73,9 @@ class AlarmEditorController extends ChangeNotifier {
   int get hueBrightness => _hueBrightness;
   bool get gradualBrightness => _gradualBrightness;
   int get brightnessDuration => _brightnessDuration;
+
+  bool get kasaEnabled => _kasaEnabled;
+  Set<String> get selectedKasaPlugIds => Set.unmodifiable(_selectedKasaPlugIds);
 
   Alarm? get existingAlarm => _existingAlarm;
   bool get isLoading => _isLoading;
@@ -169,6 +176,20 @@ class AlarmEditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setKasaEnabled(bool value) {
+    _kasaEnabled = value;
+    notifyListeners();
+  }
+
+  void toggleKasaPlug(String plugId, bool selected) {
+    if (selected) {
+      _selectedKasaPlugIds.add(plugId);
+    } else {
+      _selectedKasaPlugIds.remove(plugId);
+    }
+    notifyListeners();
+  }
+
   Future<void> load(String? alarmId) async {
     if (alarmId == null) return;
 
@@ -237,6 +258,12 @@ class AlarmEditorController extends ChangeNotifier {
     _hueBrightness = hue.brightness;
     _gradualBrightness = hue.gradualBrightness;
     _brightnessDuration = hue.brightnessDuration;
+
+    final kasa = alarm.kasa;
+    _kasaEnabled = kasa.enabled;
+    _selectedKasaPlugIds
+      ..clear()
+      ..addAll(kasa.plugIds);
   }
 
   String? validate() {
@@ -285,6 +312,11 @@ class AlarmEditorController extends ChangeNotifier {
       brightnessDuration: _brightnessDuration,
     );
 
+    final kasa = KasaSettings(
+      enabled: _kasaEnabled,
+      plugIds: _kasaEnabled ? _selectedKasaPlugIds.toList() : [],
+    );
+
     return Alarm(
       id: existing?.id ?? const Uuid().v4(),
       name: _name.trim(),
@@ -296,9 +328,9 @@ class AlarmEditorController extends ChangeNotifier {
       date: _isOneOff ? _date : null,
       sonos: sonos,
       hue: hue,
-      // The editor has no Kasa/Chromecast UI yet; pass the existing
-      // groups through so saves never reset settings from other clients.
-      kasa: existing?.kasa ?? const KasaSettings(enabled: false, plugIds: []),
+      kasa: kasa,
+      // The editor has no Chromecast UI yet; pass the existing group
+      // through so saves never reset settings from other clients.
       chromecast:
           existing?.chromecast ??
           const ChromecastSettings(

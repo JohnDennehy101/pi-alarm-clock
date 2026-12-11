@@ -7,6 +7,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_schedule_card.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_time_card.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/hue_settings_sheet.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/kasa_settings_sheet.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/sonos_settings_sheet.dart';
 import 'package:provider/provider.dart';
 
@@ -59,6 +60,17 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
 
     final count = editor.selectedHueLightIds.length;
     return '$count ${count == 1 ? 'light' : 'lights'} selected';
+  }
+
+  String get _kasaSummary {
+    final editor = context.read<AlarmEditorController>();
+
+    if (!editor.kasaEnabled) {
+      return 'Disabled';
+    }
+
+    final count = editor.selectedKasaPlugIds.length;
+    return '$count ${count == 1 ? 'plug' : 'plugs'} selected';
   }
 
   String get _scheduleDescription {
@@ -256,8 +268,10 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
             AlarmDeviceSection(
               sonosSummary: _sonosSummary,
               hueSummary: _hueSummary,
+              kasaSummary: _kasaSummary,
               onSonosTap: _showSonosSettings,
               onHueTap: _showHueSettings,
+              onKasaTap: _showKasaSettings,
             ),
           ],
         ),
@@ -320,6 +334,29 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
         return ChangeNotifierProvider.value(
           value: editor,
           child: const HueSettingsSheet(),
+        );
+      },
+    );
+  }
+
+  Future<void> _showKasaSettings() async {
+    final controller = context.read<DeviceOptionsController>();
+
+    await controller.loadKasaPlugs();
+
+    if (!mounted) return;
+
+    final editor = context.read<AlarmEditorController>();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return ChangeNotifierProvider.value(
+          value: editor,
+          child: const KasaSettingsSheet(),
         );
       },
     );

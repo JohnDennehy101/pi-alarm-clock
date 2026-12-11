@@ -5,14 +5,18 @@ class AlarmDeviceSection extends StatelessWidget {
     super.key,
     required this.sonosSummary,
     required this.hueSummary,
+    required this.kasaSummary,
     required this.onSonosTap,
     required this.onHueTap,
+    required this.onKasaTap,
   });
 
   final String sonosSummary;
   final String hueSummary;
+  final String kasaSummary;
   final VoidCallback onSonosTap;
   final VoidCallback onHueTap;
+  final VoidCallback onKasaTap;
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +47,13 @@ class AlarmDeviceSection extends StatelessWidget {
           title: 'Philips Hue',
           subtitle: hueSummary,
           onTap: onHueTap,
+        ),
+        const SizedBox(height: 12),
+        _DeviceCard(
+          icon: Icons.electric_bolt_rounded,
+          title: 'Kasa plugs',
+          subtitle: kasaSummary,
+          onTap: onKasaTap,
         ),
       ],
     );

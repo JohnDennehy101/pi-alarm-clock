@@ -23,7 +23,7 @@
       loaders, each failing independently with an inline retry state.
       Verify with controller unit tests covering loaded, empty, and
       failed option loads
-- [ ] 2.2 Add the Kasa settings sheet (enable toggle, discovered-plug
+- [x] 2.2 Add the Kasa settings sheet (enable toggle, discovered-plug
       multi-select) shaped like `hue_settings_sheet.dart`. Verify with
       widget tests: toggling and selection update the editor state, and
       a disabled toggle ignores the list
