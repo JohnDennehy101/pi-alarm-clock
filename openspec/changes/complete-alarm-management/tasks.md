@@ -44,7 +44,7 @@
 
 ## 3. Integration verification
 
-- [ ] 3.1 Fix the pre-existing analyzer and test breakage so the suite
+- [x] 3.1 Fix the pre-existing analyzer and test breakage so the suite
       can gate this work: remove the unused import in
       `lib/features/home/infra/home_api_service.dart` and repair
       `test/widget_test.dart`, which references a `MyApp` class that does
