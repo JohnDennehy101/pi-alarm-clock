@@ -253,11 +253,11 @@ class AlarmEditorController extends ChangeNotifier {
     _notFound = false;
     notifyListeners();
 
-    var alarm = _findAlarm();
+    var alarm = _findAlarm(alarmId);
 
     if (alarm == null) {
       await _alarmController.load();
-      alarm = _findAlarm();
+      alarm = _findAlarm(alarmId);
     }
 
     if (alarm == null) {
@@ -273,9 +273,9 @@ class AlarmEditorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Alarm? _findAlarm() {
+  Alarm? _findAlarm(String alarmId) {
     for (final alarm in _alarmController.alarms) {
-      if (alarm.id == _existingAlarm?.id) return alarm;
+      if (alarm.id == alarmId) return alarm;
     }
     return null;
   }

@@ -36,7 +36,7 @@
       (Kasa, Chromecast, or form-level fallback banner). Verify with
       widget tests: a 400 naming Kasa shows the error on the Kasa sheet,
       and an unmapped error shows the banner
-- [ ] 2.5 Save/load path: creating and editing an alarm through the
+- [x] 2.5 Save/load path: creating and editing an alarm through the
       editor sends all four settings groups; editing an alarm created
       elsewhere preserves its untouched groups. Verify with editor
       controller unit tests against a fake API covering create, edit,
