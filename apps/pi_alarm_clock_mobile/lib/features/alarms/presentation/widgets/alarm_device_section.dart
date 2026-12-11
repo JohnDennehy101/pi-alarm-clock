@@ -6,17 +6,21 @@ class AlarmDeviceSection extends StatelessWidget {
     required this.sonosSummary,
     required this.hueSummary,
     required this.kasaSummary,
+    required this.chromecastSummary,
     required this.onSonosTap,
     required this.onHueTap,
     required this.onKasaTap,
+    required this.onChromecastTap,
   });
 
   final String sonosSummary;
   final String hueSummary;
   final String kasaSummary;
+  final String chromecastSummary;
   final VoidCallback onSonosTap;
   final VoidCallback onHueTap;
   final VoidCallback onKasaTap;
+  final VoidCallback onChromecastTap;
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +58,13 @@ class AlarmDeviceSection extends StatelessWidget {
           title: 'Kasa plugs',
           subtitle: kasaSummary,
           onTap: onKasaTap,
+        ),
+        const SizedBox(height: 12),
+        _DeviceCard(
+          icon: Icons.cast_rounded,
+          title: 'Chromecast',
+          subtitle: chromecastSummary,
+          onTap: onChromecastTap,
         ),
       ],
     );

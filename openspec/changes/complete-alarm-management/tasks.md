@@ -27,7 +27,7 @@
       multi-select) shaped like `hue_settings_sheet.dart`. Verify with
       widget tests: toggling and selection update the editor state, and
       a disabled toggle ignores the list
-- [ ] 2.3 Add the Chromecast settings sheet (enable toggle, device
+- [x] 2.3 Add the Chromecast settings sheet (enable toggle, device
       select, display offset and duration fields, timeline and intro
       text) shaped like `sonos_settings_sheet.dart`. Verify with widget
       tests: selection and text edits update the editor state, and

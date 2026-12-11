@@ -6,6 +6,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_save_button.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_schedule_card.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_time_card.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/chromecast_settings_sheet.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/hue_settings_sheet.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/kasa_settings_sheet.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/sonos_settings_sheet.dart';
@@ -71,6 +72,27 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
 
     final count = editor.selectedKasaPlugIds.length;
     return '$count ${count == 1 ? 'plug' : 'plugs'} selected';
+  }
+
+  String get _chromecastSummary {
+    final editor = context.read<AlarmEditorController>();
+
+    if (!editor.chromecastEnabled) {
+      return 'Disabled';
+    }
+
+    if (editor.selectedChromecastDeviceId.isEmpty) {
+      return 'Not configured';
+    }
+
+    final controller = context.watch<DeviceOptionsController>();
+    final matchingDevices = controller.chromecastDevices.where(
+      (device) => device.id == editor.selectedChromecastDeviceId,
+    );
+
+    return matchingDevices.isEmpty
+        ? 'Chromecast selected'
+        : matchingDevices.first.name;
   }
 
   String get _scheduleDescription {
@@ -269,9 +291,11 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
               sonosSummary: _sonosSummary,
               hueSummary: _hueSummary,
               kasaSummary: _kasaSummary,
+              chromecastSummary: _chromecastSummary,
               onSonosTap: _showSonosSettings,
               onHueTap: _showHueSettings,
               onKasaTap: _showKasaSettings,
+              onChromecastTap: _showChromecastSettings,
             ),
           ],
         ),
@@ -357,6 +381,29 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
         return ChangeNotifierProvider.value(
           value: editor,
           child: const KasaSettingsSheet(),
+        );
+      },
+    );
+  }
+
+  Future<void> _showChromecastSettings() async {
+    final controller = context.read<DeviceOptionsController>();
+
+    await controller.loadChromecastDevices();
+
+    if (!mounted) return;
+
+    final editor = context.read<AlarmEditorController>();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return ChangeNotifierProvider.value(
+          value: editor,
+          child: const ChromecastSettingsSheet(),
         );
       },
     );

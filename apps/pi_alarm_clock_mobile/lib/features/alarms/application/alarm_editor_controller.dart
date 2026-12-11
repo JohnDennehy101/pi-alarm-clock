@@ -47,6 +47,14 @@ class AlarmEditorController extends ChangeNotifier {
   bool _kasaEnabled = false;
   final Set<String> _selectedKasaPlugIds = {};
 
+  // Chromecast settings
+  bool _chromecastEnabled = false;
+  String _selectedChromecastDeviceId = '';
+  int _chromecastDisplayOffsetMinutes = 0;
+  int _chromecastDisplayDurationMinutes = 0;
+  String _chromecastBoardTimeline = '';
+  String _chromecastBoardIntro = '';
+
   // Existing alarm state
   Alarm? _existingAlarm;
   bool _isLoading = false;
@@ -76,6 +84,13 @@ class AlarmEditorController extends ChangeNotifier {
 
   bool get kasaEnabled => _kasaEnabled;
   Set<String> get selectedKasaPlugIds => Set.unmodifiable(_selectedKasaPlugIds);
+
+  bool get chromecastEnabled => _chromecastEnabled;
+  String get selectedChromecastDeviceId => _selectedChromecastDeviceId;
+  int get chromecastDisplayOffsetMinutes => _chromecastDisplayOffsetMinutes;
+  int get chromecastDisplayDurationMinutes => _chromecastDisplayDurationMinutes;
+  String get chromecastBoardTimeline => _chromecastBoardTimeline;
+  String get chromecastBoardIntro => _chromecastBoardIntro;
 
   Alarm? get existingAlarm => _existingAlarm;
   bool get isLoading => _isLoading;
@@ -190,6 +205,36 @@ class AlarmEditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setChromecastEnabled(bool value) {
+    _chromecastEnabled = value;
+    notifyListeners();
+  }
+
+  void setChromecastDevice(String deviceId) {
+    _selectedChromecastDeviceId = deviceId;
+    notifyListeners();
+  }
+
+  void setChromecastDisplayOffsetMinutes(int value) {
+    _chromecastDisplayOffsetMinutes = value;
+    notifyListeners();
+  }
+
+  void setChromecastDisplayDurationMinutes(int value) {
+    _chromecastDisplayDurationMinutes = value;
+    notifyListeners();
+  }
+
+  void setChromecastBoardTimeline(String value) {
+    _chromecastBoardTimeline = value;
+    notifyListeners();
+  }
+
+  void setChromecastBoardIntro(String value) {
+    _chromecastBoardIntro = value;
+    notifyListeners();
+  }
+
   Future<void> load(String? alarmId) async {
     if (alarmId == null) return;
 
@@ -264,6 +309,14 @@ class AlarmEditorController extends ChangeNotifier {
     _selectedKasaPlugIds
       ..clear()
       ..addAll(kasa.plugIds);
+
+    final chromecast = alarm.chromecast;
+    _chromecastEnabled = chromecast.enabled;
+    _selectedChromecastDeviceId = chromecast.deviceId;
+    _chromecastDisplayOffsetMinutes = chromecast.displayOffsetMinutes;
+    _chromecastDisplayDurationMinutes = chromecast.displayDurationMinutes;
+    _chromecastBoardTimeline = chromecast.boardTimeline;
+    _chromecastBoardIntro = chromecast.boardIntro;
   }
 
   String? validate() {
@@ -317,6 +370,19 @@ class AlarmEditorController extends ChangeNotifier {
       plugIds: _kasaEnabled ? _selectedKasaPlugIds.toList() : [],
     );
 
+    final chromecast = ChromecastSettings(
+      enabled: _chromecastEnabled,
+      deviceId: _chromecastEnabled ? _selectedChromecastDeviceId : '',
+      displayOffsetMinutes: _chromecastEnabled
+          ? _chromecastDisplayOffsetMinutes
+          : 0,
+      displayDurationMinutes: _chromecastEnabled
+          ? _chromecastDisplayDurationMinutes
+          : 0,
+      boardTimeline: _chromecastEnabled ? _chromecastBoardTimeline : '',
+      boardIntro: _chromecastEnabled ? _chromecastBoardIntro : '',
+    );
+
     return Alarm(
       id: existing?.id ?? const Uuid().v4(),
       name: _name.trim(),
@@ -329,18 +395,7 @@ class AlarmEditorController extends ChangeNotifier {
       sonos: sonos,
       hue: hue,
       kasa: kasa,
-      // The editor has no Chromecast UI yet; pass the existing group
-      // through so saves never reset settings from other clients.
-      chromecast:
-          existing?.chromecast ??
-          const ChromecastSettings(
-            enabled: false,
-            deviceId: '',
-            displayOffsetMinutes: 0,
-            displayDurationMinutes: 0,
-            boardTimeline: '',
-            boardIntro: '',
-          ),
+      chromecast: chromecast,
       createdAt: existing?.createdAt,
       updatedAt: existing?.updatedAt,
     );
