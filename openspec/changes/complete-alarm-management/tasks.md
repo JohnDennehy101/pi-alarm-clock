@@ -51,10 +51,10 @@
       not exist (delete or replace the orphaned default test). Verify
       with `flutter analyze` reporting no issues before any new code
       lands
-- [ ] 3.2 Run the full app test suite and analyzer
+- [x] 3.2 Run the full app test suite and analyzer
       (`cd apps/pi_alarm_clock_mobile && flutter test && flutter analyze`)
       and confirm it is green
-- [ ] 3.3 End-to-end against the running server: create an alarm with
+- [x] 3.3 End-to-end against the running server: create an alarm with
       Kasa plugs and a Chromecast device selected, edit it from the app,
       and confirm via `GET /api/v1/alarms` that every settings group
       survives the round trip; then edit that alarm's Hue brightness
