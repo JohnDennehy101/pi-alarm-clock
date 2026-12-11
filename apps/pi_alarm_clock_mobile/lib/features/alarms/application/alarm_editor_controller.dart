@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_save_error.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 
 class AlarmEditorController extends ChangeNotifier {
@@ -60,6 +61,10 @@ class AlarmEditorController extends ChangeNotifier {
   bool _isLoading = false;
   bool _notFound = false;
 
+  // Error from the last failed save attempt, mapped to the editor
+  // section that should display it.
+  AlarmSaveError? _saveError;
+
   String get name => _name;
   int get hour => _hour;
   int get minute => _minute;
@@ -96,6 +101,7 @@ class AlarmEditorController extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get notFound => _notFound;
   bool get isEditing => _existingAlarm != null;
+  AlarmSaveError? get saveError => _saveError;
 
   void setName(String value) {
     _name = value;
@@ -232,6 +238,11 @@ class AlarmEditorController extends ChangeNotifier {
 
   void setChromecastBoardIntro(String value) {
     _chromecastBoardIntro = value;
+    notifyListeners();
+  }
+
+  void setSaveError(AlarmSaveError? error) {
+    _saveError = error;
     notifyListeners();
   }
 

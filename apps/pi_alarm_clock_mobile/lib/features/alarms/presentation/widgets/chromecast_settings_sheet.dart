@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../application/alarm_editor_controller.dart';
+import '../../application/alarm_save_error.dart';
 import '../../application/device_options_controller.dart';
 
 class ChromecastSettingsSheet extends StatelessWidget {
@@ -55,9 +56,19 @@ class ChromecastSettingsSheet extends StatelessWidget {
     AlarmEditorController editor,
     DeviceOptionsController controller,
   ) {
+    final saveError = editor.saveError;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (saveError?.section == AlarmEditorSection.chromecast) ...[
+          Text(
+            saveError!.message,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+          const SizedBox(height: 16),
+        ],
+
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Enable Chromecast display'),

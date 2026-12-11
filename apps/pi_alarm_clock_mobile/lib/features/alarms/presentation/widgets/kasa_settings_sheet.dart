@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../application/alarm_editor_controller.dart';
+import '../../application/alarm_save_error.dart';
 import '../../application/device_options_controller.dart';
 
 class KasaSettingsSheet extends StatelessWidget {
@@ -54,9 +55,19 @@ class KasaSettingsSheet extends StatelessWidget {
     AlarmEditorController editor,
     DeviceOptionsController controller,
   ) {
+    final saveError = editor.saveError;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (saveError?.section == AlarmEditorSection.kasa) ...[
+          Text(
+            saveError!.message,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+          const SizedBox(height: 16),
+        ],
+
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Enable Kasa plugs'),

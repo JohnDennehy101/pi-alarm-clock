@@ -14,6 +14,7 @@ import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_editor_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_save_error.dart';
 
 class AlarmFormScreen extends StatefulWidget {
   const AlarmFormScreen({super.key, this.alarmId});
@@ -176,6 +177,8 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
       return;
     }
 
+    editor.setSaveError(null);
+
     final alarm = editor.buildAlarm();
 
     setState(() => _isSaving = true);
@@ -191,8 +194,27 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
 
     if (success) {
       context.pop();
-    } else {
-      _showMessage(controller.error ?? 'Could not save alarm.');
+      return;
+    }
+
+    final saveError =
+        mapAlarmSaveError(controller.error) ??
+        const AlarmSaveError(
+          section: AlarmEditorSection.form,
+          message: 'Could not save alarm.',
+        );
+
+    editor.setSaveError(saveError);
+
+    // Section errors live in the settings sheets, so surface the error
+    // where the user can fix it.
+    switch (saveError.section) {
+      case AlarmEditorSection.kasa:
+        await _showKasaSettings();
+      case AlarmEditorSection.chromecast:
+        await _showChromecastSettings();
+      case AlarmEditorSection.form:
+        break;
     }
   }
 
@@ -204,6 +226,7 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
   @override
   Widget build(BuildContext context) {
     final editor = context.watch<AlarmEditorController>();
+    final saveError = editor.saveError;
 
     if (editor.isLoading) {
       return Scaffold(
@@ -300,10 +323,17 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
           ],
         ),
       ),
-      bottomNavigationBar: AlarmSaveButton(
-        isSaving: _isSaving,
-        label: _isEditing ? 'Save changes' : 'Create alarm',
-        onPressed: _save,
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (saveError?.section == AlarmEditorSection.form)
+            _SaveErrorBanner(message: saveError!.message),
+          AlarmSaveButton(
+            isSaving: _isSaving,
+            label: _isEditing ? 'Save changes' : 'Create alarm',
+            onPressed: _save,
+          ),
+        ],
       ),
     );
   }
@@ -406,6 +436,41 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
           child: const ChromecastSettingsSheet(),
         );
       },
+    );
+  }
+}
+
+/// Form-level fallback banner for save errors that map to no settings
+/// section.
+class _SaveErrorBanner extends StatelessWidget {
+  const _SaveErrorBanner({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Container(
+      width: double.infinity,
+      color: theme.colorScheme.errorContainer,
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      child: Row(
+        children: [
+          Icon(
+            Icons.error_outline,
+            size: 20,
+            color: theme.colorScheme.onErrorContainer,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(color: theme.colorScheme.onErrorContainer),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

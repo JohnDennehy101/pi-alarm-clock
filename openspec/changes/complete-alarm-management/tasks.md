@@ -32,7 +32,7 @@
       text) shaped like `sonos_settings_sheet.dart`. Verify with widget
       tests: selection and text edits update the editor state, and
       disabling ignores the fields
-- [ ] 2.4 Map server validation errors to the relevant editor section
+- [x] 2.4 Map server validation errors to the relevant editor section
       (Kasa, Chromecast, or form-level fallback banner). Verify with
       widget tests: a 400 naming Kasa shows the error on the Kasa sheet,
       and an unmapped error shows the banner
