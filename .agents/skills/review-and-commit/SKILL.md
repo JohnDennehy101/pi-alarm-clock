@@ -73,6 +73,7 @@ Flutter workflow):
 ```bash
 cd apps/pi_alarm_clock_mobile && flutter analyze && flutter test
 dart format --output=none --set-exit-if-changed .   # must exit 0
+flutter build apk --debug   # smoke build: the only gate that exercises gradle
 ```
 
 Run them; read the output. Do not report "green" without the output in
