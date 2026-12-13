@@ -2,7 +2,7 @@
 
 ## 1. Services feature module (`apps/pi_alarm_clock_mobile/lib/features/services/`)
 
-- [ ] 1.1 Scaffold the services feature (models, infra API service,
+- [x] 1.1 Scaffold the services feature (models, infra API service,
       application controller) with typed calls for every endpoint used:
       sonos status/groups/play/stop/volume/radio/stations, hue
       status/lights/on/off/brightness, kasa status/plugs/on/off,

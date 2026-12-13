@@ -13,6 +13,9 @@ import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_ap
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/infra/devices_api_service.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/services/application/services_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/interfaces/services_api.dart';
+import 'package:pi_alarm_clock_mobile/features/services/infra/services_api_service.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
 import 'package:pi_alarm_clock_mobile/features/home/infra/home_api_service.dart';
 import 'package:pi_alarm_clock_mobile/features/pairing/domain/interfaces/pairing_api.dart';
@@ -92,6 +95,14 @@ void setupDependencies() {
 
   _container.registerFactory<DevicesApi>(
     (c) => DevicesApiService(c.resolve<ApiClient>()),
+  );
+
+  _container.registerFactory<ServicesApi>(
+    (c) => ServicesApiService(c.resolve<ApiClient>()),
+  );
+
+  _container.registerFactory<ServicesController>(
+    (c) => ServicesController(c.resolve<ServicesApi>()),
   );
 }
 
