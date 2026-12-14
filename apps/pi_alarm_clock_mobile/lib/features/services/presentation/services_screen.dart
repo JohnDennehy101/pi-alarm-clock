@@ -86,6 +86,10 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     error: controller.kasaError,
                     isLoading: controller.isLoading,
                     onConnect: controller.connectKasa,
+                    plugs: controller.kasaPlugs,
+                    controlError: controller.kasaControlError,
+                    onPlugOn: controller.turnKasaPlugOn,
+                    onPlugOff: controller.turnKasaPlugOff,
                   ),
                   const SizedBox(height: 12),
                   ChromecastServiceSection(

@@ -25,7 +25,7 @@
       responses; a failing call shows an inline error
 - [x] 2.2 Hue section: lights on/off and brightness. Verify with widget
       tests covering dispatch and the error state
-- [ ] 2.3 Kasa section: plugs on/off per discovered plug. Verify with
+- [x] 2.3 Kasa section: plugs on/off per discovered plug. Verify with
       widget tests covering dispatch and the error state
 - [ ] 2.4 Chromecast section: board display and stop. Verify with widget
       tests covering dispatch and the error state

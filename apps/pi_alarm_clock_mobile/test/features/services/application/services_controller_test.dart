@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_lights_response.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plug.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_station.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_stations_response.dart';
@@ -32,6 +33,17 @@ class _FakeServicesApi implements ServicesApi {
   );
   HueStatus hueResponse = const HueStatus(available: true, connected: true);
   KasaStatus kasaResponse = const KasaStatus(available: true, connected: true);
+  KasaPlugsResponse kasaPlugsResponse = const KasaPlugsResponse(
+    plugs: [
+      KasaPlug(
+        id: 'plug-1',
+        alias: 'Desk lamp',
+        model: 'HS100',
+        ip: '10.0.0.10',
+        isOn: false,
+      ),
+    ],
+  );
   ChromecastStatusResponse chromecastResponse = const ChromecastStatusResponse(
     status: ChromecastStatus(available: true, connected: true),
     devices: [],
@@ -86,6 +98,11 @@ class _FakeServicesApi implements ServicesApi {
   /// Error shared by the Hue on/off/brightness control calls.
   Object? hueControlError;
 
+  Object? kasaPlugsError;
+
+  /// Error shared by the Kasa plug on/off control calls.
+  Object? kasaControlError;
+
   /// The brightness the fake acknowledges for a brightness PUT,
   /// which may differ from the requested value.
   int acknowledgedHueBrightness = 55;
@@ -95,6 +112,9 @@ class _FakeServicesApi implements ServicesApi {
   int turnHueOnCalls = 0;
   int turnHueOffCalls = 0;
   int setHueBrightnessCalls = 0;
+  int turnKasaPlugOnCalls = 0;
+  int turnKasaPlugOffCalls = 0;
+  int getKasaPlugsCalls = 0;
 
   String? lastStationsGroupId;
   String? lastPlayGroupId;
@@ -106,6 +126,7 @@ class _FakeServicesApi implements ServicesApi {
   String? lastVolumeGroupId;
   int? lastVolumeRequested;
   int? lastBrightnessRequested;
+  String? lastKasaPlugId;
 
   Object? discoverSonosError;
   Object? connectHueError;
@@ -291,15 +312,31 @@ class _FakeServicesApi implements ServicesApi {
   }
 
   @override
-  Future<KasaPlugsResponse> getKasaPlugs() => throw UnimplementedError();
+  Future<KasaPlugsResponse> getKasaPlugs() {
+    getKasaPlugsCalls++;
+    if (kasaPlugsError != null) return Future.error(kasaPlugsError!);
+    return Future.value(kasaPlugsResponse);
+  }
 
   @override
-  Future<KasaSwitchResponse> turnKasaPlugOn(String plugId) =>
-      throw UnimplementedError();
+  Future<KasaSwitchResponse> turnKasaPlugOn(String plugId) {
+    turnKasaPlugOnCalls++;
+    lastKasaPlugId = plugId;
+    if (kasaControlError != null) return Future.error(kasaControlError!);
+    return Future.value(
+      KasaSwitchResponse(message: 'plug switched on', plugId: plugId),
+    );
+  }
 
   @override
-  Future<KasaSwitchResponse> turnKasaPlugOff(String plugId) =>
-      throw UnimplementedError();
+  Future<KasaSwitchResponse> turnKasaPlugOff(String plugId) {
+    turnKasaPlugOffCalls++;
+    lastKasaPlugId = plugId;
+    if (kasaControlError != null) return Future.error(kasaControlError!);
+    return Future.value(
+      KasaSwitchResponse(message: 'plug switched off', plugId: plugId),
+    );
+  }
 
   @override
   Future<ChromecastStatusResponse> discoverChromecast() {
@@ -696,6 +733,73 @@ void main() {
         await controller.turnHueLightsOn();
         expect(api.turnHueOnCalls, 1);
         expect(controller.hueControlError, isNull);
+      },
+    );
+  });
+
+  group('ServicesController Kasa controls', () {
+    test('load fetches the discovered plugs', () async {
+      final api = _FakeServicesApi();
+      final controller = ServicesController(api);
+
+      await controller.load();
+
+      expect(api.getKasaPlugsCalls, 1);
+      expect(controller.kasaPlugs, hasLength(1));
+      expect(controller.kasaPlugs.single.alias, 'Desk lamp');
+      expect(controller.kasaControlError, isNull);
+    });
+
+    test(
+      'a failing plugs load records the inline error and clears the plugs',
+      () async {
+        final api = _FakeServicesApi()
+          ..kasaPlugsError = const HttpException('API request failed (503)');
+        final controller = ServicesController(api);
+
+        await controller.load();
+
+        expect(controller.kasaPlugs, isEmpty);
+        expect(controller.kasaControlError, contains('503'));
+        // The status itself still loads.
+        expect(controller.kasaStatus?.connected, isTrue);
+        expect(controller.kasaError, isNull);
+      },
+    );
+
+    test('the plug controls dispatch on and off for the right plug', () async {
+      final api = _FakeServicesApi();
+      final controller = ServicesController(api);
+      await controller.load();
+
+      await controller.turnKasaPlugOn('plug-1');
+      expect(api.turnKasaPlugOnCalls, 1);
+      expect(api.lastKasaPlugId, 'plug-1');
+      expect(controller.kasaControlError, isNull);
+
+      await controller.turnKasaPlugOff('plug-1');
+      expect(api.turnKasaPlugOffCalls, 1);
+      expect(api.lastKasaPlugId, 'plug-1');
+      expect(controller.kasaControlError, isNull);
+    });
+
+    test(
+      'a failing plug control records the error and a retry clears it',
+      () async {
+        final api = _FakeServicesApi();
+        final controller = ServicesController(api);
+        await controller.load();
+
+        api.kasaControlError = const HttpException(
+          'API request failed (500): plug unreachable',
+        );
+        await controller.turnKasaPlugOn('plug-1');
+        expect(controller.kasaControlError, contains('500'));
+
+        api.kasaControlError = null;
+        await controller.turnKasaPlugOff('plug-1');
+        expect(api.turnKasaPlugOffCalls, 1);
+        expect(controller.kasaControlError, isNull);
       },
     );
   });

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plug.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_station.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_stations_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
@@ -9,6 +10,7 @@ import 'package:pi_alarm_clock_mobile/features/services/domain/models/service_me
 import 'package:pi_alarm_clock_mobile/features/services/domain/interfaces/services_api.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status_response.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_status.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_switch_response.dart';
 
 /// Holds each service's latest status and last error. Each service
 /// loads independently so one failing endpoint cannot blank the
@@ -21,6 +23,7 @@ class ServicesController extends ChangeNotifier {
   SonosResponse? _sonosStatus;
   HueStatus? _hueStatus;
   KasaStatus? _kasaStatus;
+  List<KasaPlug> _kasaPlugs = const [];
   ChromecastStatusResponse? _chromecastStatus;
   RadioStationsResponse? _audioStations;
 
@@ -47,11 +50,18 @@ class ServicesController extends ChangeNotifier {
   /// brightness), shown against the Hue section.
   String? _hueControlError;
 
+  /// The last error from a Kasa control action (plug on/off) or a
+  /// failed plug load, shown against the Kasa section.
+  String? _kasaControlError;
+
   bool _isLoading = false;
 
   SonosResponse? get sonosStatus => _sonosStatus;
   HueStatus? get hueStatus => _hueStatus;
   KasaStatus? get kasaStatus => _kasaStatus;
+
+  /// The discovered plugs available for manual control.
+  List<KasaPlug> get kasaPlugs => _kasaPlugs;
   ChromecastStatusResponse? get chromecastStatus => _chromecastStatus;
   RadioStationsResponse? get audioStations => _audioStations;
 
@@ -84,6 +94,9 @@ class ServicesController extends ChangeNotifier {
   /// The last error from a Hue control action, if any.
   String? get hueControlError => _hueControlError;
 
+  /// The last error from a Kasa control action, if any.
+  String? get kasaControlError => _kasaControlError;
+
   bool get isLoading => _isLoading;
 
   Future<void> load() async {
@@ -98,6 +111,7 @@ class ServicesController extends ChangeNotifier {
     _audioError = null;
     _sonosControlError = null;
     _hueControlError = null;
+    _kasaControlError = null;
 
     notifyListeners();
 
@@ -302,6 +316,45 @@ class ServicesController extends ChangeNotifier {
       _kasaStatus = null;
       _kasaError = error.toString();
     }
+
+    await _loadKasaPlugs();
+  }
+
+  Future<void> _loadKasaPlugs() async {
+    try {
+      _kasaPlugs = (await _servicesApi.getKasaPlugs()).plugs;
+    } catch (error) {
+      _kasaPlugs = const [];
+      _kasaControlError = error.toString();
+    }
+  }
+
+  /// Switch the plug with [plugId] on, then refresh the plug list
+  /// so the switch settles on the server's acknowledged state — the
+  /// switch response carries no state of its own.
+  Future<void> turnKasaPlugOn(String plugId) {
+    return _runKasaControl(plugId, _servicesApi.turnKasaPlugOn);
+  }
+
+  /// Switch the plug with [plugId] off, then refresh the plug list
+  /// so the switch settles on the server's acknowledged state.
+  Future<void> turnKasaPlugOff(String plugId) {
+    return _runKasaControl(plugId, _servicesApi.turnKasaPlugOff);
+  }
+
+  Future<void> _runKasaControl(
+    String plugId,
+    Future<KasaSwitchResponse> Function(String plugId) action,
+  ) async {
+    try {
+      await action(plugId);
+      _kasaControlError = null;
+      await _loadKasaPlugs();
+    } catch (error) {
+      _kasaControlError = error.toString();
+    }
+
+    notifyListeners();
   }
 
   Future<void> _loadChromecast() async {

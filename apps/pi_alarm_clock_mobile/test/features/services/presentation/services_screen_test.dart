@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_lights_response.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plug.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_station.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_stations_response.dart';
@@ -91,6 +92,35 @@ class _FakeServicesApi implements ServicesApi {
 
   /// Error shared by the Hue on/off/brightness control calls.
   Object? hueControlError;
+
+  Object? kasaPlugsError;
+
+  /// Error shared by the Kasa plug on/off control calls.
+  Object? kasaControlError;
+
+  /// The discovered plugs; the fake flips a plug's state when the
+  /// on/off call succeeds, so the reload reflects the server's
+  /// acknowledged state.
+  List<KasaPlug> kasaPlugs = const [
+    KasaPlug(
+      id: 'plug-1',
+      alias: 'Desk lamp',
+      model: 'HS100',
+      ip: '10.0.0.10',
+      isOn: false,
+    ),
+    KasaPlug(
+      id: 'plug-2',
+      alias: 'Floor fan',
+      model: 'EP25',
+      ip: '10.0.0.11',
+      isOn: true,
+    ),
+  ];
+
+  int turnKasaPlugOnCalls = 0;
+  int turnKasaPlugOffCalls = 0;
+  String? lastKasaPlugId;
 
   /// The volume the fake acknowledges for a group volume PUT.
   int acknowledgedGroupVolume = 33;
@@ -264,15 +294,48 @@ class _FakeServicesApi implements ServicesApi {
   }
 
   @override
-  Future<KasaPlugsResponse> getKasaPlugs() => throw UnimplementedError();
+  Future<KasaPlugsResponse> getKasaPlugs() {
+    if (kasaPlugsError != null) return Future.error(kasaPlugsError!);
+    return Future.value(KasaPlugsResponse(plugs: kasaPlugs));
+  }
+
+  void _setPlugState(String plugId, bool isOn) {
+    kasaPlugs = [
+      for (final plug in kasaPlugs)
+        if (plug.id == plugId)
+          KasaPlug(
+            id: plug.id,
+            alias: plug.alias,
+            model: plug.model,
+            ip: plug.ip,
+            isOn: isOn,
+          )
+        else
+          plug,
+    ];
+  }
 
   @override
-  Future<KasaSwitchResponse> turnKasaPlugOn(String plugId) =>
-      throw UnimplementedError();
+  Future<KasaSwitchResponse> turnKasaPlugOn(String plugId) {
+    turnKasaPlugOnCalls++;
+    lastKasaPlugId = plugId;
+    if (kasaControlError != null) return Future.error(kasaControlError!);
+    _setPlugState(plugId, true);
+    return Future.value(
+      KasaSwitchResponse(message: 'plug switched on', plugId: plugId),
+    );
+  }
 
   @override
-  Future<KasaSwitchResponse> turnKasaPlugOff(String plugId) =>
-      throw UnimplementedError();
+  Future<KasaSwitchResponse> turnKasaPlugOff(String plugId) {
+    turnKasaPlugOffCalls++;
+    lastKasaPlugId = plugId;
+    if (kasaControlError != null) return Future.error(kasaControlError!);
+    _setPlugState(plugId, false);
+    return Future.value(
+      KasaSwitchResponse(message: 'plug switched off', plugId: plugId),
+    );
+  }
 
   @override
   Future<ChromecastStatusResponse> getChromecast() {
@@ -325,7 +388,7 @@ class _FakeServicesApi implements ServicesApi {
 /// Pumps the services screen on a tall viewport so every section is
 /// visible without scrolling.
 Future<void> _pumpScreen(WidgetTester tester, _FakeServicesApi api) async {
-  tester.view.physicalSize = const Size(1000, 3200);
+  tester.view.physicalSize = const Size(1000, 3800);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
@@ -339,6 +402,11 @@ Future<void> _pumpScreen(WidgetTester tester, _FakeServicesApi api) async {
 }
 
 Finder _section(String title) => find.widgetWithText(ServiceSection, title);
+
+Finder _plugSwitch(String alias) => find.descendant(
+  of: find.widgetWithText(SwitchListTile, alias),
+  matching: find.byType(Switch),
+);
 
 void main() {
   testWidgets('each section renders from the fake services', (tester) async {
@@ -556,6 +624,60 @@ void main() {
 
     // The control failure does not mark the service unavailable,
     // and the other sections are untouched.
+    expect(find.text('Connected'), findsNWidgets(4));
+  });
+
+  testWidgets(
+    'the Kasa plug switches dispatch on and off and settle on the acknowledged state',
+    (tester) async {
+      final api = _FakeServicesApi();
+      await _pumpScreen(tester, api);
+
+      // Both discovered plugs render with their discovered state.
+      expect(tester.widget<Switch>(_plugSwitch('Desk lamp')).value, isFalse);
+      expect(tester.widget<Switch>(_plugSwitch('Floor fan')).value, isTrue);
+
+      await tester.tap(_plugSwitch('Desk lamp'));
+      await tester.pumpAndSettle();
+
+      expect(api.turnKasaPlugOnCalls, 1);
+      expect(api.lastKasaPlugId, 'plug-1');
+      // The switch settles on the state the server acknowledged.
+      expect(tester.widget<Switch>(_plugSwitch('Desk lamp')).value, isTrue);
+
+      await tester.tap(_plugSwitch('Floor fan'));
+      await tester.pumpAndSettle();
+
+      expect(api.turnKasaPlugOffCalls, 1);
+      expect(api.lastKasaPlugId, 'plug-2');
+      expect(tester.widget<Switch>(_plugSwitch('Floor fan')).value, isFalse);
+    },
+  );
+
+  testWidgets('a failing Kasa control shows an inline error', (tester) async {
+    final api = _FakeServicesApi()
+      ..kasaControlError = const HttpException(
+        'API request failed (500): plug unreachable',
+      );
+    await _pumpScreen(tester, api);
+
+    await tester.tap(_plugSwitch('Desk lamp'));
+    await tester.pumpAndSettle();
+
+    expect(api.turnKasaPlugOnCalls, 1);
+    expect(api.lastKasaPlugId, 'plug-1');
+    expect(
+      find.descendant(
+        of: _section('Kasa'),
+        matching: find.textContaining('500'),
+      ),
+      findsOneWidget,
+    );
+
+    // The switch keeps the last acknowledged state, the control
+    // failure does not mark the service unavailable, and the other
+    // sections are untouched.
+    expect(tester.widget<Switch>(_plugSwitch('Desk lamp')).value, isFalse);
     expect(find.text('Connected'), findsNWidgets(4));
   });
 }
