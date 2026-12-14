@@ -50,19 +50,27 @@ class _RecordingApiClient extends ApiClient {
   final requests = <_RecordedRequest>[];
 
   @override
-  Future<http.Response> get(String endpoint) async {
+  Future<http.Response> get(String endpoint, {Duration? timeout}) async {
     requests.add(_RecordedRequest('GET', endpoint, null));
     return response;
   }
 
   @override
-  Future<http.Response> post(String endpoint, Map<String, dynamic> body) async {
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Duration? timeout,
+  }) async {
     requests.add(_RecordedRequest('POST', endpoint, body));
     return response;
   }
 
   @override
-  Future<http.Response> put(String endpoint, Map<String, dynamic> body) async {
+  Future<http.Response> put(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Duration? timeout,
+  }) async {
     requests.add(_RecordedRequest('PUT', endpoint, body));
     return response;
   }

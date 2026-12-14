@@ -7,17 +7,19 @@ import 'package:pi_alarm_clock_mobile/features/calendar/infra/calendar_api_servi
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
 
 class _RecordedRequest {
-  const _RecordedRequest(this.method, this.endpoint, this.body);
+  const _RecordedRequest(this.method, this.endpoint, this.body, {this.timeout});
 
   final String method;
   final String endpoint;
   final Object? body;
+  final Duration? timeout;
 
   @override
   bool operator ==(Object other) {
     return other is _RecordedRequest &&
         other.method == method &&
         other.endpoint == endpoint &&
+        other.timeout == timeout &&
         _bodiesEqual(other.body, body);
   }
 
@@ -33,11 +35,12 @@ class _RecordedRequest {
       return Object.hash(
         method,
         endpoint,
+        timeout,
         jsonEncode({for (final key in keys) key: currentBody[key]}),
       );
     }
 
-    return Object.hash(method, endpoint, jsonEncode(currentBody));
+    return Object.hash(method, endpoint, timeout, jsonEncode(currentBody));
   }
 
   static bool _bodiesEqual(Object? left, Object? right) {
@@ -74,26 +77,34 @@ class _RecordingApiClient extends ApiClient {
   final requests = <_RecordedRequest>[];
 
   @override
-  Future<http.Response> get(String endpoint) async {
-    requests.add(_RecordedRequest('GET', endpoint, null));
+  Future<http.Response> get(String endpoint, {Duration? timeout}) async {
+    requests.add(_RecordedRequest('GET', endpoint, null, timeout: timeout));
     return response;
   }
 
   @override
-  Future<http.Response> post(String endpoint, Map<String, dynamic> body) async {
-    requests.add(_RecordedRequest('POST', endpoint, body));
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Duration? timeout,
+  }) async {
+    requests.add(_RecordedRequest('POST', endpoint, body, timeout: timeout));
     return response;
   }
 
   @override
-  Future<http.Response> put(String endpoint, Map<String, dynamic> body) async {
-    requests.add(_RecordedRequest('PUT', endpoint, body));
+  Future<http.Response> put(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Duration? timeout,
+  }) async {
+    requests.add(_RecordedRequest('PUT', endpoint, body, timeout: timeout));
     return response;
   }
 
   @override
-  Future<http.Response> delete(String endpoint) async {
-    requests.add(_RecordedRequest('DELETE', endpoint, null));
+  Future<http.Response> delete(String endpoint, {Duration? timeout}) async {
+    requests.add(_RecordedRequest('DELETE', endpoint, null, timeout: timeout));
     return response;
   }
 }
@@ -359,10 +370,22 @@ void main() {
           'POST',
           '/api/v1/calendar/video/render',
           <String, dynamic>{},
+          timeout: Duration(minutes: 10),
         ),
       ]);
-      expect(result.panel, 'calendar.reveal');
+      expect(result, isNotNull);
+      expect(result!.panel, 'calendar.reveal');
       expect(result.url, 'https://server/videos/a.mp4');
+    });
+
+    test('renderVideo returns null on a 202 warming-up answer', () async {
+      final api = _RecordingApiClient(
+        body: {'error': 'video is warming up: encode in flight'},
+        statusCode: 202,
+      );
+      final service = CalendarApiService(api);
+
+      expect(await service.renderVideo(), isNull);
     });
 
     test('renderVideo appends the panel and date query parameters', () async {

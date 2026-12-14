@@ -38,7 +38,10 @@ abstract interface class CalendarApi {
 
   /// Start (or return the cached) video render for one calendar
   /// panel, defaulting to the reveal panel.
-  Future<CalendarVideoRender> renderVideo({String? panel, String? date});
+  /// Trigger the video render. Returns null when the server answers
+  /// that the clip is already encoding; the status endpoint reports
+  /// progress either way.
+  Future<CalendarVideoRender?> renderVideo({String? panel, String? date});
 
   /// The cache state of one panel's clip, for polling a render.
   Future<CalendarVideoStatus> getVideoStatus({String? panel, String? date});

@@ -312,12 +312,15 @@ class ApiClient {
   Future<http.Response> _send(
     Future<http.Response> Function() attempt,
     _Handshake handshake,
-    int generation,
-  ) async {
+    int generation, {
+    Duration? timeout,
+  }) async {
     await _init();
 
+    final requestTimeout = timeout ?? _requestTimeout;
+
     try {
-      return await attempt().timeout(_requestTimeout);
+      return await attempt().timeout(requestTimeout);
     } catch (e) {
       if (handshake.invalidCertificate) {
         final reason =
@@ -390,7 +393,7 @@ class ApiClient {
       }
 
       try {
-        return await attempt().timeout(_requestTimeout);
+        return await attempt().timeout(requestTimeout);
       } catch (_) {
         if (handshake.invalidCertificate ||
             handshake.presentedFingerprint != null) {
@@ -433,7 +436,7 @@ class ApiClient {
     return Uri.parse(baseUrl).resolveUri(path);
   }
 
-  Future<http.Response> get(String endpoint) async {
+  Future<http.Response> get(String endpoint, {Duration? timeout}) async {
     final baseUrl = _serverBaseUrl;
 
     if (baseUrl == null) {
@@ -459,13 +462,18 @@ class ApiClient {
         },
         handshake,
         generation,
+        timeout: timeout,
       );
     } finally {
       client.close();
     }
   }
 
-  Future<http.Response> post(String endpoint, Map<String, dynamic> body) async {
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Duration? timeout,
+  }) async {
     final baseUrl = _serverBaseUrl;
 
     if (baseUrl == null) {
@@ -495,13 +503,18 @@ class ApiClient {
         },
         handshake,
         generation,
+        timeout: timeout,
       );
     } finally {
       client.close();
     }
   }
 
-  Future<http.Response> put(String endpoint, Map<String, dynamic> body) async {
+  Future<http.Response> put(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Duration? timeout,
+  }) async {
     final baseUrl = _serverBaseUrl;
 
     if (baseUrl == null) {
@@ -531,13 +544,14 @@ class ApiClient {
         },
         handshake,
         generation,
+        timeout: timeout,
       );
     } finally {
       client.close();
     }
   }
 
-  Future<http.Response> delete(String endpoint) async {
+  Future<http.Response> delete(String endpoint, {Duration? timeout}) async {
     final baseUrl = _serverBaseUrl;
 
     if (baseUrl == null) {
@@ -563,6 +577,7 @@ class ApiClient {
         },
         handshake,
         generation,
+        timeout: timeout,
       );
     } finally {
       client.close();

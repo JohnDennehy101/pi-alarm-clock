@@ -89,14 +89,27 @@ class CalendarApiService implements CalendarApi {
   }
 
   @override
-  Future<CalendarVideoRender> renderVideo({String? panel, String? date}) async {
+  Future<CalendarVideoRender?> renderVideo({
+    String? panel,
+    String? date,
+  }) async {
+    // The server encodes the clip inside this request, which takes far
+    // longer than the client's default request timeout.
     final response = await _apiClient.post(
       _withQuery('/api/v1/calendar/video/render', {
         'panel': panel,
         'date': date,
       }),
       {},
+      timeout: const Duration(minutes: 10),
     );
+
+    // While another encode of the same clip is in flight the server
+    // answers 202 with a plain error object instead of the render
+    // result; the status endpoint reports the progress.
+    if (response.statusCode == 202) {
+      return null;
+    }
 
     return CalendarVideoRender.fromJson(_parseObject(response));
   }

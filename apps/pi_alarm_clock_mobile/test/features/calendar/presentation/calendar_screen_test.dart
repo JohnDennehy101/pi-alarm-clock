@@ -172,7 +172,7 @@ class _FakeCalendarApi implements CalendarApi {
   }
 
   @override
-  Future<CalendarVideoRender> renderVideo({String? panel, String? date}) {
+  Future<CalendarVideoRender?> renderVideo({String? panel, String? date}) {
     throw UnimplementedError();
   }
 

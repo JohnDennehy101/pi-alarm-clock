@@ -21,13 +21,13 @@ class _RecordingApiClient extends ApiClient {
   final requests = <String>[];
 
   @override
-  Future<http.Response> get(String endpoint) async {
+  Future<http.Response> get(String endpoint, {Duration? timeout}) async {
     requests.add('GET $endpoint');
     return response;
   }
 
   @override
-  Future<http.Response> delete(String endpoint) async {
+  Future<http.Response> delete(String endpoint, {Duration? timeout}) async {
     requests.add('DELETE $endpoint');
     return response;
   }

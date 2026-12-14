@@ -26,7 +26,7 @@ class _FakeApiClient extends ApiClient {
   int _getResponseIndex = 0;
 
   @override
-  Future<http.Response> get(String endpoint) {
+  Future<http.Response> get(String endpoint, {Duration? timeout}) {
     final response =
         getResponses[_getResponseIndex < getResponses.length - 1
             ? _getResponseIndex++
@@ -35,7 +35,7 @@ class _FakeApiClient extends ApiClient {
   }
 
   @override
-  Future<http.Response> delete(String endpoint) =>
+  Future<http.Response> delete(String endpoint, {Duration? timeout}) =>
       Future.value(_ok('{"message":"device revoked"}'));
 
   @override
