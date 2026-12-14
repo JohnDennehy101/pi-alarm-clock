@@ -13,6 +13,9 @@ import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_ap
 import 'package:pi_alarm_clock_mobile/features/board/application/board_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/interfaces/board_api.dart';
 import 'package:pi_alarm_clock_mobile/features/board/infra/board_api_service.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/infra/calendar_api_service.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/infra/devices_api_service.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
@@ -110,6 +113,14 @@ void setupDependencies() {
 
   _container.registerFactory<BoardController>(
     (c) => BoardController(c.resolve<BoardApi>()),
+  );
+
+  _container.registerFactory<CalendarApi>(
+    (c) => CalendarApiService(c.resolve<ApiClient>()),
+  );
+
+  _container.registerFactory<CalendarController>(
+    (c) => CalendarController(c.resolve<CalendarApi>()),
   );
 
   _container.registerFactory<ServicesApi>(

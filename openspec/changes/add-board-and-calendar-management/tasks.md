@@ -17,7 +17,7 @@
 
 ## 2. Calendar feature (`lib/features/calendar/`)
 
-- [ ] 2.1 Scaffold the calendar feature with typed calls for: get
+- [x] 2.1 Scaffold the calendar feature with typed calls for: get
       config, update images, get day, put/delete entry, list/put advent
       assignments, render video, video status. Confirm the image config
       payload shape from the server handler first. Verify with unit
