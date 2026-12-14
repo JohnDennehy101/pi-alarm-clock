@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_day_status.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/date_field.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
-/// The day view for the selected date: a date browser that
-/// dispatches [onBrowse] with the entered date, and the day the
+/// The day view for the selected date: a date picker that
+/// dispatches [onBrowse] with the picked date, and the day the
 /// server acknowledged for it. The screen never guesses the day's
 /// content — everything rendered here comes from the last
 /// acknowledged day view.
-class DaySection extends StatefulWidget {
+class DaySection extends StatelessWidget {
   const DaySection({super.key, required this.day, required this.onBrowse});
 
   /// The acknowledged day view for the selected date.
@@ -17,22 +18,8 @@ class DaySection extends StatefulWidget {
   final ValueChanged<String> onBrowse;
 
   @override
-  State<DaySection> createState() => _DaySectionState();
-}
-
-class _DaySectionState extends State<DaySection> {
-  final TextEditingController _dateController = TextEditingController();
-
-  @override
-  void dispose() {
-    _dateController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final day = widget.day;
 
     return SectionCard(
       icon: Icons.event_outlined,
@@ -40,24 +27,9 @@ class _DaySectionState extends State<DaySection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _dateController,
-                  decoration: const InputDecoration(
-                    hintText: 'YYYY-MM-DD',
-                    isDense: true,
-                  ),
-                  onSubmitted: _browse,
-                ),
-              ),
-              const SizedBox(width: 12),
-              FilledButton(
-                onPressed: () => _browse(_dateController.text),
-                child: const Text('Go'),
-              ),
-            ],
+          DateField(
+            date: DateTime.parse(day.date),
+            onPicked: (picked) => onBrowse(formatCalendarDate(picked)),
           ),
           const SizedBox(height: 12),
           Row(
@@ -100,12 +72,5 @@ class _DaySectionState extends State<DaySection> {
         ],
       ),
     );
-  }
-
-  void _browse(String rawDate) {
-    final trimmed = rawDate.trim();
-    if (trimmed.isEmpty) return;
-
-    widget.onBrowse(trimmed);
   }
 }

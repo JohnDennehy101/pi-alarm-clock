@@ -10,6 +10,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_d
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_render.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/calendar_screen.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/date_field.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 import 'package:provider/provider.dart';
 
@@ -183,10 +184,40 @@ Future<void> _pumpScreen(WidgetTester tester, CalendarApi api) async {
 
 Finder _section(String title) => find.widgetWithText(SectionCard, title);
 
-/// Matches only plain [Text] widgets with [text], excluding the
-/// text fields' EditableText and hint labels.
+/// Matches plain [Text] widgets with [text]. The date field's
+/// displayed value is a plain [Text], so it matches too.
 Finder _label(String text) =>
     find.byWidgetPredicate((widget) => widget is Text && widget.data == text);
+
+/// Opens the date field inside [section] and commits [compactDate]
+/// (the picker's US m/d/yyyy input format) through its input mode,
+/// which is exact regardless of the day the calendar grid opens on.
+Future<void> _pickDate(
+  WidgetTester tester,
+  Finder section,
+  String compactDate,
+) async {
+  await tester.tap(
+    find.descendant(of: section, matching: find.byType(DateField)),
+  );
+  await tester.pumpAndSettle();
+
+  final dialog = find.byType(DatePickerDialog);
+  expect(dialog, findsOneWidget);
+
+  // Switch from the calendar grid to the input field.
+  await tester.tap(
+    find.descendant(of: dialog, matching: find.byIcon(Icons.edit_outlined)),
+  );
+  await tester.pumpAndSettle();
+
+  await tester.enterText(
+    find.descendant(of: dialog, matching: find.byType(TextField)),
+    compactDate,
+  );
+  await tester.tap(find.text('OK'));
+  await tester.pumpAndSettle();
+}
 
 Future<void> _tapInSection(
   WidgetTester tester,
@@ -208,8 +239,9 @@ void main() {
       expect(find.text('Calendar'), findsOneWidget);
 
       // The day view: the selected date shows nothing yet. The date
-      // also appears as a ledger row, hence the two plain texts.
-      expect(_label('2025-12-01'), findsNWidgets(2));
+      // appears as the date field's value, the day header, and a
+      // ledger row, hence the three plain texts.
+      expect(_label('2025-12-01'), findsNWidgets(3));
       expect(find.text('Nothing shows on this date'), findsOneWidget);
       expect(find.text('No entry pinned for 2025-12-01'), findsOneWidget);
 
@@ -239,28 +271,38 @@ void main() {
   });
 
   testWidgets(
-    'browsing a date dispatches getDay with the entered date and renders the day',
+    'picking a date dispatches getDay with that date and renders the day',
     (tester) async {
       final api = _FakeCalendarApi()..day = _otherDay;
       await _pumpScreen(tester, api);
 
-      await tester.enterText(
-        find.descendant(of: _section('Day'), matching: find.byType(TextField)),
-        '2025-12-15',
-      );
-      await _tapInSection(tester, 'Day', 'Go');
+      await _pickDate(tester, _section('Day'), '12/15/2025');
 
       expect(api.dayCalls, 2);
       expect(api.lastDayDate, '2025-12-15');
 
-      // The screen settles on the day the server acknowledged. The
-      // typed date lives in the text field (an EditableText), so
-      // only the day header matches the plain-text finder.
-      expect(_label('2025-12-15'), findsOneWidget);
+      // The screen settles on the day the server acknowledged: the
+      // date field's value plus the day header match.
+      expect(_label('2025-12-15'), findsNWidgets(2));
       expect(find.text('door15.png'), findsOneWidget);
       expect(find.text('Nothing shows on this date'), findsNothing);
     },
   );
+
+  testWidgets('cancelling the picker dispatches nothing', (tester) async {
+    final api = _FakeCalendarApi();
+    await _pumpScreen(tester, api);
+
+    await tester.tap(
+      find.descendant(of: _section('Day'), matching: find.byType(DateField)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(api.dayCalls, 1);
+    expect(find.byType(DatePickerDialog), findsNothing);
+  });
 
   testWidgets('a failing browse shows an inline error and keeps the last day', (
     tester,
@@ -271,18 +313,57 @@ void main() {
       );
     await _pumpScreen(tester, api);
 
-    await tester.enterText(
-      find.descendant(of: _section('Day'), matching: find.byType(TextField)),
-      'nope',
-    );
-    await _tapInSection(tester, 'Day', 'Go');
+    await _pickDate(tester, _section('Day'), '12/15/2025');
 
     expect(api.dayCalls, 2);
     expect(find.textContaining('400'), findsOneWidget);
 
-    // The screen still renders the last acknowledged day: its
-    // header plus the ledger row.
-    expect(_label('2025-12-01'), findsNWidgets(2));
+    // The screen still renders the last acknowledged day: the date
+    // field's value, its header, and the ledger row.
+    expect(_label('2025-12-01'), findsNWidgets(3));
+  });
+
+  testWidgets('an invalid date cannot be entered', (tester) async {
+    final api = _FakeCalendarApi();
+    await _pumpScreen(tester, api);
+
+    // The day browser offers no free-text field at all — the date
+    // is picked, so there is nothing to type an invalid date into.
+    expect(
+      find.descendant(of: _section('Day'), matching: find.byType(TextField)),
+      findsNothing,
+    );
+    // The assignment row keeps only its image field.
+    expect(
+      find.descendant(
+        of: _section('Advent assignments'),
+        matching: find.byType(TextField),
+      ),
+      findsOneWidget,
+    );
+
+    // Even inside the picker, garbage is rejected: the dialog stays
+    // open and nothing dispatches.
+    await tester.tap(
+      find.descendant(of: _section('Day'), matching: find.byType(DateField)),
+    );
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(DatePickerDialog);
+    await tester.tap(
+      find.descendant(of: dialog, matching: find.byIcon(Icons.edit_outlined)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.descendant(of: dialog, matching: find.byType(TextField)),
+      'nope',
+    );
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    expect(dialog, findsOneWidget);
+    expect(api.dayCalls, 1);
   });
 
   testWidgets(
@@ -372,13 +453,14 @@ void main() {
       final api = _FakeCalendarApi();
       await _pumpScreen(tester, api);
 
-      final fields = find.descendant(
-        of: _section('Advent assignments'),
-        matching: find.byType(TextField),
+      await _pickDate(tester, _section('Advent assignments'), '12/25/2025');
+      await tester.enterText(
+        find.descendant(
+          of: _section('Advent assignments'),
+          matching: find.byType(TextField),
+        ),
+        'door25.png',
       );
-
-      await tester.enterText(fields.first, '2025-12-25');
-      await tester.enterText(fields.last, 'door25.png');
       await _tapInSection(tester, 'Advent assignments', 'Assign');
 
       expect(api.putAssignmentCalls, 1);
@@ -401,13 +483,14 @@ void main() {
         );
       await _pumpScreen(tester, api);
 
-      final fields = find.descendant(
-        of: _section('Advent assignments'),
-        matching: find.byType(TextField),
+      await _pickDate(tester, _section('Advent assignments'), '12/25/2025');
+      await tester.enterText(
+        find.descendant(
+          of: _section('Advent assignments'),
+          matching: find.byType(TextField),
+        ),
+        'door25.png',
       );
-
-      await tester.enterText(fields.first, '2025-12-25');
-      await tester.enterText(fields.last, 'door25.png');
       await _tapInSection(tester, 'Advent assignments', 'Assign');
 
       expect(api.putAssignmentCalls, 1);

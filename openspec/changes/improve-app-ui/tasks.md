@@ -69,7 +69,7 @@
       Verify with widget tests: the main screen shows only the three
       remaining sections, the subpage renders both moved sections with
       their existing behavior, and the video polling tests still pass
-- [ ] 5.2 Replace the raw date text fields (day browsing, advent
+- [x] 5.2 Replace the raw date text fields (day browsing, advent
       assignment) with a date picker. Verify with widget tests: picking
       a date dispatches the load/assignment for that date and an
       invalid date cannot be entered

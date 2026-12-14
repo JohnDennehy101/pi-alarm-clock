@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
+import 'package:pi_alarm_clock_mobile/widgets/shared/date_field.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
 /// The advent season's date-to-image ledger plus a per-date
-/// assignment row. The rendered ledger is the controller's
-/// acknowledged one — assigning dispatches and the list refreshes
-/// when the server answers.
+/// assignment row: a date picked from a date picker, an image file
+/// name, and the Assign button. The rendered ledger is the
+/// controller's acknowledged one — assigning dispatches and the list
+/// refreshes when the server answers.
 class AdventAssignmentsSection extends StatefulWidget {
   const AdventAssignmentsSection({
     super.key,
@@ -24,12 +26,11 @@ class AdventAssignmentsSection extends StatefulWidget {
 }
 
 class _AdventAssignmentsSectionState extends State<AdventAssignmentsSection> {
-  final TextEditingController _dateController = TextEditingController();
+  DateTime? _selectedDate;
   final TextEditingController _imageController = TextEditingController();
 
   @override
   void dispose() {
-    _dateController.dispose();
     _imageController.dispose();
     super.dispose();
   }
@@ -47,12 +48,9 @@ class _AdventAssignmentsSectionState extends State<AdventAssignmentsSection> {
           Row(
             children: [
               Expanded(
-                child: TextField(
-                  controller: _dateController,
-                  decoration: const InputDecoration(
-                    hintText: 'YYYY-MM-DD',
-                    isDense: true,
-                  ),
+                child: DateField(
+                  date: _selectedDate,
+                  onPicked: (picked) => setState(() => _selectedDate = picked),
                 ),
               ),
               const SizedBox(width: 12),
@@ -115,13 +113,13 @@ class _AdventAssignmentsSectionState extends State<AdventAssignmentsSection> {
   }
 
   void _assign(String rawImage) {
-    final date = _dateController.text.trim();
+    final date = _selectedDate;
     final image = rawImage.trim();
 
-    if (date.isEmpty || image.isEmpty) return;
+    if (date == null || image.isEmpty) return;
 
-    _dateController.clear();
+    setState(() => _selectedDate = null);
     _imageController.clear();
-    widget.onAssign(date, image);
+    widget.onAssign(formatCalendarDate(date), image);
   }
 }
