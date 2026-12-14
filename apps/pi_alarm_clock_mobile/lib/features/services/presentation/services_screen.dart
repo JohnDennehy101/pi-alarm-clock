@@ -97,6 +97,9 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     error: controller.chromecastError,
                     isLoading: controller.isLoading,
                     onRediscover: controller.rediscoverChromecast,
+                    controlError: controller.chromecastControlError,
+                    onDisplayBoard: controller.displayChromecastBoard,
+                    onStopBoard: controller.stopChromecastBoard,
                   ),
                   const SizedBox(height: 12),
                   AudioServiceSection(

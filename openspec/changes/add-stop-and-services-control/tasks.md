@@ -27,7 +27,7 @@
       tests covering dispatch and the error state
 - [x] 2.3 Kasa section: plugs on/off per discovered plug. Verify with
       widget tests covering dispatch and the error state
-- [ ] 2.4 Chromecast section: board display and stop. Verify with widget
+- [x] 2.4 Chromecast section: board display and stop. Verify with widget
       tests covering dispatch and the error state
 - [ ] 2.5 Audio section: play, stop, volume, and station picker from
       `GET /api/v1/audio/radio-stations`. Verify with widget tests

@@ -54,6 +54,10 @@ class ServicesController extends ChangeNotifier {
   /// failed plug load, shown against the Kasa section.
   String? _kasaControlError;
 
+  /// The last error from a Chromecast control action (board
+  /// display, stop), shown against the Chromecast section.
+  String? _chromecastControlError;
+
   bool _isLoading = false;
 
   SonosResponse? get sonosStatus => _sonosStatus;
@@ -97,6 +101,9 @@ class ServicesController extends ChangeNotifier {
   /// The last error from a Kasa control action, if any.
   String? get kasaControlError => _kasaControlError;
 
+  /// The last error from a Chromecast control action, if any.
+  String? get chromecastControlError => _chromecastControlError;
+
   bool get isLoading => _isLoading;
 
   Future<void> load() async {
@@ -112,6 +119,7 @@ class ServicesController extends ChangeNotifier {
     _sonosControlError = null;
     _hueControlError = null;
     _kasaControlError = null;
+    _chromecastControlError = null;
 
     notifyListeners();
 
@@ -273,6 +281,38 @@ class ServicesController extends ChangeNotifier {
     } catch (error) {
       _kasaStatus = null;
       _kasaError = error.toString();
+    }
+
+    notifyListeners();
+  }
+
+  /// Display the board on the Chromecast, targeting the server's
+  /// selected device when one is known.
+  Future<void> displayChromecastBoard() {
+    return _runChromecastControl(
+      () => _servicesApi.displayChromecast(deviceId: _chromecastDeviceId),
+    );
+  }
+
+  /// Stop the board on the Chromecast, targeting the server's
+  /// selected device when one is known.
+  Future<void> stopChromecastBoard() {
+    return _runChromecastControl(
+      () => _servicesApi.stopChromecast(deviceId: _chromecastDeviceId),
+    );
+  }
+
+  /// The server's selected Chromecast device, or empty so the
+  /// server falls back to its own selection.
+  String get _chromecastDeviceId =>
+      _chromecastStatus?.status.selectedDeviceId ?? '';
+
+  Future<void> _runChromecastControl(Future<Object?> Function() action) async {
+    try {
+      await action();
+      _chromecastControlError = null;
+    } catch (error) {
+      _chromecastControlError = error.toString();
     }
 
     notifyListeners();

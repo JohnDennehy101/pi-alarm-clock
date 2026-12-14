@@ -39,7 +39,11 @@ class _FakeServicesApi implements ServicesApi {
   HueStatus hueResponse = const HueStatus(available: true, connected: true);
   KasaStatus kasaResponse = const KasaStatus(available: true, connected: true);
   ChromecastStatusResponse chromecastResponse = const ChromecastStatusResponse(
-    status: ChromecastStatus(available: true, connected: true),
+    status: ChromecastStatus(
+      available: true,
+      connected: true,
+      selectedDeviceId: 'cast-1',
+    ),
     devices: [],
   );
   RadioStationsResponse audioStationsResponse = const RadioStationsResponse(
@@ -98,6 +102,9 @@ class _FakeServicesApi implements ServicesApi {
   /// Error shared by the Kasa plug on/off control calls.
   Object? kasaControlError;
 
+  /// Error shared by the Chromecast display/stop control calls.
+  Object? chromecastControlError;
+
   /// The discovered plugs; the fake flips a plug's state when the
   /// on/off call succeeds, so the reload reflects the server's
   /// acknowledged state.
@@ -139,6 +146,11 @@ class _FakeServicesApi implements ServicesApi {
   int turnHueOnCalls = 0;
   int turnHueOffCalls = 0;
   int setHueBrightnessCalls = 0;
+  int displayChromecastCalls = 0;
+  int stopChromecastCalls = 0;
+
+  String? lastDisplayDeviceId;
+  String? lastStopDeviceId;
 
   String? lastPlayGroupId;
   String? lastPlayUri;
@@ -357,11 +369,36 @@ class _FakeServicesApi implements ServicesApi {
     String boardTimeline = '',
     String boardIntro = '',
     String sessionStart = '',
-  }) => throw UnimplementedError();
+  }) {
+    displayChromecastCalls++;
+    lastDisplayDeviceId = deviceId;
+    if (chromecastControlError != null) {
+      return Future.error(chromecastControlError!);
+    }
+    return Future.value(
+      const ChromecastDisplayResponse(
+        message: 'Board displayed on Chromecast',
+        deviceId: 'cast-1',
+        windowMinutes: 1,
+        sessionStart: '',
+      ),
+    );
+  }
 
   @override
-  Future<ChromecastStopResponse> stopChromecast({String deviceId = ''}) =>
-      throw UnimplementedError();
+  Future<ChromecastStopResponse> stopChromecast({String deviceId = ''}) {
+    stopChromecastCalls++;
+    lastStopDeviceId = deviceId;
+    if (chromecastControlError != null) {
+      return Future.error(chromecastControlError!);
+    }
+    return Future.value(
+      const ChromecastStopResponse(
+        message: 'Chromecast board stopped',
+        deviceId: 'cast-1',
+      ),
+    );
+  }
 
   @override
   Future<ServiceMessageResponse> playAudioRadio(String station) =>
@@ -508,7 +545,9 @@ void main() {
       expect(api.lastPlayUri, 'http://example.com/r4');
       expect(api.lastPlayMetadata, 'meta-4');
 
-      await tester.tap(find.text('Stop'));
+      await tester.tap(
+        find.descendant(of: _section('Sonos'), matching: find.text('Stop')),
+      );
       await tester.pumpAndSettle();
 
       expect(api.stopSonosCalls, 1);
@@ -548,7 +587,9 @@ void main() {
         );
       await _pumpScreen(tester, api);
 
-      await tester.tap(find.text('Stop'));
+      await tester.tap(
+        find.descendant(of: _section('Sonos'), matching: find.text('Stop')),
+      );
       await tester.pumpAndSettle();
 
       expect(api.stopSonosCalls, 1);
@@ -678,6 +719,61 @@ void main() {
     // failure does not mark the service unavailable, and the other
     // sections are untouched.
     expect(tester.widget<Switch>(_plugSwitch('Desk lamp')).value, isFalse);
+    expect(find.text('Connected'), findsNWidgets(4));
+  });
+
+  testWidgets('the Chromecast controls dispatch board display and stop', (
+    tester,
+  ) async {
+    final api = _FakeServicesApi();
+    await _pumpScreen(tester, api);
+
+    await tester.tap(
+      find.descendant(
+        of: _section('Chromecast'),
+        matching: find.text('Display board'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.displayChromecastCalls, 1);
+    // The control targets the server's selected device.
+    expect(api.lastDisplayDeviceId, 'cast-1');
+
+    await tester.tap(
+      find.descendant(of: _section('Chromecast'), matching: find.text('Stop')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.stopChromecastCalls, 1);
+    expect(api.lastStopDeviceId, 'cast-1');
+  });
+
+  testWidgets('a failing Chromecast control shows an inline error', (
+    tester,
+  ) async {
+    final api = _FakeServicesApi()
+      ..chromecastControlError = const HttpException(
+        'API request failed (503): Chromecast unreachable',
+      );
+    await _pumpScreen(tester, api);
+
+    await tester.tap(
+      find.descendant(of: _section('Chromecast'), matching: find.text('Stop')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.stopChromecastCalls, 1);
+    expect(
+      find.descendant(
+        of: _section('Chromecast'),
+        matching: find.textContaining('503'),
+      ),
+      findsOneWidget,
+    );
+
+    // The control failure does not mark the service unavailable,
+    // and the other sections are untouched.
     expect(find.text('Connected'), findsNWidgets(4));
   });
 }
