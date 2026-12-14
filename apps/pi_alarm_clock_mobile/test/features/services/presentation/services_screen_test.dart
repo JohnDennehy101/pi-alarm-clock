@@ -89,8 +89,14 @@ class _FakeServicesApi implements ServicesApi {
   Object? sonosControlError;
   Object? setSonosGroupVolumeError;
 
+  /// Error shared by the Hue on/off/brightness control calls.
+  Object? hueControlError;
+
   /// The volume the fake acknowledges for a group volume PUT.
   int acknowledgedGroupVolume = 33;
+
+  /// The brightness the fake acknowledges for a brightness PUT.
+  int acknowledgedHueBrightness = 55;
 
   int discoverSonosCalls = 0;
   int connectHueCalls = 0;
@@ -100,6 +106,9 @@ class _FakeServicesApi implements ServicesApi {
   int radioSonosCalls = 0;
   int stopSonosCalls = 0;
   int setSonosGroupVolumeCalls = 0;
+  int turnHueOnCalls = 0;
+  int turnHueOffCalls = 0;
+  int setHueBrightnessCalls = 0;
 
   String? lastPlayGroupId;
   String? lastPlayUri;
@@ -109,6 +118,7 @@ class _FakeServicesApi implements ServicesApi {
   String? lastStopGroupId;
   String? lastVolumeGroupId;
   int? lastVolumeRequested;
+  int? lastBrightnessRequested;
 
   @override
   Future<SonosResponse> getSonos() {
@@ -211,14 +221,35 @@ class _FakeServicesApi implements ServicesApi {
   Future<HueLightsResponse> getHueLights() => throw UnimplementedError();
 
   @override
-  Future<ServiceMessageResponse> turnHueOn() => throw UnimplementedError();
+  Future<ServiceMessageResponse> turnHueOn() {
+    turnHueOnCalls++;
+    if (hueControlError != null) return Future.error(hueControlError!);
+    return Future.value(
+      const ServiceMessageResponse(message: 'Hue lights switched on'),
+    );
+  }
 
   @override
-  Future<ServiceMessageResponse> turnHueOff() => throw UnimplementedError();
+  Future<ServiceMessageResponse> turnHueOff() {
+    turnHueOffCalls++;
+    if (hueControlError != null) return Future.error(hueControlError!);
+    return Future.value(
+      const ServiceMessageResponse(message: 'Hue lights switched off'),
+    );
+  }
 
   @override
-  Future<HueBrightnessResponse> setHueBrightness(int brightness) =>
-      throw UnimplementedError();
+  Future<HueBrightnessResponse> setHueBrightness(int brightness) {
+    setHueBrightnessCalls++;
+    lastBrightnessRequested = brightness;
+    if (hueControlError != null) return Future.error(hueControlError!);
+    return Future.value(
+      HueBrightnessResponse(
+        message: 'Brightness updated',
+        brightness: acknowledgedHueBrightness,
+      ),
+    );
+  }
 
   @override
   Future<KasaStatus> getKasa() {
@@ -466,4 +497,65 @@ void main() {
       expect(find.text('Connected'), findsNWidgets(4));
     },
   );
+
+  testWidgets('the Hue controls dispatch lights on, off, and brightness', (
+    tester,
+  ) async {
+    final api = _FakeServicesApi();
+    await _pumpScreen(tester, api);
+
+    await tester.tap(
+      find.descendant(of: _section('Philips Hue'), matching: find.text('On')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.turnHueOnCalls, 1);
+
+    await tester.tap(
+      find.descendant(of: _section('Philips Hue'), matching: find.text('Off')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.turnHueOffCalls, 1);
+
+    final slider = find.descendant(
+      of: _section('Philips Hue'),
+      matching: find.byType(Slider),
+    );
+    await tester.drag(slider, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+
+    expect(api.setHueBrightnessCalls, 1);
+    expect(api.lastBrightnessRequested, isNotNull);
+
+    // The slider settles to the brightness the server acknowledged,
+    // not the requested value.
+    expect(tester.widget<Slider>(slider).value, api.acknowledgedHueBrightness);
+  });
+
+  testWidgets('a failing Hue control shows an inline error', (tester) async {
+    final api = _FakeServicesApi()
+      ..hueControlError = const HttpException(
+        'API request failed (503): bridge unreachable',
+      );
+    await _pumpScreen(tester, api);
+
+    await tester.tap(
+      find.descendant(of: _section('Philips Hue'), matching: find.text('Off')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.turnHueOffCalls, 1);
+    expect(
+      find.descendant(
+        of: _section('Philips Hue'),
+        matching: find.textContaining('503'),
+      ),
+      findsOneWidget,
+    );
+
+    // The control failure does not mark the service unavailable,
+    // and the other sections are untouched.
+    expect(find.text('Connected'), findsNWidgets(4));
+  });
 }

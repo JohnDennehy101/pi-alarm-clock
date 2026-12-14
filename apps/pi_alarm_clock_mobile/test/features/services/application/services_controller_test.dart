@@ -83,8 +83,18 @@ class _FakeServicesApi implements ServicesApi {
   /// differ from the requested value.
   int acknowledgedGroupVolume = 42;
 
+  /// Error shared by the Hue on/off/brightness control calls.
+  Object? hueControlError;
+
+  /// The brightness the fake acknowledges for a brightness PUT,
+  /// which may differ from the requested value.
+  int acknowledgedHueBrightness = 55;
+
   int getSonosGroupsCalls = 0;
   int getSonosGroupRadioStationsCalls = 0;
+  int turnHueOnCalls = 0;
+  int turnHueOffCalls = 0;
+  int setHueBrightnessCalls = 0;
 
   String? lastStationsGroupId;
   String? lastPlayGroupId;
@@ -95,6 +105,7 @@ class _FakeServicesApi implements ServicesApi {
   String? lastStopGroupId;
   String? lastVolumeGroupId;
   int? lastVolumeRequested;
+  int? lastBrightnessRequested;
 
   Object? discoverSonosError;
   Object? connectHueError;
@@ -242,14 +253,35 @@ class _FakeServicesApi implements ServicesApi {
   Future<HueLightsResponse> getHueLights() => throw UnimplementedError();
 
   @override
-  Future<ServiceMessageResponse> turnHueOn() => throw UnimplementedError();
+  Future<ServiceMessageResponse> turnHueOn() {
+    turnHueOnCalls++;
+    if (hueControlError != null) return Future.error(hueControlError!);
+    return Future.value(
+      const ServiceMessageResponse(message: 'Hue lights switched on'),
+    );
+  }
 
   @override
-  Future<ServiceMessageResponse> turnHueOff() => throw UnimplementedError();
+  Future<ServiceMessageResponse> turnHueOff() {
+    turnHueOffCalls++;
+    if (hueControlError != null) return Future.error(hueControlError!);
+    return Future.value(
+      const ServiceMessageResponse(message: 'Hue lights switched off'),
+    );
+  }
 
   @override
-  Future<HueBrightnessResponse> setHueBrightness(int brightness) =>
-      throw UnimplementedError();
+  Future<HueBrightnessResponse> setHueBrightness(int brightness) {
+    setHueBrightnessCalls++;
+    lastBrightnessRequested = brightness;
+    if (hueControlError != null) return Future.error(hueControlError!);
+    return Future.value(
+      HueBrightnessResponse(
+        message: 'Brightness updated',
+        brightness: acknowledgedHueBrightness,
+      ),
+    );
+  }
 
   @override
   Future<KasaStatus> connectKasa() {
@@ -596,6 +628,74 @@ void main() {
         expect(controller.selectedSonosGroupId, 'group-1');
         expect(controller.sonosGroupStations, isNull);
         expect(controller.sonosControlError, contains('500'));
+      },
+    );
+  });
+
+  group('ServicesController Hue controls', () {
+    test('the light controls dispatch the on and off endpoints', () async {
+      final api = _FakeServicesApi();
+      final controller = ServicesController(api);
+      await controller.load();
+
+      await controller.turnHueLightsOn();
+      await controller.turnHueLightsOff();
+
+      expect(api.turnHueOnCalls, 1);
+      expect(api.turnHueOffCalls, 1);
+      expect(controller.hueControlError, isNull);
+    });
+
+    test(
+      'the brightness control settles on the acknowledged brightness',
+      () async {
+        final api = _FakeServicesApi()..acknowledgedHueBrightness = 60;
+        final controller = ServicesController(api);
+        await controller.load();
+
+        await controller.setHueBrightness(80);
+
+        expect(api.setHueBrightnessCalls, 1);
+        expect(api.lastBrightnessRequested, 80);
+        expect(controller.hueBrightness, 60);
+        expect(controller.hueControlError, isNull);
+      },
+    );
+
+    test(
+      'a failing brightness call keeps the last acknowledged brightness',
+      () async {
+        final api = _FakeServicesApi();
+        final controller = ServicesController(api);
+        await controller.load();
+
+        await controller.setHueBrightness(50);
+        expect(controller.hueBrightness, api.acknowledgedHueBrightness);
+
+        api.hueControlError = const HttpException('API request failed (500)');
+        await controller.setHueBrightness(90);
+
+        expect(api.lastBrightnessRequested, 90);
+        expect(controller.hueControlError, contains('500'));
+        expect(controller.hueBrightness, api.acknowledgedHueBrightness);
+      },
+    );
+
+    test(
+      'a failing light control records the error and a retry clears it',
+      () async {
+        final api = _FakeServicesApi();
+        final controller = ServicesController(api);
+        await controller.load();
+
+        api.hueControlError = const HttpException('API request failed (503)');
+        await controller.turnHueLightsOff();
+        expect(controller.hueControlError, contains('503'));
+
+        api.hueControlError = null;
+        await controller.turnHueLightsOn();
+        expect(api.turnHueOnCalls, 1);
+        expect(controller.hueControlError, isNull);
       },
     );
   });

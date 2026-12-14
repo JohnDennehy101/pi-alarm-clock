@@ -24,6 +24,9 @@ class ServicesController extends ChangeNotifier {
   ChromecastStatusResponse? _chromecastStatus;
   RadioStationsResponse? _audioStations;
 
+  /// The last brightness the server acknowledged for the Hue lights.
+  int? _hueBrightness;
+
   List<SonosGroup> _sonosGroups = const [];
   String? _selectedSonosGroupId;
   RadioStationsResponse? _sonosGroupStations;
@@ -39,6 +42,10 @@ class ServicesController extends ChangeNotifier {
   /// The last error from a Sonos control action (groups, stations,
   /// play, stop, volume), shown against the Sonos section.
   String? _sonosControlError;
+
+  /// The last error from a Hue control action (lights on/off,
+  /// brightness), shown against the Hue section.
+  String? _hueControlError;
 
   bool _isLoading = false;
 
@@ -60,6 +67,9 @@ class ServicesController extends ChangeNotifier {
   /// The last volume the server acknowledged for the selected group.
   int? get sonosGroupVolume => _sonosGroupVolume;
 
+  /// The last brightness the server acknowledged for the Hue lights.
+  int? get hueBrightness => _hueBrightness;
+
   bool get isLoadingSonosStations => _isLoadingSonosStations;
 
   String? get sonosError => _sonosError;
@@ -70,6 +80,9 @@ class ServicesController extends ChangeNotifier {
 
   /// The last error from a Sonos control action, if any.
   String? get sonosControlError => _sonosControlError;
+
+  /// The last error from a Hue control action, if any.
+  String? get hueControlError => _hueControlError;
 
   bool get isLoading => _isLoading;
 
@@ -84,6 +97,7 @@ class ServicesController extends ChangeNotifier {
     _chromecastError = null;
     _audioError = null;
     _sonosControlError = null;
+    _hueControlError = null;
 
     notifyListeners();
 
@@ -181,6 +195,44 @@ class ServicesController extends ChangeNotifier {
       _sonosControlError = null;
     } catch (error) {
       _sonosControlError = error.toString();
+    }
+
+    notifyListeners();
+  }
+
+  /// Switch the Hue lights on.
+  Future<void> turnHueLightsOn() {
+    return _runHueControl(_servicesApi.turnHueOn);
+  }
+
+  /// Switch the Hue lights off.
+  Future<void> turnHueLightsOff() {
+    return _runHueControl(_servicesApi.turnHueOff);
+  }
+
+  /// Set the lights' brightness and settle on the brightness the
+  /// server acknowledged, not the requested value — the lights are
+  /// shared with other household users.
+  Future<void> setHueBrightness(int brightness) async {
+    try {
+      final response = await _servicesApi.setHueBrightness(brightness);
+      _hueBrightness = response.brightness;
+      _hueControlError = null;
+    } catch (error) {
+      _hueControlError = error.toString();
+    }
+
+    notifyListeners();
+  }
+
+  Future<void> _runHueControl(
+    Future<ServiceMessageResponse> Function() action,
+  ) async {
+    try {
+      await action();
+      _hueControlError = null;
+    } catch (error) {
+      _hueControlError = error.toString();
     }
 
     notifyListeners();

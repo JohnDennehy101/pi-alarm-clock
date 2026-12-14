@@ -4,14 +4,21 @@ import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dar
 import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/service_section.dart';
 
 /// The Hue section: bridge status, last error, and a connect action
-/// that runs the bridge's pairing handshake.
-class HueServiceSection extends StatelessWidget {
+/// that runs the bridge's pairing handshake, plus manual controls
+/// for the lights — on/off and an acknowledge-based brightness
+/// slider.
+class HueServiceSection extends StatefulWidget {
   const HueServiceSection({
     super.key,
     required this.hueStatus,
     required this.error,
     required this.isLoading,
     required this.onConnect,
+    required this.brightness,
+    required this.controlError,
+    required this.onLightsOn,
+    required this.onLightsOff,
+    required this.onBrightnessChanged,
   });
 
   final HueStatus? hueStatus;
@@ -19,22 +26,92 @@ class HueServiceSection extends StatelessWidget {
   final bool isLoading;
   final VoidCallback onConnect;
 
+  /// The last brightness the server acknowledged for the lights.
+  final int? brightness;
+
+  /// The last error from a Hue control action, shown inline.
+  final String? controlError;
+
+  final VoidCallback onLightsOn;
+  final VoidCallback onLightsOff;
+  final ValueChanged<int> onBrightnessChanged;
+
+  @override
+  State<HueServiceSection> createState() => _HueServiceSectionState();
+}
+
+class _HueServiceSectionState extends State<HueServiceSection> {
+  /// The slider position while the user is dragging it; cleared on
+  /// release so the slider settles to the acknowledged brightness.
+  double? _dragBrightness;
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // The server accepts brightness from 1 to 100.
+    final brightness = (_dragBrightness ?? widget.brightness?.toDouble() ?? 100)
+        .clamp(1.0, 100.0);
+
     return ServiceSection(
       icon: Icons.lightbulb_outline,
       title: 'Philips Hue',
       statusLabel: serviceStatusLabel(
-        hasStatus: hueStatus != null,
-        connected: hueStatus?.connected,
-        available: hueStatus?.available,
-        error: error ?? hueStatus?.error,
-        isLoading: isLoading,
+        hasStatus: widget.hueStatus != null,
+        connected: widget.hueStatus?.connected,
+        available: widget.hueStatus?.available,
+        error: widget.error ?? widget.hueStatus?.error,
+        isLoading: widget.isLoading,
       ),
-      connected: hueStatus?.connected ?? false,
-      error: error ?? hueStatus?.error,
+      connected: widget.hueStatus?.connected ?? false,
+      // A control failure is the freshest information, so it
+      // outranks a stale status error.
+      error: widget.controlError ?? widget.error ?? widget.hueStatus?.error,
       connectLabel: 'Connect',
-      onConnect: onConnect,
+      onConnect: widget.onConnect,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text('Brightness', style: theme.textTheme.bodyMedium),
+              const Spacer(),
+              Text('${brightness.round()}', style: theme.textTheme.bodyMedium),
+            ],
+          ),
+          Slider(
+            value: brightness,
+            min: 1,
+            max: 100,
+            divisions: 99,
+            label: '${brightness.round()}',
+            onChanged: (value) => setState(() => _dragBrightness = value),
+            onChangeEnd: (value) {
+              setState(() => _dragBrightness = null);
+              widget.onBrightnessChanged(value.round());
+            },
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: widget.onLightsOn,
+                  icon: const Icon(Icons.lightbulb),
+                  label: const Text('On'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: widget.onLightsOff,
+                  icon: const Icon(Icons.lightbulb_outline),
+                  label: const Text('Off'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

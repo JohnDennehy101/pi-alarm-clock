@@ -23,7 +23,7 @@
       based), and radio playback with station list. Verify with widget
       tests: controls dispatch the right calls and reflect acknowledged
       responses; a failing call shows an inline error
-- [ ] 2.2 Hue section: lights on/off and brightness. Verify with widget
+- [x] 2.2 Hue section: lights on/off and brightness. Verify with widget
       tests covering dispatch and the error state
 - [ ] 2.3 Kasa section: plugs on/off per discovered plug. Verify with
       widget tests covering dispatch and the error state

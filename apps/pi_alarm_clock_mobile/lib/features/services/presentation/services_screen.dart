@@ -74,6 +74,11 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     error: controller.hueError,
                     isLoading: controller.isLoading,
                     onConnect: controller.connectHue,
+                    brightness: controller.hueBrightness,
+                    controlError: controller.hueControlError,
+                    onLightsOn: controller.turnHueLightsOn,
+                    onLightsOff: controller.turnHueLightsOff,
+                    onBrightnessChanged: controller.setHueBrightness,
                   ),
                   const SizedBox(height: 12),
                   KasaServiceSection(
