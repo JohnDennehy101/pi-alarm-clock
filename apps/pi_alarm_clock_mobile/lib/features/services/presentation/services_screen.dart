@@ -7,6 +7,7 @@ import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/chr
 import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/hue_service_section.dart';
 import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/kasa_service_section.dart';
 import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/sonos_service_section.dart';
+import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/stop_all_control.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 
 /// The services screen: one independent section per connected
@@ -51,6 +52,15 @@ class _ServicesScreenState extends State<ServicesScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Unlike the home screen's stop card, this is
+                  // always visible: it stops everything through the
+                  // same calls, independent of any fire window.
+                  StopAllControl(
+                    onStopAll: controller.stopAll,
+                    isStopping: controller.isStoppingAll,
+                    errors: controller.stopAllErrors,
+                  ),
+                  const SizedBox(height: 12),
                   SonosServiceSection(
                     sonosStatus: controller.sonosStatus,
                     error: controller.sonosError,

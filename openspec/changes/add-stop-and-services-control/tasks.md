@@ -55,7 +55,7 @@
       stopping one service leaves the others untouched, a failing row
       does not affect the others' availability, and the rows reflect
       which services the alarm actually enabled
-- [ ] 3.4 Surface the stop control from the services screen as well
+- [x] 3.4 Surface the stop control from the services screen as well
       (always available, not only during the fire window). Verify with a
       widget test that it dispatches the same stop action
 

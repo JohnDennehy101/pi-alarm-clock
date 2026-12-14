@@ -67,6 +67,14 @@ class ServicesController extends ChangeNotifier {
 
   bool _isLoading = false;
 
+  /// Whether a composed stop-all is in flight.
+  bool _isStoppingAll = false;
+
+  /// One entry per service whose stop call failed during the last
+  /// composed stop-all, formatted as "Service: error". Empty when
+  /// every stop succeeded.
+  List<String> _stopAllErrors = const [];
+
   SonosResponse? get sonosStatus => _sonosStatus;
   HueStatus? get hueStatus => _hueStatus;
   KasaStatus? get kasaStatus => _kasaStatus;
@@ -119,6 +127,14 @@ class ServicesController extends ChangeNotifier {
 
   bool get isLoading => _isLoading;
 
+  /// Whether a composed stop-all is in flight.
+  bool get isStoppingAll => _isStoppingAll;
+
+  /// One entry per service whose stop call failed during the last
+  /// composed stop-all, formatted as "Service: error". Empty when
+  /// every stop succeeded.
+  List<String> get stopAllErrors => List.unmodifiable(_stopAllErrors);
+
   Future<void> load() async {
     if (_isLoading) return;
 
@@ -134,6 +150,7 @@ class ServicesController extends ChangeNotifier {
     _kasaControlError = null;
     _chromecastControlError = null;
     _audioControlError = null;
+    _stopAllErrors = const [];
 
     notifyListeners();
 
@@ -149,6 +166,83 @@ class ServicesController extends ChangeNotifier {
     _isLoading = false;
 
     notifyListeners();
+  }
+
+  /// Stop every service through the same stop calls the alarm stop
+  /// control makes: the server audio service, the selected Sonos
+  /// group, Hue lights, the Kasa plugs that are on, and the
+  /// Chromecast board. Always available, independent of any alarm's
+  /// fire window. The calls run concurrently and each failure is
+  /// collected into [stopAllErrors] without aborting the others.
+  Future<void> stopAll() async {
+    if (_isStoppingAll) return;
+
+    _isStoppingAll = true;
+    _stopAllErrors = const [];
+    notifyListeners();
+
+    final errors = <String>[];
+    var plugsSwitchedOff = false;
+
+    final stops = <Future<void>>[
+      // Audio stop is the backstop for playback that isn't on a
+      // Sonos group.
+      _stopAllCall('Audio', _servicesApi.stopAudio, errors),
+      _stopAllCall('Hue lights', _servicesApi.turnHueOff, errors),
+      _stopAllCall(
+        'Chromecast',
+        () => _servicesApi.stopChromecast(deviceId: _chromecastDeviceId),
+        errors,
+      ),
+    ];
+
+    final groupId = _selectedSonosGroupId;
+    if (groupId != null) {
+      stops.add(
+        _stopAllCall(
+          'Sonos',
+          () => _servicesApi.stopSonosGroup(groupId),
+          errors,
+        ),
+      );
+    }
+
+    for (final plug in _kasaPlugs.where((plug) => plug.isOn)) {
+      plugsSwitchedOff = true;
+      stops.add(
+        _stopAllCall(
+          'Kasa plug ${plug.id}',
+          () => _servicesApi.turnKasaPlugOff(plug.id),
+          errors,
+        ),
+      );
+    }
+
+    await Future.wait(stops);
+
+    if (plugsSwitchedOff) {
+      // Refresh so the plug switches settle on the server's
+      // acknowledged state — the switch response carries no state.
+      await _loadKasaPlugs();
+    }
+
+    _stopAllErrors = errors;
+    _isStoppingAll = false;
+    notifyListeners();
+  }
+
+  /// Runs one stop call of the composed stop-all, appending a
+  /// "Service: error" entry to [errors] when it fails.
+  Future<void> _stopAllCall(
+    String label,
+    Future<Object?> Function() stop,
+    List<String> errors,
+  ) async {
+    try {
+      await stop();
+    } catch (error) {
+      errors.add('$label: $error');
+    }
   }
 
   /// Rediscover Sonos speakers and adopt the discovered status.

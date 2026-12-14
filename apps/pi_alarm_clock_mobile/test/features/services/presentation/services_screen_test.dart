@@ -452,7 +452,7 @@ class _FakeServicesApi implements ServicesApi {
 /// Pumps the services screen on a tall viewport so every section is
 /// visible without scrolling.
 Future<void> _pumpScreen(WidgetTester tester, _FakeServicesApi api) async {
-  tester.view.physicalSize = const Size(1000, 3800);
+  tester.view.physicalSize = const Size(1000, 4400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
@@ -865,4 +865,49 @@ void main() {
     // and the other sections are untouched.
     expect(find.text('Connected'), findsNWidgets(4));
   });
+
+  testWidgets(
+    'the stop-all control dispatches the same stop calls the alarm stop uses',
+    (tester) async {
+      final api = _FakeServicesApi();
+      await _pumpScreen(tester, api);
+
+      await tester.tap(find.text('Stop all services'));
+      await tester.pumpAndSettle();
+
+      expect(api.stopAudioCalls, 1);
+      // The selected group is stopped through the group stop call.
+      expect(api.stopSonosCalls, 1);
+      expect(api.lastStopGroupId, 'group-1');
+      expect(api.turnHueOffCalls, 1);
+      // Only the plug that is on is switched off.
+      expect(api.turnKasaPlugOffCalls, 1);
+      expect(api.lastKasaPlugId, 'plug-2');
+      expect(api.stopChromecastCalls, 1);
+      expect(api.lastStopDeviceId, 'cast-1');
+    },
+  );
+
+  testWidgets(
+    'one failing service in the stop-all control does not block the others',
+    (tester) async {
+      final api = _FakeServicesApi()
+        ..audioControlError = const HttpException(
+          'API request failed (503): audio unreachable',
+        );
+      await _pumpScreen(tester, api);
+
+      await tester.tap(find.text('Stop all services'));
+      await tester.pumpAndSettle();
+
+      // The failure is reported against the stop control...
+      expect(find.textContaining('Audio:'), findsOneWidget);
+
+      // ...and the other services were still stopped.
+      expect(api.stopSonosCalls, 1);
+      expect(api.turnHueOffCalls, 1);
+      expect(api.turnKasaPlugOffCalls, 1);
+      expect(api.stopChromecastCalls, 1);
+    },
+  );
 }
