@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/alarm_stop_card.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/clock_text.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/device_status_section.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/next_alarm_card.dart';
@@ -45,6 +46,16 @@ class HomeScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (homeController.isAlarmFiring) ...[
+                    AlarmStopCard(
+                      onStop: homeController.stopFiringAlarm,
+                      alarmName: homeController.firingAlarm?.name,
+                      alarmTime: homeController.firingAlarm?.time,
+                      isStopping: homeController.isStopping,
+                      stopErrors: homeController.stopErrors,
+                    ),
+                    const SizedBox(height: 24),
+                  ],
                   NextAlarmCard(
                     onViewAlarms: () => context.go('/alarms'),
                     time: nextAlarm?.alarm.time,

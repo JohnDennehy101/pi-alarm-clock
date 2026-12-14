@@ -6,6 +6,7 @@ import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.d
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/interfaces/services_api.dart';
 
 /// Shortest fire window the app treats as firing. The window is
 /// display-only heuristics; erring toward showing the stop control
@@ -23,11 +24,16 @@ const _weekdayNames = [
 ];
 
 class HomeController extends ChangeNotifier {
-  HomeController(this._homeApi, this._alarmApi, {DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+  HomeController(
+    this._homeApi,
+    this._alarmApi,
+    this._servicesApi, {
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
 
   final HomeApi _homeApi;
   final AlarmApi _alarmApi;
+  final ServicesApi _servicesApi;
   final DateTime Function() _clock;
 
   HealthStatus? _healthStatus;
@@ -42,6 +48,9 @@ class HomeController extends ChangeNotifier {
   String? _alarmsError;
 
   bool _isLoading = false;
+
+  bool _isStopping = false;
+  List<String> _stopErrors = const [];
 
   HealthStatus? get healthStatus => _healthStatus;
   SonosResponse? get sonosResponse => _sonosResponse;
@@ -60,6 +69,14 @@ class HomeController extends ChangeNotifier {
 
   bool get isLoading => _isLoading;
 
+  /// Whether a composed stop is in flight.
+  bool get isStopping => _isStopping;
+
+  /// One entry per service whose stop call failed during the last
+  /// composed stop, formatted as "Service: error". Empty when every
+  /// stop succeeded.
+  List<String> get stopErrors => List.unmodifiable(_stopErrors);
+
   Future<void> load() async {
     if (_isLoading) return;
 
@@ -69,6 +86,7 @@ class HomeController extends ChangeNotifier {
     _sonosError = null;
     _hueError = null;
     _alarmsError = null;
+    _stopErrors = const [];
 
     notifyListeners();
 
@@ -79,6 +97,73 @@ class HomeController extends ChangeNotifier {
     _isLoading = false;
 
     notifyListeners();
+  }
+
+  /// Stop everything the firing alarm controls: the server audio
+  /// service, the alarm's Sonos group, Hue lights, the alarm's
+  /// selected Kasa plugs, and the Chromecast board. The calls run
+  /// concurrently and each failure is collected into [stopErrors]
+  /// without aborting the others.
+  Future<void> stopFiringAlarm() async {
+    final alarm = _firingAlarm;
+    if (alarm == null || _isStopping) return;
+
+    _isStopping = true;
+    _stopErrors = const [];
+    notifyListeners();
+
+    final errors = <String>[];
+
+    await Future.wait([
+      // Audio stop is the backstop: it covers alarms with no Sonos
+      // group, which play through the server's audio service.
+      _stopService('Audio', _servicesApi.stopAudio, errors),
+      _stopAlarmSonosGroup(alarm, errors),
+      if (alarm.hue.enabled)
+        _stopService('Hue', _servicesApi.turnHueOff, errors),
+      if (alarm.kasa.enabled)
+        for (final plugId in alarm.kasa.plugIds)
+          _stopService(
+            'Kasa plug $plugId',
+            () => _servicesApi.turnKasaPlugOff(plugId),
+            errors,
+          ),
+      if (alarm.chromecast.enabled)
+        _stopService(
+          'Chromecast',
+          () =>
+              _servicesApi.stopChromecast(deviceId: alarm.chromecast.deviceId),
+          errors,
+        ),
+    ]);
+
+    _stopErrors = errors;
+    _isStopping = false;
+    notifyListeners();
+  }
+
+  /// Stop the alarm's Sonos group. Only group targets have a stop
+  /// endpoint; speaker-target alarms rely on the audio backstop.
+  Future<void> _stopAlarmSonosGroup(Alarm alarm, List<String> errors) async {
+    if (alarm.sonos.target.type != 'group') return;
+
+    await _stopService(
+      'Sonos',
+      () => _servicesApi.stopSonosGroup(alarm.sonos.target.id),
+      errors,
+    );
+  }
+
+  Future<void> _stopService(
+    String label,
+    Future<Object?> Function() action,
+    List<String> errors,
+  ) async {
+    try {
+      await action();
+    } catch (error) {
+      errors.add('$label: $error');
+    }
   }
 
   Future<void> _loadHealth() async {

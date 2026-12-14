@@ -41,7 +41,7 @@
       audio and Hue durations, Chromecast display duration). Verify
       with controller unit tests covering in-window, before-window,
       after-window, and disabled alarms
-- [ ] 3.2 Add the stop control to the home screen when an alarm is
+- [x] 3.2 Add the stop control to the home screen when an alarm is
       firing: it concurrently calls audio stop, the alarm's Sonos group
       stop, Hue lights off, each selected Kasa plug off, and Chromecast
       stop; per-service failures are collected and shown without
