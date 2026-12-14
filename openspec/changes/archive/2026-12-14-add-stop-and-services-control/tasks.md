@@ -61,7 +61,7 @@
 
 ## 4. Integration verification
 
-- [ ] 4.1 Run the full app test suite and analyzer
+- [x] 4.1 Run the full app test suite and analyzer
       (`cd apps/pi_alarm_clock_mobile && flutter test && flutter analyze`)
       and confirm it is green
 - [ ] 4.2 End-to-end against the running server: fire a one-minute
