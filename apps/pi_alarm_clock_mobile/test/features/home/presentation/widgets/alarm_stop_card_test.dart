@@ -1,0 +1,163 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
+import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/alarm_stop_card.dart';
+
+/// Hosts [AlarmStopCard] with mutable per-target state so the tests
+/// can drive a stop, a failure, or a success and see the card update.
+class _Harness extends StatefulWidget {
+  const _Harness({required this.stopTargets, this.onDispatch});
+
+  final List<AlarmStopTarget> stopTargets;
+  final void Function(AlarmStopTarget target)? onDispatch;
+
+  @override
+  State<_Harness> createState() => _HarnessState();
+}
+
+class _HarnessState extends State<_Harness> {
+  final Set<String> _stopped = {};
+  final Map<String, String> _errors = {};
+
+  void _stop(AlarmStopTarget target) {
+    widget.onDispatch?.call(target);
+    setState(() => _stopped.add(target.key));
+  }
+
+  void fail(AlarmStopTarget target, String error) {
+    setState(() => _errors[target.key] = error);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      home: Scaffold(
+        body: AlarmStopCard(
+          onStop: () {},
+          stopTargets: widget.stopTargets,
+          onStopTarget: _stop,
+          isTargetStopping: (target) => false,
+          isTargetStopped: (target) => _stopped.contains(target.key),
+          targetError: (target) => _errors[target.key],
+          alarmName: 'Wake up',
+          alarmTime: '07:45',
+        ),
+      ),
+    );
+  }
+}
+
+Future<_HarnessState> _pumpHarness(
+  WidgetTester tester, {
+  required List<AlarmStopTarget> stopTargets,
+  void Function(AlarmStopTarget target)? onDispatch,
+}) async {
+  await tester.pumpWidget(
+    _Harness(stopTargets: stopTargets, onDispatch: onDispatch),
+  );
+  await tester.pump();
+
+  return tester.state<_HarnessState>(find.byType(_Harness));
+}
+
+/// Taps the stop button of the row labeled [label].
+Future<void> tapRowStop(WidgetTester tester, String label) async {
+  final row = find.ancestor(of: find.text(label), matching: find.byType(Row));
+  await tester.tap(
+    find.descendant(of: row, matching: find.widgetWithText(TextButton, 'Stop')),
+  );
+  await tester.pump();
+}
+
+void main() {
+  const audio = AlarmStopTarget(AlarmStopService.audio);
+  const sonos = AlarmStopTarget(AlarmStopService.sonos);
+  const hue = AlarmStopTarget(AlarmStopService.hue);
+  const plug1 = AlarmStopTarget(AlarmStopService.kasa, plugId: 'plug-1');
+  const plug2 = AlarmStopTarget(AlarmStopService.kasa, plugId: 'plug-2');
+  const chromecast = AlarmStopTarget(AlarmStopService.chromecast);
+
+  const allTargets = [audio, sonos, hue, plug1, plug2, chromecast];
+
+  testWidgets('rows are hidden until the control is expanded', (tester) async {
+    await _pumpHarness(tester, stopTargets: allTargets);
+
+    expect(find.text('Stop individual services'), findsOneWidget);
+    expect(find.text('Hue lights'), findsNothing);
+
+    await tester.tap(find.text('Stop individual services'));
+    await tester.pump();
+
+    expect(find.text('Audio'), findsOneWidget);
+    expect(find.text('Sonos'), findsOneWidget);
+    expect(find.text('Hue lights'), findsOneWidget);
+    expect(find.text('Kasa plug plug-1'), findsOneWidget);
+    expect(find.text('Kasa plug plug-2'), findsOneWidget);
+    expect(find.text('Chromecast'), findsOneWidget);
+  });
+
+  testWidgets('rows reflect which services the alarm actually enabled', (
+    tester,
+  ) async {
+    // An alarm with audio and a Sonos group only, no Hue, Kasa, or
+    // Chromecast.
+    await _pumpHarness(tester, stopTargets: const [audio, sonos]);
+    await tester.tap(find.text('Stop individual services'));
+    await tester.pump();
+
+    expect(find.text('Audio'), findsOneWidget);
+    expect(find.text('Sonos'), findsOneWidget);
+    expect(find.text('Hue lights'), findsNothing);
+    expect(find.textContaining('Kasa plug'), findsNothing);
+    expect(find.text('Chromecast'), findsNothing);
+  });
+
+  testWidgets('stopping one row leaves the other rows untouched', (
+    tester,
+  ) async {
+    final dispatched = <AlarmStopTarget>[];
+    await _pumpHarness(
+      tester,
+      stopTargets: allTargets,
+      onDispatch: dispatched.add,
+    );
+    await tester.tap(find.text('Stop individual services'));
+    await tester.pump();
+
+    await tapRowStop(tester, 'Chromecast');
+
+    expect(dispatched, [chromecast]);
+    expect(find.text('Stopped'), findsOneWidget);
+
+    // The other rows keep their stop actions available.
+    expect(
+      find.widgetWithText(TextButton, 'Stop'),
+      findsNWidgets(allTargets.length - 1),
+    );
+  });
+
+  testWidgets('a failing row shows its error and leaves the others usable', (
+    tester,
+  ) async {
+    final dispatched = <AlarmStopTarget>[];
+    final harness = await _pumpHarness(
+      tester,
+      stopTargets: allTargets,
+      onDispatch: dispatched.add,
+    );
+    await tester.tap(find.text('Stop individual services'));
+    await tester.pump();
+
+    harness.fail(hue, 'hue unreachable');
+    await tester.pump();
+
+    expect(find.text('hue unreachable'), findsOneWidget);
+
+    // The failed row keeps its stop action, and the others still work.
+    await tapRowStop(tester, 'Audio');
+    await tapRowStop(tester, 'Sonos');
+
+    expect(dispatched, [audio, sonos]);
+    expect(find.text('hue unreachable'), findsOneWidget);
+  });
+}

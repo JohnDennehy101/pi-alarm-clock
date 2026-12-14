@@ -48,7 +48,7 @@
       aborting the rest. Verify with controller unit tests against a
       fake API: all stops dispatched, one failing service does not block
       the others, and results are reported
-- [ ] 3.3 Make the stop control expandable into one row per service the
+- [x] 3.3 Make the stop control expandable into one row per service the
       alarm controls, each row stopping just that service through the
       same call the stop-all control uses, with its own outcome and
       error display. Verify with controller and widget unit tests:

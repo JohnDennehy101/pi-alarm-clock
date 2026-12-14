@@ -3,6 +3,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_ap
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
@@ -449,6 +450,221 @@ void main() {
       expect(services.stoppedPlugIds, isEmpty);
       expect(services.stoppedChromecastDeviceIds, isEmpty);
       expect(controller.stopErrors, isEmpty);
+    });
+  });
+
+  group('HomeController per-service alarm stops', () {
+    // 2025-06-09 is a Monday; 07:45 fires inside the 08:00 window.
+    final mondayMorning = DateTime(2025, 6, 9, 8, 0);
+
+    Future<({HomeController controller, _FakeServicesApi services})>
+    loadForStop(Alarm alarm) async {
+      final services = _FakeServicesApi();
+      final controller = HomeController(
+        _FakeHomeApi(),
+        _FakeAlarmApi()..alarms = [alarm],
+        services,
+        clock: () => mondayMorning,
+      );
+
+      await controller.load();
+
+      return (controller: controller, services: services);
+    }
+
+    const fullAlarm = Alarm(
+      id: 'alarm-1',
+      name: 'Wake up',
+      time: '07:45',
+      enabled: true,
+      days: ['monday'],
+      sonos: _defaultSonos,
+      hue: HueSettings(
+        enabled: true,
+        lightIds: ['light-1'],
+        startBrightness: 10,
+        brightness: 80,
+        gradualBrightness: false,
+        brightnessDuration: 10,
+      ),
+      kasa: KasaSettings(enabled: true, plugIds: ['plug-1', 'plug-2']),
+      chromecast: ChromecastSettings(
+        enabled: true,
+        deviceId: 'cast-1',
+        displayOffsetMinutes: 0,
+        displayDurationMinutes: 30,
+        boardTimeline: '',
+        boardIntro: '',
+      ),
+    );
+
+    test('stop targets cover exactly the services the alarm enables', () async {
+      final loaded = await loadForStop(fullAlarm);
+
+      expect(loaded.controller.alarmStopTargets.map((t) => t.key), [
+        'audio',
+        'sonos',
+        'hue',
+        'kasa:plug-1',
+        'kasa:plug-2',
+        'chromecast',
+      ]);
+    });
+
+    test('a minimal alarm stops audio and its Sonos group only', () async {
+      final loaded = await loadForStop(_alarm(time: '07:45'));
+
+      expect(loaded.controller.alarmStopTargets.map((t) => t.key), [
+        'audio',
+        'sonos',
+      ]);
+    });
+
+    test('a speaker-target alarm gets no Sonos row', () async {
+      final alarm = _alarm(
+        time: '07:45',
+        sonos: const SonosSettings(
+          target: SonosTarget(type: 'speaker', id: 'R:2'),
+          source: AudioSource(type: 'radio', name: 'BBC'),
+          volume: 40,
+          gradualVolume: false,
+          volumeDuration: 10,
+        ),
+      );
+      final loaded = await loadForStop(alarm);
+
+      expect(loaded.controller.alarmStopTargets.map((t) => t.key), ['audio']);
+    });
+
+    test('no alarm firing means no stop targets', () async {
+      final loaded = await loadForStop(fullAlarm.copyWith(enabled: false));
+
+      expect(loaded.controller.isAlarmFiring, isFalse);
+      expect(loaded.controller.alarmStopTargets, isEmpty);
+    });
+
+    test('stopping one service dispatches only that service', () async {
+      final loaded = await loadForStop(fullAlarm);
+      final controller = loaded.controller;
+      final services = loaded.services;
+
+      final audio = controller.alarmStopTargets.firstWhere(
+        (t) => t.service == AlarmStopService.audio,
+      );
+      await controller.stopAlarmService(audio);
+
+      expect(services.stopAudioCalls, 1);
+      expect(services.stoppedGroupIds, isEmpty);
+      expect(services.turnHueOffCalls, 0);
+      expect(services.stoppedPlugIds, isEmpty);
+      expect(services.stoppedChromecastDeviceIds, isEmpty);
+
+      expect(controller.isAlarmServiceStopped(audio), isTrue);
+      expect(controller.alarmServiceError(audio), isNull);
+    });
+
+    test('a per-plug stop dispatches only that plug', () async {
+      final loaded = await loadForStop(fullAlarm);
+      final controller = loaded.controller;
+      final services = loaded.services;
+
+      final plug = controller.alarmStopTargets.firstWhere(
+        (t) => t.key == 'kasa:plug-2',
+      );
+      await controller.stopAlarmService(plug);
+
+      expect(services.stoppedPlugIds, ['plug-2']);
+      expect(services.stopAudioCalls, 0);
+      expect(services.turnHueOffCalls, 0);
+      expect(controller.isAlarmServiceStopped(plug), isTrue);
+    });
+
+    test(
+      'a failing row reports its error without touching the others',
+      () async {
+        final loaded = await loadForStop(fullAlarm);
+        final controller = loaded.controller;
+        final services = loaded.services;
+        services.turnHueOffError = Exception('hue unreachable');
+
+        final hue = controller.alarmStopTargets.firstWhere(
+          (t) => t.service == AlarmStopService.hue,
+        );
+        final audio = controller.alarmStopTargets.firstWhere(
+          (t) => t.service == AlarmStopService.audio,
+        );
+
+        await controller.stopAlarmService(hue);
+        await controller.stopAlarmService(audio);
+
+        expect(controller.alarmServiceError(hue), contains('hue unreachable'));
+        expect(controller.isAlarmServiceStopped(hue), isFalse);
+        expect(controller.alarmServiceError(audio), isNull);
+        expect(controller.isAlarmServiceStopped(audio), isTrue);
+
+        // The others' stop actions remain available and still work.
+        final plug = controller.alarmStopTargets.firstWhere(
+          (t) => t.key == 'kasa:plug-1',
+        );
+        await controller.stopAlarmService(plug);
+
+        expect(services.stoppedPlugIds, ['plug-1']);
+        expect(controller.isAlarmServiceStopped(plug), isTrue);
+      },
+    );
+
+    test('a failed row can be retried', () async {
+      final loaded = await loadForStop(fullAlarm);
+      final controller = loaded.controller;
+      final services = loaded.services;
+
+      services.turnHueOffError = Exception('hue unreachable');
+
+      final hue = controller.alarmStopTargets.firstWhere(
+        (t) => t.service == AlarmStopService.hue,
+      );
+      await controller.stopAlarmService(hue);
+      expect(controller.alarmServiceError(hue), isNotNull);
+
+      services.turnHueOffError = null;
+      await controller.stopAlarmService(hue);
+
+      expect(services.turnHueOffCalls, 2);
+      expect(controller.alarmServiceError(hue), isNull);
+      expect(controller.isAlarmServiceStopped(hue), isTrue);
+    });
+
+    test('the composed stop records each row outcome', () async {
+      final loaded = await loadForStop(fullAlarm);
+      final controller = loaded.controller;
+      final services = loaded.services;
+      services.turnHueOffError = Exception('hue unreachable');
+
+      await controller.stopFiringAlarm();
+
+      for (final target in controller.alarmStopTargets) {
+        if (target.service == AlarmStopService.hue) {
+          expect(controller.alarmServiceError(target), isNotNull);
+          expect(controller.isAlarmServiceStopped(target), isFalse);
+        } else {
+          expect(controller.alarmServiceError(target), isNull);
+          expect(controller.isAlarmServiceStopped(target), isTrue);
+        }
+      }
+
+      expect(controller.stopErrors.single, contains('Hue'));
+    });
+
+    test('an individual stop does nothing when no alarm is firing', () async {
+      final loaded = await loadForStop(fullAlarm.copyWith(enabled: false));
+      final controller = loaded.controller;
+      final services = loaded.services;
+
+      await controller.stopAlarmService(
+        const AlarmStopTarget(AlarmStopService.audio),
+      );
+
+      expect(services.stopAudioCalls, 0);
     });
   });
 }

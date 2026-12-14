@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
@@ -52,6 +53,10 @@ class HomeController extends ChangeNotifier {
   bool _isStopping = false;
   List<String> _stopErrors = const [];
 
+  final Set<String> _stoppingTargetKeys = {};
+  final Set<String> _stoppedTargetKeys = {};
+  final Map<String, String> _stopTargetErrors = {};
+
   HealthStatus? get healthStatus => _healthStatus;
   SonosResponse? get sonosResponse => _sonosResponse;
   HueStatus? get hueStatus => _hueStatus;
@@ -77,6 +82,23 @@ class HomeController extends ChangeNotifier {
   /// stop succeeded.
   List<String> get stopErrors => List.unmodifiable(_stopErrors);
 
+  /// One row per service the firing alarm controls, in the same order
+  /// as the composed stop calls them. Empty when no alarm is firing.
+  List<AlarmStopTarget> get alarmStopTargets {
+    final alarm = _firingAlarm;
+    if (alarm == null) return const [];
+    return _stopTargetsFor(alarm);
+  }
+
+  bool isStoppingAlarmService(AlarmStopTarget target) =>
+      _stoppingTargetKeys.contains(target.key);
+
+  bool isAlarmServiceStopped(AlarmStopTarget target) =>
+      _stoppedTargetKeys.contains(target.key);
+
+  String? alarmServiceError(AlarmStopTarget target) =>
+      _stopTargetErrors[target.key];
+
   Future<void> load() async {
     if (_isLoading) return;
 
@@ -87,6 +109,9 @@ class HomeController extends ChangeNotifier {
     _hueError = null;
     _alarmsError = null;
     _stopErrors = const [];
+    _stoppingTargetKeys.clear();
+    _stoppedTargetKeys.clear();
+    _stopTargetErrors.clear();
 
     notifyListeners();
 
@@ -110,31 +135,14 @@ class HomeController extends ChangeNotifier {
 
     _isStopping = true;
     _stopErrors = const [];
+    _stopTargetErrors.clear();
     notifyListeners();
 
     final errors = <String>[];
 
     await Future.wait([
-      // Audio stop is the backstop: it covers alarms with no Sonos
-      // group, which play through the server's audio service.
-      _stopService('Audio', _servicesApi.stopAudio, errors),
-      _stopAlarmSonosGroup(alarm, errors),
-      if (alarm.hue.enabled)
-        _stopService('Hue', _servicesApi.turnHueOff, errors),
-      if (alarm.kasa.enabled)
-        for (final plugId in alarm.kasa.plugIds)
-          _stopService(
-            'Kasa plug $plugId',
-            () => _servicesApi.turnKasaPlugOff(plugId),
-            errors,
-          ),
-      if (alarm.chromecast.enabled)
-        _stopService(
-          'Chromecast',
-          () =>
-              _servicesApi.stopChromecast(deviceId: alarm.chromecast.deviceId),
-          errors,
-        ),
+      for (final target in _stopTargetsFor(alarm))
+        _stopTarget(alarm, target, errors),
     ]);
 
     _stopErrors = errors;
@@ -142,27 +150,74 @@ class HomeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Stop the alarm's Sonos group. Only group targets have a stop
-  /// endpoint; speaker-target alarms rely on the audio backstop.
-  Future<void> _stopAlarmSonosGroup(Alarm alarm, List<String> errors) async {
-    if (alarm.sonos.target.type != 'group') return;
+  /// Stop a single service of the firing alarm through the same call
+  /// the composed stop makes for it. Other services are untouched.
+  Future<void> stopAlarmService(AlarmStopTarget target) async {
+    final alarm = _firingAlarm;
+    if (alarm == null ||
+        _isStopping ||
+        _stoppingTargetKeys.contains(target.key)) {
+      return;
+    }
 
-    await _stopService(
-      'Sonos',
-      () => _servicesApi.stopSonosGroup(alarm.sonos.target.id),
-      errors,
-    );
+    _stoppingTargetKeys.add(target.key);
+    notifyListeners();
+
+    await _stopTarget(alarm, target);
+
+    notifyListeners();
   }
 
-  Future<void> _stopService(
-    String label,
-    Future<Object?> Function() action,
-    List<String> errors,
-  ) async {
+  /// The services [alarm] controls that the stop control acts on. The
+  /// Sonos row exists only for group targets: speakers have no stop
+  /// endpoint and rely on the audio backstop.
+  List<AlarmStopTarget> _stopTargetsFor(Alarm alarm) => [
+    // Audio stop is the backstop: it covers alarms with no Sonos
+    // group, which play through the server's audio service.
+    const AlarmStopTarget(AlarmStopService.audio),
+    if (alarm.sonos.target.type == 'group')
+      const AlarmStopTarget(AlarmStopService.sonos),
+    if (alarm.hue.enabled) const AlarmStopTarget(AlarmStopService.hue),
+    if (alarm.kasa.enabled)
+      for (final plugId in alarm.kasa.plugIds)
+        AlarmStopTarget(AlarmStopService.kasa, plugId: plugId),
+    if (alarm.chromecast.enabled)
+      const AlarmStopTarget(AlarmStopService.chromecast),
+  ];
+
+  /// Runs one target's stop call, records its outcome, and appends a
+  /// "Service: error" entry to [errors] when it fails.
+  Future<void> _stopTarget(
+    Alarm alarm,
+    AlarmStopTarget target, [
+    List<String>? errors,
+  ]) async {
+    final key = target.key;
+    _stoppingTargetKeys.add(key);
+
     try {
-      await action();
+      switch (target.service) {
+        case AlarmStopService.audio:
+          await _servicesApi.stopAudio();
+        case AlarmStopService.sonos:
+          await _servicesApi.stopSonosGroup(alarm.sonos.target.id);
+        case AlarmStopService.hue:
+          await _servicesApi.turnHueOff();
+        case AlarmStopService.kasa:
+          await _servicesApi.turnKasaPlugOff(target.plugId!);
+        case AlarmStopService.chromecast:
+          await _servicesApi.stopChromecast(
+            deviceId: alarm.chromecast.deviceId,
+          );
+      }
+      _stoppedTargetKeys.add(key);
+      _stopTargetErrors.remove(key);
     } catch (error) {
-      errors.add('$label: $error');
+      _stoppedTargetKeys.remove(key);
+      _stopTargetErrors[key] = '$error';
+      errors?.add('${target.label}: $error');
+    } finally {
+      _stoppingTargetKeys.remove(key);
     }
   }
 

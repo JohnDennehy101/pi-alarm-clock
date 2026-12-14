@@ -49,6 +49,11 @@ class HomeScreen extends StatelessWidget {
                   if (homeController.isAlarmFiring) ...[
                     AlarmStopCard(
                       onStop: homeController.stopFiringAlarm,
+                      stopTargets: homeController.alarmStopTargets,
+                      onStopTarget: homeController.stopAlarmService,
+                      isTargetStopping: homeController.isStoppingAlarmService,
+                      isTargetStopped: homeController.isAlarmServiceStopped,
+                      targetError: homeController.alarmServiceError,
                       alarmName: homeController.firingAlarm?.name,
                       alarmTime: homeController.firingAlarm?.time,
                       isStopping: homeController.isStopping,
