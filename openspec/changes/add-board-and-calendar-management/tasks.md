@@ -35,7 +35,7 @@
 
 ## 3. Device management (`lib/features/settings/`)
 
-- [ ] 3.1 Add the paired-devices section to settings: list devices
+- [x] 3.1 Add the paired-devices section to settings: list devices
       (`GET /api/v1/devices`) and revoke (`DELETE /api/v1/devices/{id}`),
       with a confirmation dialog that explicitly warns when revoking the
       device in use. Verify with widget tests: list rendering, revoke

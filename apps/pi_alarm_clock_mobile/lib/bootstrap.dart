@@ -11,6 +11,7 @@ import 'package:pi_alarm_clock_mobile/app/app.dart';
 import 'package:pi_alarm_clock_mobile/app/startup/startup_service.dart';
 import 'package:pi_alarm_clock_mobile/di.dart';
 import 'package:pi_alarm_clock_mobile/features/pairing/pairing_service.dart';
+import 'package:pi_alarm_clock_mobile/features/settings/application/paired_devices_controller.dart';
 
 Widget bootstrap() {
   setupDependencies();
@@ -31,6 +32,7 @@ Widget bootstrap() {
       ChangeNotifierProvider(create: (_) => resolve<BoardController>()),
       ChangeNotifierProvider(create: (_) => resolve<CalendarController>()),
       ChangeNotifierProvider(create: (_) => resolve<ServicesController>()),
+      ChangeNotifierProvider(create: (_) => resolve<PairedDevicesController>()),
     ],
     child: const PiAlarmClockApp(),
   );

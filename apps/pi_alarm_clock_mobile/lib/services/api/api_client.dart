@@ -587,8 +587,19 @@ class ApiClient {
 
   static const _deviceIdKey = 'device_id';
 
+  /// Records the id the pairing flow assigned this device, so the
+  /// app can identify and revoke its own device entry.
+  Future<void> saveDeviceId(String deviceId) async {
+    await storage.write(key: _deviceIdKey, value: deviceId);
+  }
+
+  /// The id the pairing flow assigned this device, or null when it
+  /// has not been recorded (for example, paired before the app
+  /// started recording device ids).
+  Future<String?> readDeviceId() => storage.read(key: _deviceIdKey);
+
   Future<void> logout() async {
-    final deviceId = await storage.read(key: _deviceIdKey);
+    final deviceId = await readDeviceId();
 
     try {
       if (deviceId != null && _serverBaseUrl != null) {

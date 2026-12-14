@@ -27,6 +27,9 @@ import 'package:pi_alarm_clock_mobile/features/home/infra/home_api_service.dart'
 import 'package:pi_alarm_clock_mobile/features/pairing/domain/interfaces/pairing_api.dart';
 import 'package:pi_alarm_clock_mobile/features/pairing/infra/pairing_api_service.dart';
 import 'package:pi_alarm_clock_mobile/features/pairing/pairing_service.dart';
+import 'package:pi_alarm_clock_mobile/features/settings/application/paired_devices_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/settings/domain/interfaces/paired_devices_api.dart';
+import 'package:pi_alarm_clock_mobile/features/settings/infra/paired_devices_api_service.dart';
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
 import 'package:pi_alarm_clock_mobile/services/device_discovery/device_discovery_service.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/verify_server_dialog.dart';
@@ -129,6 +132,17 @@ void setupDependencies() {
 
   _container.registerFactory<ServicesController>(
     (c) => ServicesController(c.resolve<ServicesApi>()),
+  );
+
+  _container.registerFactory<PairedDevicesApi>(
+    (c) => PairedDevicesApiService(c.resolve<ApiClient>()),
+  );
+
+  _container.registerFactory<PairedDevicesController>(
+    (c) => PairedDevicesController(
+      c.resolve<PairedDevicesApi>(),
+      c.resolve<ApiClient>().readDeviceId,
+    ),
   );
 }
 
