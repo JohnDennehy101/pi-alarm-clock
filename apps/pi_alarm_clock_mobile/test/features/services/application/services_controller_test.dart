@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_lights_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_station.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_stations_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_group.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_groups_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_status.dart';
@@ -43,6 +45,56 @@ class _FakeServicesApi implements ServicesApi {
   Object? kasaError;
   Object? chromecastError;
   Object? audioError;
+
+  SonosGroupsResponse sonosGroupsResponse = const SonosGroupsResponse(
+    groups: [
+      SonosGroup(
+        id: 'group-1',
+        coordinatorId: 'R:1',
+        members: [SonosGroupMember(speakerId: 'R:1', name: 'Kitchen')],
+      ),
+      SonosGroup(
+        id: 'group-2',
+        coordinatorId: 'R:2',
+        members: [SonosGroupMember(speakerId: 'R:2', name: 'Office')],
+      ),
+    ],
+  );
+  Map<String, RadioStationsResponse> sonosGroupStationsResponses = {
+    'group-1': const RadioStationsResponse(
+      stations: [
+        RadioStation(
+          title: 'BBC Radio 4',
+          uri: 'http://example.com/r4',
+          metadata: 'meta-4',
+        ),
+      ],
+    ),
+  };
+
+  Object? sonosGroupsError;
+  Object? sonosGroupStationsError;
+
+  /// Error shared by the play/radio/stop control calls.
+  Object? sonosControlError;
+  Object? setSonosGroupVolumeError;
+
+  /// The volume the fake acknowledges for a volume PUT, which may
+  /// differ from the requested value.
+  int acknowledgedGroupVolume = 42;
+
+  int getSonosGroupsCalls = 0;
+  int getSonosGroupRadioStationsCalls = 0;
+
+  String? lastStationsGroupId;
+  String? lastPlayGroupId;
+  String? lastPlayUri;
+  String? lastPlayMetadata;
+  String? lastRadioGroupId;
+  String? lastRadioName;
+  String? lastStopGroupId;
+  String? lastVolumeGroupId;
+  int? lastVolumeRequested;
 
   Object? discoverSonosError;
   Object? connectHueError;
@@ -105,34 +157,79 @@ class _FakeServicesApi implements ServicesApi {
   }
 
   @override
-  Future<SonosGroupsResponse> getSonosGroups() => throw UnimplementedError();
+  Future<SonosGroupsResponse> getSonosGroups() {
+    getSonosGroupsCalls++;
+    if (sonosGroupsError != null) return Future.error(sonosGroupsError!);
+    return Future.value(sonosGroupsResponse);
+  }
 
   @override
   Future<ServiceMessageResponse> playSonosGroup(
     String groupId, {
     required String uri,
     String metadata = '',
-  }) => throw UnimplementedError();
+  }) {
+    lastPlayGroupId = groupId;
+    lastPlayUri = uri;
+    lastPlayMetadata = metadata;
+    if (sonosControlError != null) return Future.error(sonosControlError!);
+    return Future.value(
+      const ServiceMessageResponse(message: 'playback started'),
+    );
+  }
 
   @override
-  Future<ServiceMessageResponse> stopSonosGroup(String groupId) =>
-      throw UnimplementedError();
+  Future<ServiceMessageResponse> stopSonosGroup(String groupId) {
+    lastStopGroupId = groupId;
+    if (sonosControlError != null) return Future.error(sonosControlError!);
+    return Future.value(
+      const ServiceMessageResponse(message: 'playback stopped'),
+    );
+  }
 
   @override
   Future<SonosGroupVolumeResponse> setSonosGroupVolume(
     String groupId,
     int volume,
-  ) => throw UnimplementedError();
+  ) {
+    lastVolumeGroupId = groupId;
+    lastVolumeRequested = volume;
+    if (setSonosGroupVolumeError != null) {
+      return Future.error(setSonosGroupVolumeError!);
+    }
+    return Future.value(
+      SonosGroupVolumeResponse(
+        message: 'group volume updated',
+        volume: acknowledgedGroupVolume,
+      ),
+    );
+  }
 
   @override
   Future<ServiceMessageResponse> playSonosGroupRadio(
     String groupId,
     String name,
-  ) => throw UnimplementedError();
+  ) {
+    lastRadioGroupId = groupId;
+    lastRadioName = name;
+    if (sonosControlError != null) return Future.error(sonosControlError!);
+    return Future.value(
+      const ServiceMessageResponse(message: 'radio playback started'),
+    );
+  }
 
   @override
-  Future<RadioStationsResponse> getSonosGroupRadioStations(String groupId) =>
-      throw UnimplementedError();
+  Future<RadioStationsResponse> getSonosGroupRadioStations(String groupId) {
+    getSonosGroupRadioStationsCalls++;
+    lastStationsGroupId = groupId;
+    if (sonosGroupStationsError != null) {
+      return Future.error(sonosGroupStationsError!);
+    }
+    return Future.value(
+      sonosGroupStationsResponses[groupId] ??
+          const RadioStationsResponse(stations: []),
+    );
+  }
 
   @override
   Future<HueStatus> connectHue() {
@@ -352,5 +449,154 @@ void main() {
       expect(controller.hueError, isNull);
       expect(controller.kasaError, isNull);
     });
+  });
+
+  group('ServicesController Sonos controls', () {
+    test('load selects the first group and loads its stations', () async {
+      final api = _FakeServicesApi();
+      final controller = ServicesController(api);
+
+      await controller.load();
+
+      expect(api.getSonosGroupsCalls, 1);
+      expect(controller.sonosGroups, hasLength(2));
+      expect(controller.selectedSonosGroupId, 'group-1');
+      expect(api.lastStationsGroupId, 'group-1');
+      expect(
+        controller.sonosGroupStations?.stations.single.title,
+        'BBC Radio 4',
+      );
+      expect(controller.sonosControlError, isNull);
+    });
+
+    test(
+      'selectSonosGroup switches the group and reloads its stations',
+      () async {
+        final api = _FakeServicesApi();
+        final controller = ServicesController(api);
+        await controller.load();
+
+        await controller.selectSonosGroup('group-2');
+
+        expect(controller.selectedSonosGroupId, 'group-2');
+        expect(api.lastStationsGroupId, 'group-2');
+        expect(api.getSonosGroupRadioStationsCalls, 2);
+        expect(controller.sonosGroupStations?.stations, isEmpty);
+
+        // Re-selecting the current group is a no-op.
+        await controller.selectSonosGroup('group-2');
+        expect(api.getSonosGroupRadioStationsCalls, 2);
+      },
+    );
+
+    test(
+      'the play, radio, and stop controls dispatch to the selected group',
+      () async {
+        final api = _FakeServicesApi();
+        final controller = ServicesController(api);
+        await controller.load();
+
+        await controller.playSonosRadio('BBC Radio 4');
+        expect(api.lastRadioGroupId, 'group-1');
+        expect(api.lastRadioName, 'BBC Radio 4');
+
+        const station = RadioStation(
+          title: 'BBC Radio 4',
+          uri: 'http://example.com/r4',
+          metadata: 'meta-4',
+        );
+        await controller.playSonosStream(station);
+        expect(api.lastPlayGroupId, 'group-1');
+        expect(api.lastPlayUri, 'http://example.com/r4');
+        expect(api.lastPlayMetadata, 'meta-4');
+
+        await controller.stopSonosGroup();
+        expect(api.lastStopGroupId, 'group-1');
+        expect(controller.sonosControlError, isNull);
+      },
+    );
+
+    test(
+      'a failing control records the inline error; a later success clears it',
+      () async {
+        final api = _FakeServicesApi();
+        final controller = ServicesController(api);
+        await controller.load();
+
+        api.sonosControlError = const HttpException(
+          'API request failed (500): speaker unreachable',
+        );
+        await controller.stopSonosGroup();
+        expect(controller.sonosControlError, contains('500'));
+
+        api.sonosControlError = null;
+        await controller.playSonosRadio('BBC Radio 4');
+        expect(controller.sonosControlError, isNull);
+      },
+    );
+
+    test('the volume control settles on the acknowledged volume', () async {
+      final api = _FakeServicesApi()..acknowledgedGroupVolume = 33;
+      final controller = ServicesController(api);
+      await controller.load();
+
+      await controller.setSonosGroupVolume(80);
+
+      expect(api.lastVolumeGroupId, 'group-1');
+      expect(api.lastVolumeRequested, 80);
+      expect(controller.sonosGroupVolume, 33);
+      expect(controller.sonosControlError, isNull);
+    });
+
+    test('a failing volume call keeps the last acknowledged volume', () async {
+      final api = _FakeServicesApi();
+      final controller = ServicesController(api);
+      await controller.load();
+
+      await controller.setSonosGroupVolume(50);
+      expect(controller.sonosGroupVolume, 42);
+
+      api.setSonosGroupVolumeError = const HttpException(
+        'API request failed (500)',
+      );
+      await controller.setSonosGroupVolume(90);
+
+      expect(api.lastVolumeRequested, 90);
+      expect(controller.sonosControlError, contains('500'));
+      expect(controller.sonosGroupVolume, 42);
+    });
+
+    test(
+      'a failing groups load records the error and clears the selection',
+      () async {
+        final api = _FakeServicesApi()
+          ..sonosGroupsError = const HttpException('API request failed (503)');
+        final controller = ServicesController(api);
+
+        await controller.load();
+
+        expect(controller.sonosControlError, contains('503'));
+        expect(controller.sonosGroups, isEmpty);
+        expect(controller.selectedSonosGroupId, isNull);
+        expect(controller.sonosGroupStations, isNull);
+      },
+    );
+
+    test(
+      'a failing stations load records the error but keeps the group',
+      () async {
+        final api = _FakeServicesApi()
+          ..sonosGroupStationsError = const HttpException(
+            'API request failed (500)',
+          );
+        final controller = ServicesController(api);
+
+        await controller.load();
+
+        expect(controller.selectedSonosGroupId, 'group-1');
+        expect(controller.sonosGroupStations, isNull);
+        expect(controller.sonosControlError, contains('500'));
+      },
+    );
   });
 }

@@ -7,6 +7,7 @@ import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_station.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_stations_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_group.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_groups_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_status.dart';
@@ -51,16 +52,63 @@ class _FakeServicesApi implements ServicesApi {
     ],
   );
 
+  SonosGroupsResponse sonosGroupsResponse = const SonosGroupsResponse(
+    groups: [
+      SonosGroup(
+        id: 'group-1',
+        coordinatorId: 'R:1',
+        members: [SonosGroupMember(speakerId: 'R:1', name: 'Kitchen')],
+      ),
+      SonosGroup(
+        id: 'group-2',
+        coordinatorId: 'R:2',
+        members: [SonosGroupMember(speakerId: 'R:2', name: 'Office')],
+      ),
+    ],
+  );
+  RadioStationsResponse sonosGroupStationsResponse =
+      const RadioStationsResponse(
+        stations: [
+          RadioStation(
+            title: 'BBC Radio 4',
+            uri: 'http://example.com/r4',
+            metadata: 'meta-4',
+          ),
+        ],
+      );
+
   Object? sonosError;
   Object? hueError;
   Object? kasaError;
   Object? chromecastError;
   Object? audioError;
+  Object? sonosGroupsError;
+  Object? sonosGroupStationsError;
+
+  /// Error shared by the Sonos play/radio/stop control calls.
+  Object? sonosControlError;
+  Object? setSonosGroupVolumeError;
+
+  /// The volume the fake acknowledges for a group volume PUT.
+  int acknowledgedGroupVolume = 33;
 
   int discoverSonosCalls = 0;
   int connectHueCalls = 0;
   int connectKasaCalls = 0;
   int discoverChromecastCalls = 0;
+  int playSonosCalls = 0;
+  int radioSonosCalls = 0;
+  int stopSonosCalls = 0;
+  int setSonosGroupVolumeCalls = 0;
+
+  String? lastPlayGroupId;
+  String? lastPlayUri;
+  String? lastPlayMetadata;
+  String? lastRadioGroupId;
+  String? lastRadioName;
+  String? lastStopGroupId;
+  String? lastVolumeGroupId;
+  int? lastVolumeRequested;
 
   @override
   Future<SonosResponse> getSonos() {
@@ -75,34 +123,77 @@ class _FakeServicesApi implements ServicesApi {
   }
 
   @override
-  Future<SonosGroupsResponse> getSonosGroups() => throw UnimplementedError();
+  Future<SonosGroupsResponse> getSonosGroups() {
+    if (sonosGroupsError != null) return Future.error(sonosGroupsError!);
+    return Future.value(sonosGroupsResponse);
+  }
 
   @override
   Future<ServiceMessageResponse> playSonosGroup(
     String groupId, {
     required String uri,
     String metadata = '',
-  }) => throw UnimplementedError();
+  }) {
+    playSonosCalls++;
+    lastPlayGroupId = groupId;
+    lastPlayUri = uri;
+    lastPlayMetadata = metadata;
+    if (sonosControlError != null) return Future.error(sonosControlError!);
+    return Future.value(
+      const ServiceMessageResponse(message: 'playback started'),
+    );
+  }
 
   @override
-  Future<ServiceMessageResponse> stopSonosGroup(String groupId) =>
-      throw UnimplementedError();
+  Future<ServiceMessageResponse> stopSonosGroup(String groupId) {
+    stopSonosCalls++;
+    lastStopGroupId = groupId;
+    if (sonosControlError != null) return Future.error(sonosControlError!);
+    return Future.value(
+      const ServiceMessageResponse(message: 'playback stopped'),
+    );
+  }
 
   @override
   Future<SonosGroupVolumeResponse> setSonosGroupVolume(
     String groupId,
     int volume,
-  ) => throw UnimplementedError();
+  ) {
+    setSonosGroupVolumeCalls++;
+    lastVolumeGroupId = groupId;
+    lastVolumeRequested = volume;
+    if (setSonosGroupVolumeError != null) {
+      return Future.error(setSonosGroupVolumeError!);
+    }
+    return Future.value(
+      SonosGroupVolumeResponse(
+        message: 'group volume updated',
+        volume: acknowledgedGroupVolume,
+      ),
+    );
+  }
 
   @override
   Future<ServiceMessageResponse> playSonosGroupRadio(
     String groupId,
     String name,
-  ) => throw UnimplementedError();
+  ) {
+    radioSonosCalls++;
+    lastRadioGroupId = groupId;
+    lastRadioName = name;
+    if (sonosControlError != null) return Future.error(sonosControlError!);
+    return Future.value(
+      const ServiceMessageResponse(message: 'radio playback started'),
+    );
+  }
 
   @override
-  Future<RadioStationsResponse> getSonosGroupRadioStations(String groupId) =>
-      throw UnimplementedError();
+  Future<RadioStationsResponse> getSonosGroupRadioStations(String groupId) {
+    if (sonosGroupStationsError != null) {
+      return Future.error(sonosGroupStationsError!);
+    }
+    return Future.value(sonosGroupStationsResponse);
+  }
 
   @override
   Future<HueStatus> getHue() {
@@ -203,7 +294,7 @@ class _FakeServicesApi implements ServicesApi {
 /// Pumps the services screen on a tall viewport so every section is
 /// visible without scrolling.
 Future<void> _pumpScreen(WidgetTester tester, _FakeServicesApi api) async {
-  tester.view.physicalSize = const Size(1000, 2200);
+  tester.view.physicalSize = const Size(1000, 3200);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
@@ -289,4 +380,90 @@ void main() {
     expect(api.discoverSonosCalls, 1);
     expect(api.discoverChromecastCalls, 1);
   });
+
+  testWidgets(
+    'the Sonos controls dispatch play, radio, and stop to the selected group',
+    (tester) async {
+      final api = _FakeServicesApi();
+      await _pumpScreen(tester, api);
+
+      // The first group is selected automatically and its stations
+      // are listed.
+      expect(find.text('Kitchen'), findsOneWidget);
+      expect(find.text('BBC Radio 4'), findsOneWidget);
+
+      // Tapping a station plays it through Sonos's radio catalogue.
+      await tester.tap(find.text('BBC Radio 4'));
+      await tester.pumpAndSettle();
+
+      expect(api.radioSonosCalls, 1);
+      expect(api.lastRadioGroupId, 'group-1');
+      expect(api.lastRadioName, 'BBC Radio 4');
+
+      // The trailing action plays the station's stream URI directly.
+      await tester.tap(find.byTooltip('Play BBC Radio 4 stream'));
+      await tester.pumpAndSettle();
+
+      expect(api.playSonosCalls, 1);
+      expect(api.lastPlayGroupId, 'group-1');
+      expect(api.lastPlayUri, 'http://example.com/r4');
+      expect(api.lastPlayMetadata, 'meta-4');
+
+      await tester.tap(find.text('Stop'));
+      await tester.pumpAndSettle();
+
+      expect(api.stopSonosCalls, 1);
+      expect(api.lastStopGroupId, 'group-1');
+    },
+  );
+
+  testWidgets('the volume slider settles on the acknowledged volume', (
+    tester,
+  ) async {
+    final api = _FakeServicesApi();
+    await _pumpScreen(tester, api);
+
+    final slider = find.descendant(
+      of: _section('Sonos'),
+      matching: find.byType(Slider),
+    );
+
+    await tester.drag(slider, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+
+    expect(api.setSonosGroupVolumeCalls, 1);
+    expect(api.lastVolumeGroupId, 'group-1');
+    expect(api.lastVolumeRequested, isNotNull);
+
+    // The slider settles to the volume the server acknowledged, not
+    // the requested value.
+    expect(tester.widget<Slider>(slider).value, 33);
+  });
+
+  testWidgets(
+    'a failing Sonos control shows an inline error without affecting the others',
+    (tester) async {
+      final api = _FakeServicesApi()
+        ..sonosControlError = const HttpException(
+          'API request failed (500): speaker unreachable',
+        );
+      await _pumpScreen(tester, api);
+
+      await tester.tap(find.text('Stop'));
+      await tester.pumpAndSettle();
+
+      expect(api.stopSonosCalls, 1);
+      expect(
+        find.descendant(
+          of: _section('Sonos'),
+          matching: find.textContaining('500'),
+        ),
+        findsOneWidget,
+      );
+
+      // The control failure does not mark the service unavailable,
+      // and the other sections are untouched.
+      expect(find.text('Connected'), findsNWidgets(4));
+    },
+  );
 }

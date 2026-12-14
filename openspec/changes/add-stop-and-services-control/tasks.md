@@ -19,7 +19,7 @@
 
 ## 2. Manual controls
 
-- [ ] 2.1 Sonos section: group play, stop, volume slider (acknowledge
+- [x] 2.1 Sonos section: group play, stop, volume slider (acknowledge
       based), and radio playback with station list. Verify with widget
       tests: controls dispatch the right calls and reflect acknowledged
       responses; a failing call shows an inline error

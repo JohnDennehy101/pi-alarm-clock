@@ -1,8 +1,11 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_station.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_stations_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_group.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/service_message_response.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/interfaces/services_api.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status_response.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_status.dart';
@@ -21,11 +24,21 @@ class ServicesController extends ChangeNotifier {
   ChromecastStatusResponse? _chromecastStatus;
   RadioStationsResponse? _audioStations;
 
+  List<SonosGroup> _sonosGroups = const [];
+  String? _selectedSonosGroupId;
+  RadioStationsResponse? _sonosGroupStations;
+  int? _sonosGroupVolume;
+  bool _isLoadingSonosStations = false;
+
   String? _sonosError;
   String? _hueError;
   String? _kasaError;
   String? _chromecastError;
   String? _audioError;
+
+  /// The last error from a Sonos control action (groups, stations,
+  /// play, stop, volume), shown against the Sonos section.
+  String? _sonosControlError;
 
   bool _isLoading = false;
 
@@ -35,11 +48,28 @@ class ServicesController extends ChangeNotifier {
   ChromecastStatusResponse? get chromecastStatus => _chromecastStatus;
   RadioStationsResponse? get audioStations => _audioStations;
 
+  /// The Sonos groups available for manual control.
+  List<SonosGroup> get sonosGroups => _sonosGroups;
+
+  /// The group the manual controls act on, auto-selected on load.
+  String? get selectedSonosGroupId => _selectedSonosGroupId;
+
+  /// The selected group's radio stations, for radio playback.
+  RadioStationsResponse? get sonosGroupStations => _sonosGroupStations;
+
+  /// The last volume the server acknowledged for the selected group.
+  int? get sonosGroupVolume => _sonosGroupVolume;
+
+  bool get isLoadingSonosStations => _isLoadingSonosStations;
+
   String? get sonosError => _sonosError;
   String? get hueError => _hueError;
   String? get kasaError => _kasaError;
   String? get chromecastError => _chromecastError;
   String? get audioError => _audioError;
+
+  /// The last error from a Sonos control action, if any.
+  String? get sonosControlError => _sonosControlError;
 
   bool get isLoading => _isLoading;
 
@@ -53,6 +83,7 @@ class ServicesController extends ChangeNotifier {
     _kasaError = null;
     _chromecastError = null;
     _audioError = null;
+    _sonosControlError = null;
 
     notifyListeners();
 
@@ -62,6 +93,7 @@ class ServicesController extends ChangeNotifier {
       _loadKasa(),
       _loadChromecast(),
       _loadAudioStations(),
+      _loadSonosGroups(),
     ]);
 
     _isLoading = false;
@@ -77,6 +109,78 @@ class ServicesController extends ChangeNotifier {
     } catch (error) {
       _sonosStatus = null;
       _sonosError = error.toString();
+    }
+
+    notifyListeners();
+  }
+
+  /// Switch the controlled Sonos group and load its radio stations.
+  Future<void> selectSonosGroup(String groupId) async {
+    if (groupId == _selectedSonosGroupId) return;
+
+    _selectedSonosGroupId = groupId;
+    _sonosGroupVolume = null;
+    _sonosGroupStations = null;
+    _sonosControlError = null;
+
+    notifyListeners();
+
+    await _loadSonosGroupStations();
+  }
+
+  /// Play [stationName] on the selected group through Sonos's radio
+  /// catalogue, the same path a radio alarm takes.
+  Future<void> playSonosRadio(String stationName) {
+    return _runSonosControl((groupId) {
+      return _servicesApi.playSonosGroupRadio(groupId, stationName);
+    });
+  }
+
+  /// Play [station]'s stream URI directly on the selected group.
+  Future<void> playSonosStream(RadioStation station) {
+    return _runSonosControl((groupId) {
+      return _servicesApi.playSonosGroup(
+        groupId,
+        uri: station.uri,
+        metadata: station.metadata,
+      );
+    });
+  }
+
+  /// Stop playback on the selected group.
+  Future<void> stopSonosGroup() {
+    return _runSonosControl((groupId) => _servicesApi.stopSonosGroup(groupId));
+  }
+
+  /// Set the selected group's volume and settle on the volume the
+  /// server acknowledged, not the requested value — the speakers are
+  /// shared with other household users.
+  Future<void> setSonosGroupVolume(int volume) async {
+    final groupId = _selectedSonosGroupId;
+    if (groupId == null) return;
+
+    try {
+      final response = await _servicesApi.setSonosGroupVolume(groupId, volume);
+      _sonosGroupVolume = response.volume;
+      _sonosControlError = null;
+    } catch (error) {
+      _sonosControlError = error.toString();
+    }
+
+    notifyListeners();
+  }
+
+  Future<void> _runSonosControl(
+    Future<ServiceMessageResponse> Function(String groupId) action,
+  ) async {
+    final groupId = _selectedSonosGroupId;
+    if (groupId == null) return;
+
+    try {
+      await action(groupId);
+      _sonosControlError = null;
+    } catch (error) {
+      _sonosControlError = error.toString();
     }
 
     notifyListeners();
@@ -164,5 +268,57 @@ class ServicesController extends ChangeNotifier {
       _audioStations = null;
       _audioError = error.toString();
     }
+  }
+
+  Future<void> _loadSonosGroups() async {
+    try {
+      _sonosGroups = (await _servicesApi.getSonosGroups()).groups;
+    } catch (error) {
+      _sonosGroups = const [];
+      _selectedSonosGroupId = null;
+      _sonosGroupStations = null;
+      _sonosGroupVolume = null;
+      _sonosControlError = error.toString();
+      return;
+    }
+
+    // Keep the selection while the group still exists; otherwise
+    // fall back to the first group so the controls stay usable.
+    final selectionStillValid = _sonosGroups.any(
+      (group) => group.id == _selectedSonosGroupId,
+    );
+    if (!selectionStillValid) {
+      _selectedSonosGroupId = _sonosGroups.isEmpty
+          ? null
+          : _sonosGroups.first.id;
+      _sonosGroupVolume = null;
+    }
+
+    if (_selectedSonosGroupId == null) {
+      _sonosGroupStations = null;
+      return;
+    }
+
+    await _loadSonosGroupStations();
+  }
+
+  Future<void> _loadSonosGroupStations() async {
+    final groupId = _selectedSonosGroupId;
+    if (groupId == null) return;
+
+    _isLoadingSonosStations = true;
+    notifyListeners();
+
+    try {
+      _sonosGroupStations = await _servicesApi.getSonosGroupRadioStations(
+        groupId,
+      );
+    } catch (error) {
+      _sonosGroupStations = null;
+      _sonosControlError = error.toString();
+    }
+
+    _isLoadingSonosStations = false;
+    notifyListeners();
   }
 }
