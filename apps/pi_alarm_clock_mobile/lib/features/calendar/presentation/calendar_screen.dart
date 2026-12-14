@@ -6,13 +6,17 @@ import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/adv
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/day_section.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/entry_section.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/image_config_section.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/video_render_section.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 
 /// The calendar screen: the day view for the selected date with a
 /// date browser, the pinned entry for that date, the advent
-/// assignment ledger, and the advent image directory. Edits are
-/// acknowledge-based — each one dispatches through the controller
-/// and the screen renders whatever the server acknowledged.
+/// assignment ledger, the advent image directory, and the seasonal
+/// video render. Edits are acknowledge-based — each one dispatches
+/// through the controller and the screen renders whatever the server
+/// acknowledged. The render's status polling pauses while the app is
+/// not in the foreground and resumes from the status endpoint on
+/// return.
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
 
@@ -20,16 +24,45 @@ class CalendarScreen extends StatefulWidget {
   State<CalendarScreen> createState() => _CalendarScreenState();
 }
 
-class _CalendarScreenState extends State<CalendarScreen> {
+class _CalendarScreenState extends State<CalendarScreen>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
 
+    WidgetsBinding.instance.addObserver(this);
+
     // Loading notifies listeners, which is unsafe during the first
-    // build; defer it to the first frame.
+    // build; defer it to the first frame. The load also adopts a
+    // render that is still in flight, so reopening the app mid-render
+    // resumes showing the status.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<CalendarController>().load();
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// The render keeps running server-side while the app is not in
+  /// the foreground, so the status polling pauses in the background
+  /// and resumes from the status endpoint on return.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final controller = context.read<CalendarController>();
+
+    switch (state) {
+      case AppLifecycleState.resumed:
+        controller.resumeVideoPolling();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        controller.pauseVideoPolling();
+    }
   }
 
   @override
@@ -89,6 +122,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
                         ],
                       ],
                     ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: VideoRenderSection(
+                status: controller.videoStatus,
+                error: controller.videoError,
+                onRender: () => controller.renderVideo(),
+              ),
             ),
           ],
         ),

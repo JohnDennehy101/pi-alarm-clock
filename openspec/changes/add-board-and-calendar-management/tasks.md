@@ -27,7 +27,7 @@
       list and per-date assignment, and image config editing. Verify
       with widget tests covering dispatch, acknowledged state, and
       error states
-- [ ] 2.3 Video render: trigger the render and poll the status endpoint
+- [x] 2.3 Video render: trigger the render and poll the status endpoint
       while the screen is visible, showing progress and completion or
       failure. Verify with controller unit tests: polling starts on
       trigger, stops on completion/failure or when the screen is not

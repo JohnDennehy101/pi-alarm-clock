@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
@@ -22,6 +23,19 @@ class _FakeCalendarApi implements CalendarApi {
   int assignmentCalls = 0;
 
   final requestedDates = <String?>[];
+
+  /// The statuses the fake answers render-status polls with, in
+  /// order; the last one repeats once the list runs out.
+  List<CalendarVideoStatus> videoStatuses = const [];
+
+  Object? videoRenderError;
+  Object? videoStatusError;
+
+  int videoRenderCalls = 0;
+  int videoStatusCalls = 0;
+
+  String? lastVideoPanel;
+  String? lastVideoDate;
 
   @override
   Future<CalendarConfigSettings> getConfig() async {
@@ -80,13 +94,45 @@ class _FakeCalendarApi implements CalendarApi {
 
   @override
   Future<CalendarVideoRender> renderVideo({String? panel, String? date}) {
-    throw UnimplementedError();
+    videoRenderCalls++;
+    lastVideoPanel = panel;
+    lastVideoDate = date;
+
+    if (videoRenderError != null) return Future.error(videoRenderError!);
+
+    return Future.value(
+      const CalendarVideoRender(
+        panel: 'calendar.reveal',
+        url: 'http://server/videos/clip.mp4',
+      ),
+    );
   }
 
   @override
   Future<CalendarVideoStatus> getVideoStatus({String? panel, String? date}) {
-    throw UnimplementedError();
+    videoStatusCalls++;
+    lastVideoPanel = panel;
+    lastVideoDate = date;
+
+    if (videoStatusError != null) return Future.error(videoStatusError!);
+
+    if (videoStatuses.isEmpty) throw UnimplementedError();
+
+    final index = videoStatusCalls <= videoStatuses.length
+        ? videoStatusCalls - 1
+        : videoStatuses.length - 1;
+
+    return Future.value(videoStatuses[index]);
   }
+}
+
+CalendarVideoStatus _videoStatus(String state) {
+  return CalendarVideoStatus(
+    panel: 'calendar.reveal',
+    date: '2025-12-24',
+    url: 'http://server/videos/clip.mp4',
+    state: state,
+  );
 }
 
 const _config = CalendarConfigSettings(
@@ -172,5 +218,210 @@ void main() {
 
     expect(controller.day, isNull);
     expect(controller.actionError, contains('bad date'));
+  });
+
+  group('video render', () {
+    const interval = Duration(seconds: 5);
+
+    test(
+      'triggering the render dispatches it and polls the status endpoint',
+      () {
+        fakeAsync((async) {
+          final api = _FakeCalendarApi()
+            ..videoStatuses = [_videoStatus('encoding')];
+          final controller = CalendarController(
+            api,
+            videoPollInterval: interval,
+          );
+
+          controller.renderVideo(panel: 'calendar.reveal', date: '2025-12-24');
+          async.flushMicrotasks();
+
+          expect(api.videoRenderCalls, 1);
+          expect(api.lastVideoPanel, 'calendar.reveal');
+          expect(api.lastVideoDate, '2025-12-24');
+          expect(api.videoStatusCalls, 1);
+          expect(api.lastVideoPanel, 'calendar.reveal');
+          expect(api.lastVideoDate, '2025-12-24');
+          expect(controller.videoStatus?.state, 'encoding');
+          expect(controller.isPollingVideoStatus, isTrue);
+
+          async.elapse(interval);
+
+          expect(api.videoStatusCalls, 2);
+          expect(controller.isPollingVideoStatus, isTrue);
+        });
+      },
+    );
+
+    test('polling stops once the status reports the clip ready', () {
+      fakeAsync((async) {
+        final api = _FakeCalendarApi()..videoStatuses = [_videoStatus('ready')];
+        final controller = CalendarController(api, videoPollInterval: interval);
+
+        controller.renderVideo();
+        async.flushMicrotasks();
+
+        expect(api.videoStatusCalls, 1);
+        expect(controller.videoStatus?.state, 'ready');
+        expect(controller.isPollingVideoStatus, isFalse);
+
+        async.elapse(const Duration(minutes: 1));
+
+        expect(api.videoStatusCalls, 1);
+      });
+    });
+
+    test('a failing status poll records the error and stops polling', () {
+      fakeAsync((async) {
+        final api = _FakeCalendarApi()
+          ..videoStatusError = const HttpException('server offline');
+        final controller = CalendarController(api, videoPollInterval: interval);
+
+        controller.renderVideo();
+        async.flushMicrotasks();
+
+        expect(api.videoStatusCalls, 1);
+        expect(controller.videoError, contains('server offline'));
+        expect(controller.isPollingVideoStatus, isFalse);
+
+        async.elapse(const Duration(minutes: 1));
+
+        expect(api.videoStatusCalls, 1);
+      });
+    });
+
+    test('a failing trigger records the error and never polls', () {
+      fakeAsync((async) {
+        final api = _FakeCalendarApi()
+          ..videoRenderError = const HttpException(
+            'API request failed (400): bogus panel',
+          );
+        final controller = CalendarController(api, videoPollInterval: interval);
+
+        controller.renderVideo();
+        async.flushMicrotasks();
+
+        expect(api.videoRenderCalls, 1);
+        expect(api.videoStatusCalls, 0);
+        expect(controller.videoError, contains('bogus panel'));
+        expect(controller.isPollingVideoStatus, isFalse);
+      });
+    });
+
+    test(
+      'pausing stops the polling and resuming restarts it from the status',
+      () {
+        fakeAsync((async) {
+          final api = _FakeCalendarApi()
+            ..videoStatuses = [_videoStatus('encoding'), _videoStatus('ready')];
+          final controller = CalendarController(
+            api,
+            videoPollInterval: interval,
+          );
+
+          controller.renderVideo();
+          async.flushMicrotasks();
+          expect(api.videoStatusCalls, 1);
+
+          controller.pauseVideoPolling();
+          expect(controller.isPollingVideoStatus, isFalse);
+
+          async.elapse(const Duration(minutes: 1));
+          expect(api.videoStatusCalls, 1);
+
+          // The resumed poll reads the status endpoint afresh, and the
+          // clip finished while the screen was away.
+          controller.resumeVideoPolling();
+          async.flushMicrotasks();
+
+          expect(api.videoStatusCalls, 2);
+          expect(controller.videoStatus?.state, 'ready');
+          expect(controller.isPollingVideoStatus, isFalse);
+        });
+      },
+    );
+
+    test('resuming does nothing once the clip is ready or never triggered', () {
+      fakeAsync((async) {
+        final api = _FakeCalendarApi()..videoStatuses = [_videoStatus('ready')];
+        final controller = CalendarController(api, videoPollInterval: interval);
+
+        controller.resumeVideoPolling();
+        async.flushMicrotasks();
+        expect(api.videoStatusCalls, 0);
+
+        controller.renderVideo();
+        async.flushMicrotasks();
+        expect(controller.videoStatus?.state, 'ready');
+
+        controller.resumeVideoPolling();
+        async.flushMicrotasks();
+        expect(api.videoStatusCalls, 1);
+      });
+    });
+
+    test('load adopts an in-flight render and keeps polling it', () {
+      fakeAsync((async) {
+        final api = _FakeCalendarApi(
+          config: _config,
+          day: _day,
+          assignments: const {},
+        )..videoStatuses = [_videoStatus('encoding')];
+        final controller = CalendarController(api, videoPollInterval: interval);
+
+        controller.load();
+        async.flushMicrotasks();
+
+        expect(controller.config, same(_config));
+        expect(controller.videoStatus?.state, 'encoding');
+        expect(controller.isPollingVideoStatus, isTrue);
+
+        async.elapse(interval);
+
+        expect(api.videoStatusCalls, 2);
+      });
+    });
+
+    test('load adopts a finished render without polling it', () {
+      fakeAsync((async) {
+        final api = _FakeCalendarApi(
+          config: _config,
+          day: _day,
+          assignments: const {},
+        )..videoStatuses = [_videoStatus('ready')];
+        final controller = CalendarController(api, videoPollInterval: interval);
+
+        controller.load();
+        async.flushMicrotasks();
+
+        expect(controller.videoStatus?.state, 'ready');
+        expect(controller.isPollingVideoStatus, isFalse);
+
+        async.elapse(const Duration(minutes: 1));
+
+        expect(api.videoStatusCalls, 1);
+      });
+    });
+
+    test('a failing render status check does not taint the load', () {
+      fakeAsync((async) {
+        final api = _FakeCalendarApi(
+          config: _config,
+          day: _day,
+          assignments: const {},
+        )..videoStatusError = const HttpException('server offline');
+        final controller = CalendarController(api, videoPollInterval: interval);
+
+        controller.load();
+        async.flushMicrotasks();
+
+        expect(controller.error, isNull);
+        expect(controller.config, same(_config));
+        expect(controller.videoStatus, isNull);
+        expect(controller.videoError, isNull);
+        expect(controller.isPollingVideoStatus, isFalse);
+      });
+    });
   });
 }
