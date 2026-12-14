@@ -36,15 +36,20 @@
       the largest element, with the date, the next alarm, and the
       device status beneath it in descending prominence. Verify with
       widget tests: the clock renders as the dominant element with the
-      remaining sections in order, and pull-to-refresh still works
+      remaining sections in order, all five device status tiles (Pi,
+      Sonos, Hue, Kasa, Chromecast) are shown, and pull-to-refresh
+      still works
 - [ ] 3.2 Make a firing alarm take over the home screen: while an alarm
       fires, the screen shows the alarm's name and time with a dominant
       full-width stop control and the existing expandable per-service
-      rows, keeping the one-tap stop and per-service outcomes. Verify
-      with widget tests: the takeover replaces the dashboard content
-      while firing and restores it after, one tap dispatches every
-      stop call, and expanding still exposes per-service stops with
-      their own outcomes
+      rows, keeping the one-tap stop and per-service outcomes. The
+      takeover ends when every service the alarm controls has stopped,
+      and remains while any is still running. Verify with widget tests:
+      the takeover replaces the dashboard content while firing and
+      restores it after, one tap dispatches every stop call, expanding
+      still exposes per-service stops with their own outcomes, stopping
+      everything dismisses the takeover within the fire window, and a
+      partial stop keeps it up
 
 ## 4. Services declutter
 

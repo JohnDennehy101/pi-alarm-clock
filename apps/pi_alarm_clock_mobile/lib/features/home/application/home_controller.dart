@@ -8,6 +8,8 @@ import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/interfaces/services_api.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status_response.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_status.dart';
 
 /// Shortest fire window the app treats as firing. The window is
 /// display-only heuristics; erring toward showing the stop control
@@ -40,12 +42,16 @@ class HomeController extends ChangeNotifier {
   HealthStatus? _healthStatus;
   SonosResponse? _sonosResponse;
   HueStatus? _hueStatus;
+  KasaStatus? _kasaStatus;
+  ChromecastStatusResponse? _chromecastResponse;
   List<Alarm> _alarms = [];
   Alarm? _firingAlarm;
 
   String? _healthError;
   String? _sonosError;
   String? _hueError;
+  String? _kasaError;
+  String? _chromecastError;
   String? _alarmsError;
 
   bool _isLoading = false;
@@ -57,9 +63,17 @@ class HomeController extends ChangeNotifier {
   final Set<String> _stoppedTargetKeys = {};
   final Map<String, String> _stopTargetErrors = {};
 
+  /// Fire windows the user has fully stopped, keyed by alarm and
+  /// window start. The window itself stays open for the alarm's
+  /// longest duration, but once every service is stopped there is
+  /// nothing left to present.
+  final Map<String, DateTime> _dismissedFiringWindows = {};
+
   HealthStatus? get healthStatus => _healthStatus;
   SonosResponse? get sonosResponse => _sonosResponse;
   HueStatus? get hueStatus => _hueStatus;
+  KasaStatus? get kasaStatus => _kasaStatus;
+  ChromecastStatusResponse? get chromecastResponse => _chromecastResponse;
   List<Alarm> get alarms => List.unmodifiable(_alarms);
 
   /// The alarm whose fire window contains the current time, if any.
@@ -70,6 +84,8 @@ class HomeController extends ChangeNotifier {
   String? get healthError => _healthError;
   String? get sonosError => _sonosError;
   String? get hueError => _hueError;
+  String? get kasaError => _kasaError;
+  String? get chromecastError => _chromecastError;
   String? get alarmsError => _alarmsError;
 
   bool get isLoading => _isLoading;
@@ -107,6 +123,8 @@ class HomeController extends ChangeNotifier {
     _healthError = null;
     _sonosError = null;
     _hueError = null;
+    _kasaError = null;
+    _chromecastError = null;
     _alarmsError = null;
     _stopErrors = const [];
     _stoppingTargetKeys.clear();
@@ -115,7 +133,14 @@ class HomeController extends ChangeNotifier {
 
     notifyListeners();
 
-    await Future.wait([_loadHealth(), _loadSonos(), _loadHue(), _loadAlarms()]);
+    await Future.wait([
+      _loadHealth(),
+      _loadSonos(),
+      _loadHue(),
+      _loadKasa(),
+      _loadChromecast(),
+      _loadAlarms(),
+    ]);
 
     _updateFiringAlarm();
 
@@ -147,6 +172,7 @@ class HomeController extends ChangeNotifier {
 
     _stopErrors = errors;
     _isStopping = false;
+    _dismissFiringIfFullyStopped();
     notifyListeners();
   }
 
@@ -164,8 +190,40 @@ class HomeController extends ChangeNotifier {
     notifyListeners();
 
     await _stopTarget(alarm, target);
+    _dismissFiringIfFullyStopped();
 
     notifyListeners();
+  }
+
+  /// Ends the firing presentation once every service the firing alarm
+  /// controls has stopped, even though the fire window is still open:
+  /// nothing is running, so there is nothing left to stop. Stopping one
+  /// row at a time dismisses on the last one landing. Partial stops and
+  /// failures leave the presentation up.
+  void _dismissFiringIfFullyStopped() {
+    final alarm = _firingAlarm;
+    if (alarm == null) return;
+
+    final targets = _stopTargetsFor(alarm);
+    if (targets.isEmpty) return;
+    if (!targets.every((target) => _stoppedTargetKeys.contains(target.key))) {
+      return;
+    }
+
+    final start = _fireWindowStart(alarm, _clock());
+    if (start != null) {
+      _dismissedFiringWindows[_firingWindowKey(alarm, start)] = start;
+    }
+
+    _firingAlarm = null;
+    _stopErrors = const [];
+    _stoppingTargetKeys.clear();
+    _stoppedTargetKeys.clear();
+    _stopTargetErrors.clear();
+  }
+
+  String _firingWindowKey(Alarm alarm, DateTime start) {
+    return '${alarm.id}|${start.toIso8601String()}';
   }
 
   /// The services [alarm] controls that the stop control acts on. The
@@ -245,6 +303,22 @@ class HomeController extends ChangeNotifier {
     }
   }
 
+  Future<void> _loadKasa() async {
+    try {
+      _kasaStatus = await _servicesApi.getKasa();
+    } catch (error) {
+      _kasaError = error.toString();
+    }
+  }
+
+  Future<void> _loadChromecast() async {
+    try {
+      _chromecastResponse = await _servicesApi.getChromecast();
+    } catch (error) {
+      _chromecastError = error.toString();
+    }
+  }
+
   Future<void> _loadAlarms() async {
     try {
       _alarms = await _alarmApi.getAlarms();
@@ -256,28 +330,40 @@ class HomeController extends ChangeNotifier {
   void _updateFiringAlarm() {
     final now = _clock();
 
+    // Dismissals only need to outlive their own window; anything older
+    // can never match again.
+    _dismissedFiringWindows.removeWhere(
+      (_, start) => now.isAfter(start.add(const Duration(days: 2))),
+    );
+
     _firingAlarm = null;
 
     for (final alarm in _alarms) {
-      if (_isAlarmFiring(alarm, now)) {
-        _firingAlarm = alarm;
-        break;
+      final start = _fireWindowStart(alarm, now);
+
+      if (start == null) continue;
+      if (_dismissedFiringWindows.containsKey(_firingWindowKey(alarm, start))) {
+        continue;
       }
+
+      _firingAlarm = alarm;
+      break;
     }
   }
 
-  /// Whether [alarm] is enabled and [now] falls inside its fire window.
+  /// The start of [alarm]'s fire window containing [now], or null when
+  /// [now] is outside it or the alarm is not schedulable.
   ///
   /// The window starts at the alarm's fire time and lasts the longest
   /// of its configured action durations (gradual Sonos volume, gradual
   /// Hue brightness, Chromecast board display) or [_minimumFireWindow],
   /// whichever is longer. Schedule matching mirrors the server
   /// scheduler: a one-off alarm's fixed date, or any listed weekday.
-  bool _isAlarmFiring(Alarm alarm, DateTime now) {
-    if (!alarm.enabled) return false;
+  DateTime? _fireWindowStart(Alarm alarm, DateTime now) {
+    if (!alarm.enabled) return null;
 
     final parts = alarm.time.split(':');
-    if (parts.length != 2) return false;
+    if (parts.length != 2) return null;
 
     final hour = int.tryParse(parts[0]);
     final minute = int.tryParse(parts[1]);
@@ -288,7 +374,7 @@ class HomeController extends ChangeNotifier {
         hour > 23 ||
         minute < 0 ||
         minute > 59) {
-      return false;
+      return null;
     }
 
     final window = _fireWindow(alarm);
@@ -297,10 +383,10 @@ class HomeController extends ChangeNotifier {
       final date = alarm.date!;
       final start = DateTime(date.year, date.month, date.day, hour, minute);
 
-      return _withinFireWindow(start, window, now);
+      return _withinFireWindow(start, window, now) ? start : null;
     }
 
-    if (alarm.days.isEmpty) return false;
+    if (alarm.days.isEmpty) return null;
 
     final days = alarm.days.map((day) => day.toLowerCase()).toSet();
 
@@ -313,10 +399,10 @@ class HomeController extends ChangeNotifier {
 
       final start = DateTime(day.year, day.month, day.day, hour, minute);
 
-      if (_withinFireWindow(start, window, now)) return true;
+      if (_withinFireWindow(start, window, now)) return start;
     }
 
-    return false;
+    return null;
   }
 
   bool _withinFireWindow(DateTime start, Duration window, DateTime now) {

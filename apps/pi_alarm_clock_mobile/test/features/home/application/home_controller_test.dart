@@ -9,8 +9,11 @@ import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dar
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_status.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/interfaces/services_api.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status_response.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_stop_response.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_switch_response.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_status.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/service_message_response.dart';
 
 /// Fake [HomeApi] returning healthy statuses; the fire-window tests
@@ -55,11 +58,32 @@ class _FakeServicesApi implements ServicesApi {
   final List<String> stoppedPlugIds = [];
   final List<String> stoppedChromecastDeviceIds = [];
 
+  KasaStatus? kasaStatus;
+  ChromecastStatusResponse? chromecastResponse;
+
   Object? stopAudioError;
   Object? stopSonosGroupError;
   Object? turnHueOffError;
   Object? turnKasaPlugOffError;
   Object? stopChromecastError;
+  Object? getKasaError;
+  Object? getChromecastError;
+
+  @override
+  Future<KasaStatus> getKasa() async {
+    if (getKasaError != null) throw getKasaError!;
+    return kasaStatus ?? const KasaStatus(available: true, connected: true);
+  }
+
+  @override
+  Future<ChromecastStatusResponse> getChromecast() async {
+    if (getChromecastError != null) throw getChromecastError!;
+    return chromecastResponse ??
+        const ChromecastStatusResponse(
+          status: ChromecastStatus(available: true, connected: true),
+          devices: [],
+        );
+  }
 
   @override
   Future<ServiceMessageResponse> stopAudio() async {
@@ -172,6 +196,32 @@ Future<HomeController> _load({
 
   return controller;
 }
+
+const fullAlarm = Alarm(
+  id: 'alarm-1',
+  name: 'Wake up',
+  time: '07:45',
+  enabled: true,
+  days: ['monday'],
+  sonos: _defaultSonos,
+  hue: HueSettings(
+    enabled: true,
+    lightIds: ['light-1'],
+    startBrightness: 10,
+    brightness: 80,
+    gradualBrightness: false,
+    brightnessDuration: 10,
+  ),
+  kasa: KasaSettings(enabled: true, plugIds: ['plug-1', 'plug-2']),
+  chromecast: ChromecastSettings(
+    enabled: true,
+    deviceId: 'cast-1',
+    displayOffsetMinutes: 0,
+    displayDurationMinutes: 30,
+    boardTimeline: '',
+    boardIntro: '',
+  ),
+);
 
 void main() {
   // 2025-06-09 is a Monday.
@@ -317,32 +367,6 @@ void main() {
 
       return (controller: controller, services: services);
     }
-
-    const fullAlarm = Alarm(
-      id: 'alarm-1',
-      name: 'Wake up',
-      time: '07:45',
-      enabled: true,
-      days: ['monday'],
-      sonos: _defaultSonos,
-      hue: HueSettings(
-        enabled: true,
-        lightIds: ['light-1'],
-        startBrightness: 10,
-        brightness: 80,
-        gradualBrightness: false,
-        brightnessDuration: 10,
-      ),
-      kasa: KasaSettings(enabled: true, plugIds: ['plug-1', 'plug-2']),
-      chromecast: ChromecastSettings(
-        enabled: true,
-        deviceId: 'cast-1',
-        displayOffsetMinutes: 0,
-        displayDurationMinutes: 30,
-        boardTimeline: '',
-        boardIntro: '',
-      ),
-    );
 
     test('stop dispatches every stop the firing alarm controls', () async {
       final loaded = await loadForStop(fullAlarm);
@@ -666,5 +690,144 @@ void main() {
 
       expect(services.stopAudioCalls, 0);
     });
+  });
+
+  group('HomeController firing dismissal', () {
+    // 2025-06-09 is a Monday; 07:45 fires inside the 08:00 window.
+    final mondayMorning = DateTime(2025, 6, 9, 8, 0);
+
+    test('stopping everything ends the firing presentation', () async {
+      final services = _FakeServicesApi();
+      final controller = HomeController(
+        _FakeHomeApi(),
+        _FakeAlarmApi()..alarms = [fullAlarm],
+        services,
+        clock: () => mondayMorning,
+      );
+
+      await controller.load();
+      expect(controller.isAlarmFiring, isTrue);
+
+      await controller.stopFiringAlarm();
+
+      expect(controller.isAlarmFiring, isFalse);
+      expect(controller.firingAlarm, isNull);
+    });
+
+    test('a dismissed window stays dismissed on reload', () async {
+      final services = _FakeServicesApi();
+      final controller = HomeController(
+        _FakeHomeApi(),
+        _FakeAlarmApi()..alarms = [fullAlarm],
+        services,
+        clock: () => mondayMorning,
+      );
+
+      await controller.load();
+      await controller.stopFiringAlarm();
+      await controller.load();
+
+      expect(controller.isAlarmFiring, isFalse);
+    });
+
+    test('a failed stop keeps the firing presentation up', () async {
+      final services = _FakeServicesApi()..stopChromecastError = 'nope';
+      final controller = HomeController(
+        _FakeHomeApi(),
+        _FakeAlarmApi()..alarms = [fullAlarm],
+        services,
+        clock: () => mondayMorning,
+      );
+
+      await controller.load();
+      await controller.stopFiringAlarm();
+
+      expect(controller.isAlarmFiring, isTrue);
+
+      services.stopChromecastError = null;
+      await controller.stopFiringAlarm();
+
+      expect(controller.isAlarmFiring, isFalse);
+    });
+
+    test('a partial stop keeps the firing presentation up', () async {
+      final services = _FakeServicesApi();
+      final controller = HomeController(
+        _FakeHomeApi(),
+        _FakeAlarmApi()..alarms = [fullAlarm],
+        services,
+        clock: () => mondayMorning,
+      );
+
+      await controller.load();
+      await controller.stopAlarmService(
+        const AlarmStopTarget(AlarmStopService.audio),
+      );
+
+      expect(controller.isAlarmFiring, isTrue);
+    });
+
+    test(
+      'stopping one row at a time ends the presentation on the last',
+      () async {
+        final services = _FakeServicesApi();
+        final controller = HomeController(
+          _FakeHomeApi(),
+          _FakeAlarmApi()..alarms = [fullAlarm],
+          services,
+          clock: () => mondayMorning,
+        );
+
+        await controller.load();
+
+        final targets = controller.alarmStopTargets;
+        expect(targets, isNotEmpty);
+
+        for (final target in targets.take(targets.length - 1)) {
+          await controller.stopAlarmService(target);
+          expect(controller.isAlarmFiring, isTrue);
+        }
+
+        await controller.stopAlarmService(targets.last);
+
+        expect(controller.isAlarmFiring, isFalse);
+      },
+    );
+  });
+
+  group('HomeController device statuses', () {
+    test('load fetches the Kasa and Chromecast statuses', () async {
+      final controller = await _load(
+        alarms: [],
+        now: DateTime(2025, 6, 9, 8, 0),
+      );
+
+      expect(controller.kasaStatus?.connected, isTrue);
+      expect(controller.chromecastResponse?.status.connected, isTrue);
+      expect(controller.kasaError, isNull);
+      expect(controller.chromecastError, isNull);
+    });
+
+    test(
+      'failing Kasa and Chromecast status calls record their errors',
+      () async {
+        final services = _FakeServicesApi()
+          ..getKasaError = 'kasa down'
+          ..getChromecastError = 'cast down';
+        final controller = HomeController(
+          _FakeHomeApi(),
+          _FakeAlarmApi(),
+          services,
+          clock: () => DateTime(2025, 6, 9, 8, 0),
+        );
+
+        await controller.load();
+
+        expect(controller.kasaStatus, isNull);
+        expect(controller.kasaError, isNotNull);
+        expect(controller.chromecastResponse, isNull);
+        expect(controller.chromecastError, isNotNull);
+      },
+    );
   });
 }

@@ -1,0 +1,98 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_status.dart';
+import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/device_status_section.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status_response.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_status.dart';
+
+void main() {
+  Widget wrap(Widget child) {
+    return MaterialApp(home: Scaffold(body: child));
+  }
+
+  testWidgets('shows a tile for every service', (tester) async {
+    await tester.pumpWidget(
+      wrap(
+        DeviceStatusSection(
+          isLoading: false,
+          healthStatus: const HealthStatus(status: 'ok'),
+          sonosResponse: const SonosResponse(
+            status: SonosStatus(available: true, connected: true),
+            speakers: [],
+          ),
+          hueStatus: const HueStatus(available: true, connected: true),
+          kasaStatus: const KasaStatus(available: true, connected: true),
+          chromecastResponse: const ChromecastStatusResponse(
+            status: ChromecastStatus(available: true, connected: true),
+            devices: [],
+          ),
+          healthError: null,
+          sonosError: null,
+          hueError: null,
+          kasaError: null,
+          chromecastError: null,
+        ),
+      ),
+    );
+
+    expect(find.text('Raspberry Pi'), findsOneWidget);
+    expect(find.text('Sonos'), findsOneWidget);
+    expect(find.text('Philips Hue'), findsOneWidget);
+    expect(find.text('Kasa'), findsOneWidget);
+    expect(find.text('Chromecast'), findsOneWidget);
+
+    for (final title in [
+      'Raspberry Pi',
+      'Sonos',
+      'Philips Hue',
+      'Kasa',
+      'Chromecast',
+    ]) {
+      final tile = find.ancestor(
+        of: find.text(title),
+        matching: find.byType(Card),
+      );
+      expect(
+        tester.widget<Card>(tile).child is Padding,
+        isTrue,
+        reason: '$title renders inside a status tile',
+      );
+    }
+  });
+
+  testWidgets('a disconnected and an unavailable service show their state', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      wrap(
+        DeviceStatusSection(
+          isLoading: false,
+          healthStatus: const HealthStatus(status: 'ok'),
+          sonosResponse: const SonosResponse(
+            status: SonosStatus(available: true, connected: false),
+            speakers: [],
+          ),
+          hueStatus: const HueStatus(available: true, connected: true),
+          kasaStatus: null,
+          chromecastResponse: const ChromecastStatusResponse(
+            status: ChromecastStatus(available: false, connected: false),
+            devices: [],
+          ),
+          healthError: null,
+          sonosError: null,
+          hueError: null,
+          kasaError: 'boom',
+          chromecastError: null,
+        ),
+      ),
+    );
+
+    expect(find.text('Connected'), findsNWidgets(3));
+    expect(find.text('Unavailable'), findsOneWidget);
+    expect(find.text('Not connected'), findsOneWidget);
+  });
+}

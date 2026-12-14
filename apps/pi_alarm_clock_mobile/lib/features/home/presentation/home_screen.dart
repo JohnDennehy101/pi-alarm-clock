@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/next_alarm_card.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
@@ -40,6 +41,7 @@ class HomeScreen extends StatelessWidget {
                   fontWeight: FontWeight.w300,
                 ),
               ),
+              actions: const [SettingsAction()],
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
@@ -73,9 +75,13 @@ class HomeScreen extends StatelessWidget {
                     healthStatus: homeController.healthStatus,
                     sonosResponse: homeController.sonosResponse,
                     hueStatus: homeController.hueStatus,
+                    kasaStatus: homeController.kasaStatus,
+                    chromecastResponse: homeController.chromecastResponse,
                     healthError: homeController.healthError,
                     sonosError: homeController.sonosError,
                     hueError: homeController.hueError,
+                    kasaError: homeController.kasaError,
+                    chromecastError: homeController.chromecastError,
                   ),
                 ],
               ),

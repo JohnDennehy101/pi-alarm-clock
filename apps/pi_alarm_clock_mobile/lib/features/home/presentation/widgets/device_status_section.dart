@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status_response.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_status.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/device_status_tile.dart';
 
 class DeviceStatusSection extends StatelessWidget {
@@ -12,9 +14,13 @@ class DeviceStatusSection extends StatelessWidget {
     required this.healthStatus,
     required this.sonosResponse,
     required this.hueStatus,
+    required this.kasaStatus,
+    required this.chromecastResponse,
     required this.healthError,
     required this.sonosError,
     required this.hueError,
+    required this.kasaError,
+    required this.chromecastError,
   });
 
   final bool isLoading;
@@ -22,16 +28,22 @@ class DeviceStatusSection extends StatelessWidget {
   final HealthStatus? healthStatus;
   final SonosResponse? sonosResponse;
   final HueStatus? hueStatus;
+  final KasaStatus? kasaStatus;
+  final ChromecastStatusResponse? chromecastResponse;
 
   final String? healthError;
   final String? sonosError;
   final String? hueError;
+  final String? kasaError;
+  final String? chromecastError;
 
   @override
   Widget build(BuildContext context) {
     final piConnected = healthStatus?.status == 'ok';
     final sonosConnected = sonosResponse?.status.available ?? false;
     final hueConnected = hueStatus?.connected ?? false;
+    final kasaConnected = kasaStatus?.connected ?? false;
+    final chromecastConnected = chromecastResponse?.status.connected ?? false;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -42,52 +54,83 @@ class DeviceStatusSection extends StatelessWidget {
               ?.copyWith(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: DeviceStatusTile(
-                icon: Icons.memory,
-                title: 'Raspberry Pi',
-                status: _getStatusLabel(
+        LayoutBuilder(
+          builder: (context, constraints) {
+            // Three tiles per row at the section's width, wrapping to
+            // a second row for the remaining services.
+            final tileWidth = (constraints.maxWidth - 24) / 3;
+
+            Widget tile(
+              IconData icon,
+              String title, {
+              required bool connected,
+              required bool hasData,
+              required String? error,
+              bool? available,
+            }) {
+              return SizedBox(
+                width: tileWidth,
+                child: DeviceStatusTile(
+                  icon: icon,
+                  title: title,
+                  status: _getStatusLabel(
+                    connected: connected,
+                    hasData: hasData,
+                    error: error,
+                    isLoading: isLoading,
+                    available: available,
+                  ),
+                  connected: connected,
+                ),
+              );
+            }
+
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                tile(
+                  Icons.memory,
+                  'Raspberry Pi',
                   connected: piConnected,
                   hasData: healthStatus != null,
                   error: healthError,
-                  isLoading: isLoading,
                 ),
-                connected: piConnected,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: DeviceStatusTile(
-                icon: Icons.speaker,
-                title: 'Sonos',
-                status: _getStatusLabel(
+                tile(
+                  Icons.speaker,
+                  'Sonos',
                   connected: sonosConnected,
                   hasData: sonosResponse != null,
                   error: sonosError,
-                  isLoading: isLoading,
                   available: sonosResponse?.status.available,
                 ),
-                connected: sonosConnected,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: DeviceStatusTile(
-                icon: Icons.lightbulb_outline,
-                title: 'Philips Hue',
-                status: _getStatusLabel(
+                tile(
+                  Icons.lightbulb_outline,
+                  'Philips Hue',
                   connected: hueConnected,
                   hasData: hueStatus != null,
                   error: hueError,
-                  isLoading: isLoading,
                   available: hueStatus?.available,
                 ),
-                connected: hueConnected,
-              ),
-            ),
-          ],
+                tile(
+                  Icons.power,
+                  'Kasa',
+                  connected: kasaConnected,
+                  hasData: kasaStatus != null,
+                  error: kasaError,
+                  available: kasaStatus?.available,
+                ),
+                tile(
+                  Icons.cast,
+                  'Chromecast',
+                  connected: chromecastConnected,
+                  hasData: chromecastResponse != null,
+                  error: chromecastError,
+                  available: chromecastResponse?.status.available,
+                ),
+              ],
+            );
+          },
         ),
       ],
     );
