@@ -76,7 +76,7 @@
 
 ## 6. Errors and feedback
 
-- [ ] 6.1 Add the shared `userMessage` helper, make controllers store
+- [x] 6.1 Add the shared `userMessage` helper, make controllers store
       error objects instead of `toString()` text, and show every
       load/action error through `InlineError` with a retry action and
       dismissibility (board, calendar, services, settings, home device

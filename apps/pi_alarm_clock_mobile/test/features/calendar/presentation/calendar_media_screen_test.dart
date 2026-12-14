@@ -220,7 +220,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(api.updateImagesCalls, 1);
-      expect(find.textContaining('400'), findsOneWidget);
+      expect(
+        find.text('The alarm clock server returned an error.'),
+        findsOneWidget,
+      );
 
       // The screen still renders the last acknowledged config.
       expect(find.text('media/images/advent_calendar'), findsOneWidget);

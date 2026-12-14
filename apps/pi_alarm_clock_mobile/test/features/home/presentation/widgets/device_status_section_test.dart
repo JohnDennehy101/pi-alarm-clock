@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
@@ -97,4 +100,53 @@ void main() {
     expect(find.text('Unavailable'), findsOneWidget);
     expect(find.text('Not connected'), findsOneWidget);
   });
+
+  testWidgets(
+    'a failed status load shows a friendly line with Retry and dismiss',
+    (tester) async {
+      final retried = <String>[];
+      final dismissed = <HomeDeviceStatus>[];
+
+      await tester.pumpWidget(
+        wrap(
+          DeviceStatusSection(
+            isLoading: false,
+            healthStatus: const HealthStatus(status: 'ok'),
+            sonosResponse: null,
+            hueStatus: const HueStatus(available: true, connected: true),
+            kasaStatus: const KasaStatus(available: true, connected: true),
+            chromecastResponse: const ChromecastStatusResponse(
+              status: ChromecastStatus(available: true, connected: true),
+              devices: [],
+            ),
+            healthError: null,
+            sonosError: const HttpException('API request failed (503)'),
+            hueError: null,
+            kasaError: null,
+            chromecastError: null,
+            onTileTap: (_) {},
+            onRetryError: () => retried.add('sonos'),
+            onDismissError: dismissed.add,
+          ),
+        ),
+      );
+
+      // The tile states the failure in text, and the line names the
+      // device with the mapped sentence — not the exception text.
+      expect(find.text('Sonos'), findsOneWidget);
+      expect(find.text('Unavailable'), findsOneWidget);
+      expect(
+        find.text('Sonos: The alarm clock server returned an error.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Retry'));
+      await tester.pump();
+      expect(retried, ['sonos']);
+
+      await tester.tap(find.byTooltip('Dismiss'));
+      await tester.pump();
+      expect(dismissed, [HomeDeviceStatus.sonos]);
+    },
+  );
 }

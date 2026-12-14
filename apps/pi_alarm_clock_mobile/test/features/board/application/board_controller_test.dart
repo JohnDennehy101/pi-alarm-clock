@@ -96,13 +96,14 @@ void main() {
   });
 
   test('a failed load records the error without a timeline', () async {
-    final api = _FakeBoardApi(failure: HttpException('server offline'));
+    final failure = HttpException('server offline');
+    final api = _FakeBoardApi(failure: failure);
     final controller = BoardController(api);
 
     await controller.load();
 
     expect(controller.timeline, isNull);
-    expect(controller.error, contains('server offline'));
+    expect(controller.error, same(failure));
     expect(controller.isLoading, isFalse);
   });
 

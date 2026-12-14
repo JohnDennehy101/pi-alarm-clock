@@ -388,7 +388,8 @@ void main() {
       final loaded = await loadForStop(fullAlarm);
       final controller = loaded.controller;
       final services = loaded.services;
-      services.turnHueOffError = Exception('hue unreachable');
+      final failure = Exception('hue unreachable');
+      services.turnHueOffError = failure;
 
       await controller.stopFiringAlarm();
 
@@ -398,8 +399,8 @@ void main() {
       expect(services.stoppedChromecastDeviceIds, ['cast-1']);
 
       expect(controller.stopErrors, hasLength(1));
-      expect(controller.stopErrors.single, contains('Hue'));
-      expect(controller.stopErrors.single, contains('hue unreachable'));
+      expect(controller.stopErrors.single.label, 'Hue lights');
+      expect(controller.stopErrors.single.error, same(failure));
     });
 
     test('a failing plug does not block the other plug or the rest', () async {
@@ -418,9 +419,12 @@ void main() {
 
       expect(controller.stopErrors, hasLength(2));
       expect(
-        controller.stopErrors.join('\n'),
-        allOf(contains('Kasa plug plug-1'), contains('plug offline')),
+        controller.stopErrors.map((failure) => failure.label),
+        containsAll(<String>['Kasa plug plug-1', 'Kasa plug plug-2']),
       );
+      for (final failure in controller.stopErrors) {
+        expect(failure.error, same(services.turnKasaPlugOffError));
+      }
     });
 
     test('services the alarm does not enable are not stopped', () async {
@@ -609,7 +613,8 @@ void main() {
         final loaded = await loadForStop(fullAlarm);
         final controller = loaded.controller;
         final services = loaded.services;
-        services.turnHueOffError = Exception('hue unreachable');
+        final failure = Exception('hue unreachable');
+        services.turnHueOffError = failure;
 
         final hue = controller.alarmStopTargets.firstWhere(
           (t) => t.service == AlarmStopService.hue,
@@ -621,7 +626,7 @@ void main() {
         await controller.stopAlarmService(hue);
         await controller.stopAlarmService(audio);
 
-        expect(controller.alarmServiceError(hue), contains('hue unreachable'));
+        expect(controller.alarmServiceError(hue), same(failure));
         expect(controller.isAlarmServiceStopped(hue), isFalse);
         expect(controller.alarmServiceError(audio), isNull);
         expect(controller.isAlarmServiceStopped(audio), isTrue);
@@ -676,7 +681,8 @@ void main() {
         }
       }
 
-      expect(controller.stopErrors.single, contains('Hue'));
+      expect(controller.stopErrors.single.label, 'Hue lights');
+      expect(controller.stopErrors.single.error, isNotNull);
     });
 
     test('an individual stop does nothing when no alarm is firing', () async {

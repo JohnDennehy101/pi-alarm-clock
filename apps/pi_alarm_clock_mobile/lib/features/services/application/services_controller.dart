@@ -36,31 +36,33 @@ class ServicesController extends ChangeNotifier {
   int? _sonosGroupVolume;
   bool _isLoadingSonosStations = false;
 
-  String? _sonosError;
-  String? _hueError;
-  String? _kasaError;
-  String? _chromecastError;
-  String? _audioError;
+  /// The last error from each service's status load, stored as the
+  /// caught object so the screen can map it to a friendly sentence.
+  Object? _sonosError;
+  Object? _hueError;
+  Object? _kasaError;
+  Object? _chromecastError;
+  Object? _audioError;
 
   /// The last error from a Sonos control action (groups, stations,
   /// play, stop, volume), shown against the Sonos section.
-  String? _sonosControlError;
+  Object? _sonosControlError;
 
   /// The last error from a Hue control action (lights on/off,
   /// brightness), shown against the Hue section.
-  String? _hueControlError;
+  Object? _hueControlError;
 
   /// The last error from a Kasa control action (plug on/off) or a
   /// failed plug load, shown against the Kasa section.
-  String? _kasaControlError;
+  Object? _kasaControlError;
 
   /// The last error from a Chromecast control action (board
   /// display, stop), shown against the Chromecast section.
-  String? _chromecastControlError;
+  Object? _chromecastControlError;
 
   /// The last error from an audio control action (station
   /// playback, stop, volume), shown against the audio section.
-  String? _audioControlError;
+  Object? _audioControlError;
 
   /// The last volume the server acknowledged for the Pi audio.
   int? _audioVolume;
@@ -71,9 +73,9 @@ class ServicesController extends ChangeNotifier {
   bool _isStoppingAll = false;
 
   /// One entry per service whose stop call failed during the last
-  /// composed stop-all, formatted as "Service: error". Empty when
-  /// every stop succeeded.
-  List<String> _stopAllErrors = const [];
+  /// composed stop-all: the service's label and the caught error.
+  /// Empty when every stop succeeded.
+  List<({String label, Object error})> _stopAllErrors = const [];
 
   SonosResponse? get sonosStatus => _sonosStatus;
   HueStatus? get hueStatus => _hueStatus;
@@ -101,26 +103,27 @@ class ServicesController extends ChangeNotifier {
 
   bool get isLoadingSonosStations => _isLoadingSonosStations;
 
-  String? get sonosError => _sonosError;
-  String? get hueError => _hueError;
-  String? get kasaError => _kasaError;
-  String? get chromecastError => _chromecastError;
-  String? get audioError => _audioError;
+  /// The last error from each service's status load, if any.
+  Object? get sonosError => _sonosError;
+  Object? get hueError => _hueError;
+  Object? get kasaError => _kasaError;
+  Object? get chromecastError => _chromecastError;
+  Object? get audioError => _audioError;
 
   /// The last error from a Sonos control action, if any.
-  String? get sonosControlError => _sonosControlError;
+  Object? get sonosControlError => _sonosControlError;
 
   /// The last error from a Hue control action, if any.
-  String? get hueControlError => _hueControlError;
+  Object? get hueControlError => _hueControlError;
 
   /// The last error from a Kasa control action, if any.
-  String? get kasaControlError => _kasaControlError;
+  Object? get kasaControlError => _kasaControlError;
 
   /// The last error from a Chromecast control action, if any.
-  String? get chromecastControlError => _chromecastControlError;
+  Object? get chromecastControlError => _chromecastControlError;
 
   /// The last error from an audio control action, if any.
-  String? get audioControlError => _audioControlError;
+  Object? get audioControlError => _audioControlError;
 
   /// The last volume the server acknowledged for the Pi audio.
   int? get audioVolume => _audioVolume;
@@ -131,9 +134,59 @@ class ServicesController extends ChangeNotifier {
   bool get isStoppingAll => _isStoppingAll;
 
   /// One entry per service whose stop call failed during the last
-  /// composed stop-all, formatted as "Service: error". Empty when
-  /// every stop succeeded.
-  List<String> get stopAllErrors => List.unmodifiable(_stopAllErrors);
+  /// composed stop-all: the service's label and the caught error.
+  /// Empty when every stop succeeded.
+  List<({String label, Object error})> get stopAllErrors =>
+      List.unmodifiable(_stopAllErrors);
+
+  /// Clears the Sonos section's last load and control errors,
+  /// dismissing its inline error lines.
+  void dismissSonosError() {
+    _sonosError = null;
+    _sonosControlError = null;
+    notifyListeners();
+  }
+
+  /// Clears the Hue section's last load and control errors,
+  /// dismissing its inline error lines.
+  void dismissHueError() {
+    _hueError = null;
+    _hueControlError = null;
+    notifyListeners();
+  }
+
+  /// Clears the Kasa section's last load and control errors,
+  /// dismissing its inline error lines.
+  void dismissKasaError() {
+    _kasaError = null;
+    _kasaControlError = null;
+    notifyListeners();
+  }
+
+  /// Clears the Chromecast section's last load and control errors,
+  /// dismissing its inline error lines.
+  void dismissChromecastError() {
+    _chromecastError = null;
+    _chromecastControlError = null;
+    notifyListeners();
+  }
+
+  /// Clears the audio section's last load and control errors,
+  /// dismissing its inline error lines.
+  void dismissAudioError() {
+    _audioError = null;
+    _audioControlError = null;
+    notifyListeners();
+  }
+
+  /// Clears the stop-all failure at [index], dismissing its inline
+  /// error line.
+  void dismissStopAllError(int index) {
+    if (index < 0 || index >= _stopAllErrors.length) return;
+
+    _stopAllErrors = [..._stopAllErrors]..removeAt(index);
+    notifyListeners();
+  }
 
   Future<void> load() async {
     if (_isLoading) return;
@@ -181,7 +234,7 @@ class ServicesController extends ChangeNotifier {
     _stopAllErrors = const [];
     notifyListeners();
 
-    final errors = <String>[];
+    final errors = <({String label, Object error})>[];
     var plugsSwitchedOff = false;
 
     final stops = <Future<void>>[
@@ -232,16 +285,16 @@ class ServicesController extends ChangeNotifier {
   }
 
   /// Runs one stop call of the composed stop-all, appending a
-  /// "Service: error" entry to [errors] when it fails.
+  /// label-and-error entry to [errors] when it fails.
   Future<void> _stopAllCall(
     String label,
     Future<Object?> Function() stop,
-    List<String> errors,
+    List<({String label, Object error})> errors,
   ) async {
     try {
       await stop();
     } catch (error) {
-      errors.add('$label: $error');
+      errors.add((label: label, error: error));
     }
   }
 
@@ -252,7 +305,7 @@ class ServicesController extends ChangeNotifier {
       _sonosError = null;
     } catch (error) {
       _sonosStatus = null;
-      _sonosError = error.toString();
+      _sonosError = error;
     }
 
     notifyListeners();
@@ -308,7 +361,7 @@ class ServicesController extends ChangeNotifier {
       _sonosGroupVolume = response.volume;
       _sonosControlError = null;
     } catch (error) {
-      _sonosControlError = error.toString();
+      _sonosControlError = error;
     }
 
     notifyListeners();
@@ -324,7 +377,7 @@ class ServicesController extends ChangeNotifier {
       await action(groupId);
       _sonosControlError = null;
     } catch (error) {
-      _sonosControlError = error.toString();
+      _sonosControlError = error;
     }
 
     notifyListeners();
@@ -349,7 +402,7 @@ class ServicesController extends ChangeNotifier {
       _hueBrightness = response.brightness;
       _hueControlError = null;
     } catch (error) {
-      _hueControlError = error.toString();
+      _hueControlError = error;
     }
 
     notifyListeners();
@@ -362,7 +415,7 @@ class ServicesController extends ChangeNotifier {
       await action();
       _hueControlError = null;
     } catch (error) {
-      _hueControlError = error.toString();
+      _hueControlError = error;
     }
 
     notifyListeners();
@@ -375,7 +428,7 @@ class ServicesController extends ChangeNotifier {
       _hueError = null;
     } catch (error) {
       _hueStatus = null;
-      _hueError = error.toString();
+      _hueError = error;
     }
 
     notifyListeners();
@@ -388,7 +441,7 @@ class ServicesController extends ChangeNotifier {
       _kasaError = null;
     } catch (error) {
       _kasaStatus = null;
-      _kasaError = error.toString();
+      _kasaError = error;
     }
 
     notifyListeners();
@@ -420,7 +473,7 @@ class ServicesController extends ChangeNotifier {
       await action();
       _chromecastControlError = null;
     } catch (error) {
-      _chromecastControlError = error.toString();
+      _chromecastControlError = error;
     }
 
     notifyListeners();
@@ -446,7 +499,7 @@ class ServicesController extends ChangeNotifier {
       _audioVolume = response.volume;
       _audioControlError = null;
     } catch (error) {
-      _audioControlError = error.toString();
+      _audioControlError = error;
     }
 
     notifyListeners();
@@ -457,7 +510,7 @@ class ServicesController extends ChangeNotifier {
       await action();
       _audioControlError = null;
     } catch (error) {
-      _audioControlError = error.toString();
+      _audioControlError = error;
     }
 
     notifyListeners();
@@ -470,7 +523,7 @@ class ServicesController extends ChangeNotifier {
       _chromecastError = null;
     } catch (error) {
       _chromecastStatus = null;
-      _chromecastError = error.toString();
+      _chromecastError = error;
     }
 
     notifyListeners();
@@ -481,7 +534,7 @@ class ServicesController extends ChangeNotifier {
       _sonosStatus = await _servicesApi.getSonos();
     } catch (error) {
       _sonosStatus = null;
-      _sonosError = error.toString();
+      _sonosError = error;
     }
   }
 
@@ -490,7 +543,7 @@ class ServicesController extends ChangeNotifier {
       _hueStatus = await _servicesApi.getHue();
     } catch (error) {
       _hueStatus = null;
-      _hueError = error.toString();
+      _hueError = error;
     }
   }
 
@@ -499,7 +552,7 @@ class ServicesController extends ChangeNotifier {
       _kasaStatus = await _servicesApi.getKasa();
     } catch (error) {
       _kasaStatus = null;
-      _kasaError = error.toString();
+      _kasaError = error;
     }
 
     await _loadKasaPlugs();
@@ -510,7 +563,7 @@ class ServicesController extends ChangeNotifier {
       _kasaPlugs = (await _servicesApi.getKasaPlugs()).plugs;
     } catch (error) {
       _kasaPlugs = const [];
-      _kasaControlError = error.toString();
+      _kasaControlError = error;
     }
   }
 
@@ -536,7 +589,7 @@ class ServicesController extends ChangeNotifier {
       _kasaControlError = null;
       await _loadKasaPlugs();
     } catch (error) {
-      _kasaControlError = error.toString();
+      _kasaControlError = error;
     }
 
     notifyListeners();
@@ -547,7 +600,7 @@ class ServicesController extends ChangeNotifier {
       _chromecastStatus = await _servicesApi.getChromecast();
     } catch (error) {
       _chromecastStatus = null;
-      _chromecastError = error.toString();
+      _chromecastError = error;
     }
   }
 
@@ -556,7 +609,7 @@ class ServicesController extends ChangeNotifier {
       _audioStations = await _servicesApi.getAudioRadioStations();
     } catch (error) {
       _audioStations = null;
-      _audioError = error.toString();
+      _audioError = error;
     }
   }
 
@@ -568,7 +621,7 @@ class ServicesController extends ChangeNotifier {
       _selectedSonosGroupId = null;
       _sonosGroupStations = null;
       _sonosGroupVolume = null;
-      _sonosControlError = error.toString();
+      _sonosControlError = error;
       return;
     }
 
@@ -605,7 +658,7 @@ class ServicesController extends ChangeNotifier {
       );
     } catch (error) {
       _sonosGroupStations = null;
-      _sonosControlError = error.toString();
+      _sonosControlError = error;
     }
 
     _isLoadingSonosStations = false;

@@ -18,19 +18,30 @@ class AudioServiceSection extends StatefulWidget {
     required this.onPlayStation,
     required this.onStop,
     required this.onVolumeChanged,
+    this.onRetryError,
+    this.onDismissError,
     this.isExpanded = true,
     this.onHeaderTap,
   });
 
   final RadioStationsResponse? stations;
-  final String? error;
+
+  /// The last error from the audio status load, shown inline.
+  final Object? error;
   final bool isLoading;
 
   /// The last volume the server acknowledged for the Pi audio.
   final int? volume;
 
   /// The last error from an audio control action, shown inline.
-  final String? controlError;
+  final Object? controlError;
+
+  /// Retry for the failed status load; null hides the Retry action.
+  final VoidCallback? onRetryError;
+
+  /// Clears the shown caught error; null hides the dismiss
+  /// affordance.
+  final VoidCallback? onDismissError;
 
   final ValueChanged<String> onPlayStation;
   final VoidCallback onStop;
@@ -64,6 +75,8 @@ class _AudioServiceSectionState extends State<AudioServiceSection> {
       // A control failure is the freshest information, so it
       // outranks a stale status error.
       error: widget.controlError ?? widget.error,
+      onRetryError: widget.onRetryError,
+      onDismissError: widget.onDismissError,
       isExpanded: widget.isExpanded,
       onHeaderTap: widget.onHeaderTap,
       child: _buildControls(),

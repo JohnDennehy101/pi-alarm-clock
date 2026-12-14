@@ -31,11 +31,14 @@ class CalendarController extends ChangeNotifier {
   CalendarDayStatus? _day;
   Map<String, String> _assignments = const {};
   bool _isLoading = false;
-  String? _error;
+
+  /// The last load error, stored as the caught object so the screen
+  /// can map it to a friendly sentence.
+  Object? _error;
 
   /// The last error from a calendar edit, shown inline on the
   /// calendar screen.
-  String? _actionError;
+  Object? _actionError;
 
   Timer? _videoPollTimer;
 
@@ -51,7 +54,10 @@ class CalendarController extends ChangeNotifier {
   /// until a render was triggered or an in-flight one was found.
   CalendarVideoStatus? _videoStatus;
 
-  String? _videoError;
+  /// The last error from triggering or polling the render, stored
+  /// as the caught object so the screen can map it to a friendly
+  /// sentence.
+  Object? _videoError;
 
   CalendarConfigSettings? get config => _config;
 
@@ -62,10 +68,11 @@ class CalendarController extends ChangeNotifier {
 
   bool get isLoading => _isLoading;
 
-  String? get error => _error;
+  /// The last load error, if any.
+  Object? get error => _error;
 
   /// The last error from a calendar edit, if any.
-  String? get actionError => _actionError;
+  Object? get actionError => _actionError;
 
   /// The last render status the status endpoint acknowledged.
   CalendarVideoStatus? get videoStatus => _videoStatus;
@@ -75,7 +82,31 @@ class CalendarController extends ChangeNotifier {
   bool get isPollingVideoStatus => _videoPollTimer != null;
 
   /// The last error from triggering or polling the render, if any.
-  String? get videoError => _videoError;
+  Object? get videoError => _videoError;
+
+  /// Clears the last load error, dismissing its inline error line.
+  void dismissError() {
+    if (_error == null) return;
+
+    _error = null;
+    notifyListeners();
+  }
+
+  /// Clears the last edit error, dismissing its inline error line.
+  void dismissActionError() {
+    if (_actionError == null) return;
+
+    _actionError = null;
+    notifyListeners();
+  }
+
+  /// Clears the last render error, dismissing its inline error line.
+  void dismissVideoError() {
+    if (_videoError == null) return;
+
+    _videoError = null;
+    notifyListeners();
+  }
 
   /// Loads the config, the day view for [date], and the current
   /// season's advent assignments. The server defaults the day to
@@ -99,7 +130,7 @@ class CalendarController extends ChangeNotifier {
       _day = results[1] as CalendarDayStatus;
       _assignments = results[2] as Map<String, String>;
     } catch (error) {
-      _error = error.toString();
+      _error = error;
     }
 
     _isLoading = false;
@@ -126,7 +157,7 @@ class CalendarController extends ChangeNotifier {
       _day = await _calendarApi.getDay(date: date);
       _actionError = null;
     } catch (error) {
-      _actionError = error.toString();
+      _actionError = error;
     }
 
     notifyListeners();
@@ -169,7 +200,7 @@ class CalendarController extends ChangeNotifier {
       await _calendarApi.renderVideo(panel: panel, date: date);
       _videoError = null;
     } catch (error) {
-      _videoError = error.toString();
+      _videoError = error;
       notifyListeners();
       return;
     }
@@ -264,7 +295,7 @@ class CalendarController extends ChangeNotifier {
     } catch (error) {
       if (generation != _videoPollGeneration) return;
 
-      _videoError = error.toString();
+      _videoError = error;
       _cancelVideoPoll();
     }
 
@@ -291,7 +322,7 @@ class CalendarController extends ChangeNotifier {
       await edit();
       _actionError = null;
     } catch (error) {
-      _actionError = error.toString();
+      _actionError = error;
     }
 
     notifyListeners();

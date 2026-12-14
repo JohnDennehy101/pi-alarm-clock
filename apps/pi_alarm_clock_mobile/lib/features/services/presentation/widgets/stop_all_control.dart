@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
+
 /// The services screen's always-available stop control: one tap
 /// stops every service through the same stop calls the alarm stop
 /// control makes. Each failed service's error is reported without
@@ -10,16 +13,22 @@ class StopAllControl extends StatelessWidget {
     required this.onStopAll,
     this.isStopping = false,
     this.errors = const [],
+    this.onDismissError,
   });
 
   final VoidCallback onStopAll;
   final bool isStopping;
-  final List<String> errors;
+
+  /// One entry per service whose stop call failed during the last
+  /// composed stop-all: the service's label and the caught error.
+  final List<({String label, Object error})> errors;
+
+  /// Clears the stop-all failure at [index]; null hides the dismiss
+  /// affordance.
+  final void Function(int index)? onDismissError;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -39,11 +48,17 @@ class StopAllControl extends StatelessWidget {
             ),
             if (errors.isNotEmpty) ...[
               const SizedBox(height: 12),
-              for (final error in errors)
-                Text(
-                  error,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
+              // Retry re-runs the composed stop; the failures it
+              // clears are the ones the last run collected.
+              for (final (index, failure) in errors.indexed)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: InlineError(
+                    message: '${failure.label}: ${userMessage(failure.error)}',
+                    onRetry: onStopAll,
+                    onDismiss: onDismissError == null
+                        ? null
+                        : () => onDismissError!(index),
                   ),
                 ),
             ],

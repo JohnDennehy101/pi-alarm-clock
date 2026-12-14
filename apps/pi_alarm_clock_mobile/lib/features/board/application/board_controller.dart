@@ -15,20 +15,40 @@ class BoardController extends ChangeNotifier {
 
   BoardTimelineResponse? _timeline;
   bool _isLoading = false;
-  String? _error;
+
+  /// The last load error, stored as the caught object so the screen
+  /// can map it to a friendly sentence.
+  Object? _error;
 
   /// The last error from a timeline or preset edit, shown inline on
   /// the board screen.
-  String? _actionError;
+  Object? _actionError;
 
   BoardTimelineResponse? get timeline => _timeline;
 
   bool get isLoading => _isLoading;
 
-  String? get error => _error;
+  /// The last load error, if any.
+  Object? get error => _error;
 
   /// The last error from a timeline or preset edit, if any.
-  String? get actionError => _actionError;
+  Object? get actionError => _actionError;
+
+  /// Clears the last load error, dismissing its inline error line.
+  void dismissError() {
+    if (_error == null) return;
+
+    _error = null;
+    notifyListeners();
+  }
+
+  /// Clears the last edit error, dismissing its inline error line.
+  void dismissActionError() {
+    if (_actionError == null) return;
+
+    _actionError = null;
+    notifyListeners();
+  }
 
   Future<void> load() async {
     if (_isLoading) return;
@@ -41,7 +61,7 @@ class BoardController extends ChangeNotifier {
     try {
       _timeline = await _boardApi.getTimeline();
     } catch (error) {
-      _error = error.toString();
+      _error = error;
     }
 
     _isLoading = false;
@@ -109,7 +129,7 @@ class BoardController extends ChangeNotifier {
       _timeline = await edit();
       _actionError = null;
     } catch (error) {
-      _actionError = error.toString();
+      _actionError = error;
     }
 
     notifyListeners();
@@ -124,7 +144,7 @@ class BoardController extends ChangeNotifier {
       _timeline = await _boardApi.getTimeline();
       _actionError = null;
     } catch (error) {
-      _actionError = error.toString();
+      _actionError = error;
     }
 
     notifyListeners();

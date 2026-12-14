@@ -266,7 +266,10 @@ void main() {
       ..configError = const HttpException('server offline');
     await _pumpScreen(tester, api);
 
-    expect(find.textContaining('server offline'), findsOneWidget);
+    expect(
+      find.text('The alarm clock server returned an error.'),
+      findsOneWidget,
+    );
     expect(find.text('Calendar'), findsOneWidget);
   });
 
@@ -316,7 +319,10 @@ void main() {
     await _pickDate(tester, _section('Day'), '12/15/2025');
 
     expect(api.dayCalls, 2);
-    expect(find.textContaining('400'), findsOneWidget);
+    expect(
+      find.text('The alarm clock server returned an error.'),
+      findsOneWidget,
+    );
 
     // The screen still renders the last acknowledged day: the date
     // field's value, its header, and the ledger row.
@@ -419,7 +425,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(api.putEntryCalls, 1);
-      expect(find.textContaining('400'), findsOneWidget);
+      expect(
+        find.text('The alarm clock server returned an error.'),
+        findsOneWidget,
+      );
 
       // The screen still renders the last acknowledged state.
       expect(find.text('No entry pinned for 2025-12-01'), findsOneWidget);
@@ -494,7 +503,10 @@ void main() {
       await _tapInSection(tester, 'Advent assignments', 'Assign');
 
       expect(api.putAssignmentCalls, 1);
-      expect(find.textContaining('400'), findsOneWidget);
+      expect(
+        find.text('The alarm clock server returned an error.'),
+        findsOneWidget,
+      );
 
       // The screen still renders the last acknowledged ledger.
       expect(find.text('door01.png'), findsOneWidget);

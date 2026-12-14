@@ -270,12 +270,38 @@ void main() {
     expect(find.text('Evening'), findsOneWidget);
   });
 
-  testWidgets('a failing load shows the error without breaking the screen', (
+  testWidgets('a failing load shows a friendly error with Retry and dismiss', (
     tester,
   ) async {
-    await _pumpScreen(tester, _FailingLoadApi());
+    final api = _FailingLoadApi();
+    await _pumpScreen(tester, api);
 
-    expect(find.textContaining('server offline'), findsOneWidget);
+    // The raw exception text stays out of the UI; the mapped
+    // sentence shows with a Retry action.
+    expect(
+      find.text('The alarm clock server returned an error.'),
+      findsOneWidget,
+    );
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Board'), findsOneWidget);
+
+    // Retry dispatches the reload; the load fails again, so the
+    // error line stays.
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(api.loadCalls, 2);
+    expect(
+      find.text('The alarm clock server returned an error.'),
+      findsOneWidget,
+    );
+
+    // Dismiss clears the error line without breaking the screen.
+    await tester.tap(find.byTooltip('Dismiss'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('The alarm clock server returned an error.'),
+      findsNothing,
+    );
     expect(find.text('Board'), findsOneWidget);
   });
 
@@ -332,7 +358,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(api.updateViewCalls, 1);
-      expect(find.textContaining('500'), findsOneWidget);
+      expect(
+        find.text('The alarm clock server returned an error.'),
+        findsOneWidget,
+      );
 
       // The screen still renders the last acknowledged timeline.
       expect(find.text('weather · 30s every 60s'), findsOneWidget);
@@ -480,7 +509,10 @@ void main() {
       await _tapPresetAction(tester, 'Evening', 'Delete');
 
       expect(api.deletePresetCalls, 1);
-      expect(find.textContaining('500'), findsOneWidget);
+      expect(
+        find.text('The alarm clock server returned an error.'),
+        findsOneWidget,
+      );
 
       // The screen still renders the timeline.
       expect(find.text('weather'), findsOneWidget);
@@ -489,11 +521,16 @@ void main() {
   );
 }
 
-/// A board API whose only call — the timeline load — fails.
+/// A board API whose only call — the timeline load — fails, counting
+/// how many times it was dispatched.
 class _FailingLoadApi implements BoardApi {
+  int loadCalls = 0;
+
   @override
-  Future<BoardTimelineResponse> getTimeline() =>
-      Future.error(const HttpException('server offline'));
+  Future<BoardTimelineResponse> getTimeline() {
+    loadCalls++;
+    return Future.error(const HttpException('server offline'));
+  }
 
   @override
   Future<BoardTimelineResponse> updateTimelineView(

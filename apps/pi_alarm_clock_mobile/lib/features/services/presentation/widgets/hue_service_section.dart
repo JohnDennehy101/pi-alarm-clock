@@ -19,12 +19,17 @@ class HueServiceSection extends StatefulWidget {
     required this.onLightsOn,
     required this.onLightsOff,
     required this.onBrightnessChanged,
+    this.statusError,
+    this.onRetryError,
+    this.onDismissError,
     this.isExpanded = true,
     this.onHeaderTap,
   });
 
   final HueStatus? hueStatus;
-  final String? error;
+
+  /// The last error from the Hue status load, shown inline.
+  final Object? error;
   final bool isLoading;
   final VoidCallback onConnect;
 
@@ -32,7 +37,18 @@ class HueServiceSection extends StatefulWidget {
   final int? brightness;
 
   /// The last error from a Hue control action, shown inline.
-  final String? controlError;
+  final Object? controlError;
+
+  /// Server-reported status error text, shown when there is no
+  /// caught error.
+  final String? statusError;
+
+  /// Retry for the failed status load; null hides the Retry action.
+  final VoidCallback? onRetryError;
+
+  /// Clears the shown caught error; null hides the dismiss
+  /// affordance.
+  final VoidCallback? onDismissError;
 
   final VoidCallback onLightsOn;
   final VoidCallback onLightsOff;
@@ -64,13 +80,16 @@ class _HueServiceSectionState extends State<HueServiceSection> {
         hasStatus: widget.hueStatus != null,
         connected: widget.hueStatus?.connected,
         available: widget.hueStatus?.available,
-        error: widget.error ?? widget.hueStatus?.error,
+        hasError: widget.error != null || widget.statusError != null,
         isLoading: widget.isLoading,
       ),
       connected: widget.hueStatus?.connected ?? false,
       // A control failure is the freshest information, so it
       // outranks a stale status error.
-      error: widget.controlError ?? widget.error ?? widget.hueStatus?.error,
+      error: widget.controlError ?? widget.error,
+      statusError: widget.statusError,
+      onRetryError: widget.onRetryError,
+      onDismissError: widget.onDismissError,
       connectLabel: 'Connect',
       onConnect: widget.onConnect,
       isExpanded: widget.isExpanded,

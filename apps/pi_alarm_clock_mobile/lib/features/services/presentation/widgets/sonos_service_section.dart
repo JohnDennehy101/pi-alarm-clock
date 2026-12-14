@@ -28,12 +28,17 @@ class SonosServiceSection extends StatefulWidget {
     required this.onPlayStream,
     required this.onStop,
     required this.onVolumeChanged,
+    this.statusError,
+    this.onRetryError,
+    this.onDismissError,
     this.isExpanded = true,
     this.onHeaderTap,
   });
 
   final SonosResponse? sonosStatus;
-  final String? error;
+
+  /// The last error from the Sonos status load, shown inline.
+  final Object? error;
   final bool isLoading;
   final VoidCallback onRediscover;
 
@@ -47,7 +52,18 @@ class SonosServiceSection extends StatefulWidget {
   final bool isLoadingStations;
 
   /// The last error from a Sonos control action, shown inline.
-  final String? controlError;
+  final Object? controlError;
+
+  /// Server-reported status error text, shown when there is no
+  /// caught error.
+  final String? statusError;
+
+  /// Retry for the failed status load; null hides the Retry action.
+  final VoidCallback? onRetryError;
+
+  /// Clears the shown caught error; null hides the dismiss
+  /// affordance.
+  final VoidCallback? onDismissError;
 
   final ValueChanged<String> onSelectGroup;
   final ValueChanged<String> onPlayRadio;
@@ -81,13 +97,16 @@ class _SonosServiceSectionState extends State<SonosServiceSection> {
         hasStatus: status != null,
         connected: status?.connected,
         available: status?.available,
-        error: widget.error ?? status?.error,
+        hasError: widget.error != null || widget.statusError != null,
         isLoading: widget.isLoading,
       ),
       connected: status?.connected ?? false,
       // A control failure is the freshest information, so it
       // outranks a stale status error.
-      error: widget.controlError ?? widget.error ?? status?.error,
+      error: widget.controlError ?? widget.error,
+      statusError: widget.statusError,
+      onRetryError: widget.onRetryError,
+      onDismissError: widget.onDismissError,
       connectLabel: 'Rediscover',
       onConnect: widget.onRediscover,
       isExpanded: widget.isExpanded,

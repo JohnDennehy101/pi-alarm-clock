@@ -172,7 +172,8 @@ void main() {
   });
 
   test('a failed load records the error without state', () async {
-    final api = _FakeCalendarApi(failure: HttpException('server offline'));
+    final failure = HttpException('server offline');
+    final api = _FakeCalendarApi(failure: failure);
     final controller = CalendarController(api);
 
     await controller.load();
@@ -180,7 +181,7 @@ void main() {
     expect(controller.config, isNull);
     expect(controller.day, isNull);
     expect(controller.assignments, isEmpty);
-    expect(controller.error, contains('server offline'));
+    expect(controller.error, same(failure));
     expect(controller.isLoading, isFalse);
   });
 
@@ -211,13 +212,14 @@ void main() {
   });
 
   test('a failed selectDate records the action error', () async {
-    final api = _FakeCalendarApi(failure: HttpException('bad date'));
+    final failure = HttpException('bad date');
+    final api = _FakeCalendarApi(failure: failure);
     final controller = CalendarController(api);
 
     await controller.selectDate('nope');
 
     expect(controller.day, isNull);
-    expect(controller.actionError, contains('bad date'));
+    expect(controller.actionError, same(failure));
   });
 
   group('video render', () {
@@ -274,15 +276,15 @@ void main() {
 
     test('a failing status poll records the error and stops polling', () {
       fakeAsync((async) {
-        final api = _FakeCalendarApi()
-          ..videoStatusError = const HttpException('server offline');
+        final statusError = const HttpException('server offline');
+        final api = _FakeCalendarApi()..videoStatusError = statusError;
         final controller = CalendarController(api, videoPollInterval: interval);
 
         controller.renderVideo();
         async.flushMicrotasks();
 
         expect(api.videoStatusCalls, 1);
-        expect(controller.videoError, contains('server offline'));
+        expect(controller.videoError, same(statusError));
         expect(controller.isPollingVideoStatus, isFalse);
 
         async.elapse(const Duration(minutes: 1));
@@ -293,10 +295,10 @@ void main() {
 
     test('a failing trigger records the error and never polls', () {
       fakeAsync((async) {
-        final api = _FakeCalendarApi()
-          ..videoRenderError = const HttpException(
-            'API request failed (400): bogus panel',
-          );
+        final renderError = const HttpException(
+          'API request failed (400): bogus panel',
+        );
+        final api = _FakeCalendarApi()..videoRenderError = renderError;
         final controller = CalendarController(api, videoPollInterval: interval);
 
         controller.renderVideo();
@@ -304,7 +306,7 @@ void main() {
 
         expect(api.videoRenderCalls, 1);
         expect(api.videoStatusCalls, 0);
-        expect(controller.videoError, contains('bogus panel'));
+        expect(controller.videoError, same(renderError));
         expect(controller.isPollingVideoStatus, isFalse);
       });
     });

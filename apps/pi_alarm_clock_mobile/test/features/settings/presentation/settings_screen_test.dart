@@ -190,7 +190,10 @@ void main() {
       await _confirmRevoke(tester);
 
       expect(api.revokeDeviceCalls, 1);
-      expect(find.textContaining('404'), findsOneWidget);
+      expect(
+        find.text('The alarm clock server returned an error.'),
+        findsOneWidget,
+      );
 
       // The screen still renders the last acknowledged list.
       expect(find.text('Pixel phone'), findsOneWidget);

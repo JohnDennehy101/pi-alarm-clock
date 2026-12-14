@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
@@ -18,14 +20,14 @@ class _Harness extends StatefulWidget {
 
 class _HarnessState extends State<_Harness> {
   final Set<String> _stopped = {};
-  final Map<String, String> _errors = {};
+  final Map<String, Object> _errors = {};
 
   void _stop(AlarmStopTarget target) {
     widget.onDispatch?.call(target);
     setState(() => _stopped.add(target.key));
   }
 
-  void fail(AlarmStopTarget target, String error) {
+  void fail(AlarmStopTarget target, Object error) {
     setState(() => _errors[target.key] = error);
   }
 
@@ -166,16 +168,27 @@ void main() {
     await tester.tap(find.text('Stop individual services'));
     await tester.pump();
 
-    harness.fail(hue, 'hue unreachable');
+    harness.fail(
+      hue,
+      const HttpException('API request failed (503): hue unreachable'),
+    );
     await tester.pump();
 
-    expect(find.text('hue unreachable'), findsOneWidget);
+    // The raw exception text stays out of the UI; the mapped
+    // sentence shows against the failed row.
+    expect(
+      find.text('The alarm clock server returned an error.'),
+      findsOneWidget,
+    );
 
     // The failed row keeps its stop action, and the others still work.
     await tapRowStop(tester, 'Audio');
     await tapRowStop(tester, 'Sonos');
 
     expect(dispatched, [audio, sonos]);
-    expect(find.text('hue unreachable'), findsOneWidget);
+    expect(
+      find.text('The alarm clock server returned an error.'),
+      findsOneWidget,
+    );
   });
 }

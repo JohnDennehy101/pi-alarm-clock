@@ -26,6 +26,9 @@ const _weekdayNames = [
   'sunday',
 ];
 
+/// The device whose home status tile can show a failed status load.
+enum HomeDeviceStatus { pi, sonos, hue, kasa, chromecast }
+
 class HomeController extends ChangeNotifier {
   HomeController(
     this._homeApi,
@@ -47,21 +50,26 @@ class HomeController extends ChangeNotifier {
   List<Alarm> _alarms = [];
   Alarm? _firingAlarm;
 
-  String? _healthError;
-  String? _sonosError;
-  String? _hueError;
-  String? _kasaError;
-  String? _chromecastError;
-  String? _alarmsError;
+  /// The last error from each device status load, stored as the
+  /// caught object so the screen can map it to a friendly sentence.
+  Object? _healthError;
+  Object? _sonosError;
+  Object? _hueError;
+  Object? _kasaError;
+  Object? _chromecastError;
+  Object? _alarmsError;
 
   bool _isLoading = false;
 
   bool _isStopping = false;
-  List<String> _stopErrors = const [];
+
+  /// One entry per service whose stop call failed during the last
+  /// composed stop: the service's label and the caught error.
+  List<({String label, Object error})> _stopErrors = const [];
 
   final Set<String> _stoppingTargetKeys = {};
   final Set<String> _stoppedTargetKeys = {};
-  final Map<String, String> _stopTargetErrors = {};
+  final Map<String, Object> _stopTargetErrors = {};
 
   /// Fire windows the user has fully stopped, keyed by alarm and
   /// window start. The window itself stays open for the alarm's
@@ -81,12 +89,32 @@ class HomeController extends ChangeNotifier {
 
   bool get isAlarmFiring => _firingAlarm != null;
 
-  String? get healthError => _healthError;
-  String? get sonosError => _sonosError;
-  String? get hueError => _hueError;
-  String? get kasaError => _kasaError;
-  String? get chromecastError => _chromecastError;
-  String? get alarmsError => _alarmsError;
+  /// The last error from each device status load, if any.
+  Object? get healthError => _healthError;
+  Object? get sonosError => _sonosError;
+  Object? get hueError => _hueError;
+  Object? get kasaError => _kasaError;
+  Object? get chromecastError => _chromecastError;
+  Object? get alarmsError => _alarmsError;
+
+  /// Clears the last status load error for [device], dismissing its
+  /// error line without touching the other devices'.
+  void dismissDeviceStatusError(HomeDeviceStatus device) {
+    switch (device) {
+      case HomeDeviceStatus.pi:
+        _healthError = null;
+      case HomeDeviceStatus.sonos:
+        _sonosError = null;
+      case HomeDeviceStatus.hue:
+        _hueError = null;
+      case HomeDeviceStatus.kasa:
+        _kasaError = null;
+      case HomeDeviceStatus.chromecast:
+        _chromecastError = null;
+    }
+
+    notifyListeners();
+  }
 
   bool get isLoading => _isLoading;
 
@@ -94,9 +122,10 @@ class HomeController extends ChangeNotifier {
   bool get isStopping => _isStopping;
 
   /// One entry per service whose stop call failed during the last
-  /// composed stop, formatted as "Service: error". Empty when every
-  /// stop succeeded.
-  List<String> get stopErrors => List.unmodifiable(_stopErrors);
+  /// composed stop: the service's label and the caught error. Empty
+  /// when every stop succeeded.
+  List<({String label, Object error})> get stopErrors =>
+      List.unmodifiable(_stopErrors);
 
   /// One row per service the firing alarm controls, in the same order
   /// as the composed stop calls them. Empty when no alarm is firing.
@@ -112,7 +141,8 @@ class HomeController extends ChangeNotifier {
   bool isAlarmServiceStopped(AlarmStopTarget target) =>
       _stoppedTargetKeys.contains(target.key);
 
-  String? alarmServiceError(AlarmStopTarget target) =>
+  /// The last error from stopping [target]'s service, if any.
+  Object? alarmServiceError(AlarmStopTarget target) =>
       _stopTargetErrors[target.key];
 
   Future<void> load() async {
@@ -163,7 +193,7 @@ class HomeController extends ChangeNotifier {
     _stopTargetErrors.clear();
     notifyListeners();
 
-    final errors = <String>[];
+    final errors = <({String label, Object error})>[];
 
     await Future.wait([
       for (final target in _stopTargetsFor(alarm))
@@ -244,11 +274,11 @@ class HomeController extends ChangeNotifier {
   ];
 
   /// Runs one target's stop call, records its outcome, and appends a
-  /// "Service: error" entry to [errors] when it fails.
+  /// label-and-error entry to [errors] when it fails.
   Future<void> _stopTarget(
     Alarm alarm,
     AlarmStopTarget target, [
-    List<String>? errors,
+    List<({String label, Object error})>? errors,
   ]) async {
     final key = target.key;
     _stoppingTargetKeys.add(key);
@@ -272,8 +302,8 @@ class HomeController extends ChangeNotifier {
       _stopTargetErrors.remove(key);
     } catch (error) {
       _stoppedTargetKeys.remove(key);
-      _stopTargetErrors[key] = '$error';
-      errors?.add('${target.label}: $error');
+      _stopTargetErrors[key] = error;
+      errors?.add((label: target.label, error: error));
     } finally {
       _stoppingTargetKeys.remove(key);
     }
@@ -283,7 +313,7 @@ class HomeController extends ChangeNotifier {
     try {
       _healthStatus = await _homeApi.getHealth();
     } catch (error) {
-      _healthError = error.toString();
+      _healthError = error;
     }
   }
 
@@ -291,7 +321,7 @@ class HomeController extends ChangeNotifier {
     try {
       _sonosResponse = await _homeApi.getSonos();
     } catch (error) {
-      _sonosError = error.toString();
+      _sonosError = error;
     }
   }
 
@@ -299,7 +329,7 @@ class HomeController extends ChangeNotifier {
     try {
       _hueStatus = await _homeApi.getHue();
     } catch (error) {
-      _hueError = error.toString();
+      _hueError = error;
     }
   }
 
@@ -307,7 +337,7 @@ class HomeController extends ChangeNotifier {
     try {
       _kasaStatus = await _servicesApi.getKasa();
     } catch (error) {
-      _kasaError = error.toString();
+      _kasaError = error;
     }
   }
 
@@ -315,7 +345,7 @@ class HomeController extends ChangeNotifier {
     try {
       _chromecastResponse = await _servicesApi.getChromecast();
     } catch (error) {
-      _chromecastError = error.toString();
+      _chromecastError = error;
     }
   }
 
@@ -323,7 +353,7 @@ class HomeController extends ChangeNotifier {
     try {
       _alarms = await _alarmApi.getAlarms();
     } catch (error) {
-      _alarmsError = error.toString();
+      _alarmsError = error;
     }
   }
 

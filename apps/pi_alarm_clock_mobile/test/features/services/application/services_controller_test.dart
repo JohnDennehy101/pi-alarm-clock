@@ -406,13 +406,14 @@ void main() {
     test(
       'a failing service records its error without affecting the others',
       () async {
-        final api = _FakeServicesApi()..hueError = const HttpException('503');
+        const failure = HttpException('503');
+        final api = _FakeServicesApi()..hueError = failure;
         final controller = ServicesController(api);
 
         await controller.load();
 
         expect(controller.hueStatus, isNull);
-        expect(controller.hueError, contains('503'));
+        expect(controller.hueError, same(failure));
         expect(controller.sonosError, isNull);
         expect(controller.kasaError, isNull);
         expect(controller.chromecastError, isNull);
@@ -446,11 +447,12 @@ void main() {
       await controller.load();
       expect(controller.sonosStatus, isNotNull);
 
-      api.sonosError = const HttpException('503');
+      const failure = HttpException('503');
+      api.sonosError = failure;
       await controller.load();
 
       expect(controller.sonosStatus, isNull);
-      expect(controller.sonosError, contains('503'));
+      expect(controller.sonosError, same(failure));
     });
   });
 
@@ -480,12 +482,13 @@ void main() {
       await controller.load();
       expect(controller.kasaStatus, isNotNull);
 
-      api.connectKasaError = const HttpException('no plugs answered');
+      const failure = HttpException('no plugs answered');
+      api.connectKasaError = failure;
       await controller.connectKasa();
 
       expect(api.connectKasaCalls, 1);
       expect(controller.kasaStatus, isNull);
-      expect(controller.kasaError, contains('no plugs answered'));
+      expect(controller.kasaError, same(failure));
     });
 
     test('the rediscover actions dispatch their endpoints', () async {
@@ -509,12 +512,13 @@ void main() {
 
       await controller.load();
 
-      api.discoverSonosError = const HttpException('mDNS timed out');
+      const failure = HttpException('mDNS timed out');
+      api.discoverSonosError = failure;
       await controller.rediscoverSonos();
 
       expect(api.discoverSonosCalls, 1);
       expect(controller.sonosStatus, isNull);
-      expect(controller.sonosError, contains('mDNS timed out'));
+      expect(controller.sonosError, same(failure));
       expect(controller.hueError, isNull);
       expect(controller.kasaError, isNull);
     });
@@ -592,11 +596,12 @@ void main() {
         final controller = ServicesController(api);
         await controller.load();
 
-        api.sonosControlError = const HttpException(
+        const failure = HttpException(
           'API request failed (500): speaker unreachable',
         );
+        api.sonosControlError = failure;
         await controller.stopSonosGroup();
-        expect(controller.sonosControlError, contains('500'));
+        expect(controller.sonosControlError, same(failure));
 
         api.sonosControlError = null;
         await controller.playSonosRadio('BBC Radio 4');
@@ -625,26 +630,25 @@ void main() {
       await controller.setSonosGroupVolume(50);
       expect(controller.sonosGroupVolume, 42);
 
-      api.setSonosGroupVolumeError = const HttpException(
-        'API request failed (500)',
-      );
+      const failure = HttpException('API request failed (500)');
+      api.setSonosGroupVolumeError = failure;
       await controller.setSonosGroupVolume(90);
 
       expect(api.lastVolumeRequested, 90);
-      expect(controller.sonosControlError, contains('500'));
+      expect(controller.sonosControlError, same(failure));
       expect(controller.sonosGroupVolume, 42);
     });
 
     test(
       'a failing groups load records the error and clears the selection',
       () async {
-        final api = _FakeServicesApi()
-          ..sonosGroupsError = const HttpException('API request failed (503)');
+        const failure = HttpException('API request failed (503)');
+        final api = _FakeServicesApi()..sonosGroupsError = failure;
         final controller = ServicesController(api);
 
         await controller.load();
 
-        expect(controller.sonosControlError, contains('503'));
+        expect(controller.sonosControlError, same(failure));
         expect(controller.sonosGroups, isEmpty);
         expect(controller.selectedSonosGroupId, isNull);
         expect(controller.sonosGroupStations, isNull);
@@ -654,17 +658,15 @@ void main() {
     test(
       'a failing stations load records the error but keeps the group',
       () async {
-        final api = _FakeServicesApi()
-          ..sonosGroupStationsError = const HttpException(
-            'API request failed (500)',
-          );
+        const failure = HttpException('API request failed (500)');
+        final api = _FakeServicesApi()..sonosGroupStationsError = failure;
         final controller = ServicesController(api);
 
         await controller.load();
 
         expect(controller.selectedSonosGroupId, 'group-1');
         expect(controller.sonosGroupStations, isNull);
-        expect(controller.sonosControlError, contains('500'));
+        expect(controller.sonosControlError, same(failure));
       },
     );
   });
@@ -709,11 +711,12 @@ void main() {
         await controller.setHueBrightness(50);
         expect(controller.hueBrightness, api.acknowledgedHueBrightness);
 
-        api.hueControlError = const HttpException('API request failed (500)');
+        const failure = HttpException('API request failed (500)');
+        api.hueControlError = failure;
         await controller.setHueBrightness(90);
 
         expect(api.lastBrightnessRequested, 90);
-        expect(controller.hueControlError, contains('500'));
+        expect(controller.hueControlError, same(failure));
         expect(controller.hueBrightness, api.acknowledgedHueBrightness);
       },
     );
@@ -725,9 +728,10 @@ void main() {
         final controller = ServicesController(api);
         await controller.load();
 
-        api.hueControlError = const HttpException('API request failed (503)');
+        const failure = HttpException('API request failed (503)');
+        api.hueControlError = failure;
         await controller.turnHueLightsOff();
-        expect(controller.hueControlError, contains('503'));
+        expect(controller.hueControlError, same(failure));
 
         api.hueControlError = null;
         await controller.turnHueLightsOn();
@@ -753,14 +757,14 @@ void main() {
     test(
       'a failing plugs load records the inline error and clears the plugs',
       () async {
-        final api = _FakeServicesApi()
-          ..kasaPlugsError = const HttpException('API request failed (503)');
+        const failure = HttpException('API request failed (503)');
+        final api = _FakeServicesApi()..kasaPlugsError = failure;
         final controller = ServicesController(api);
 
         await controller.load();
 
         expect(controller.kasaPlugs, isEmpty);
-        expect(controller.kasaControlError, contains('503'));
+        expect(controller.kasaControlError, same(failure));
         // The status itself still loads.
         expect(controller.kasaStatus?.connected, isTrue);
         expect(controller.kasaError, isNull);
@@ -790,11 +794,12 @@ void main() {
         final controller = ServicesController(api);
         await controller.load();
 
-        api.kasaControlError = const HttpException(
+        const failure = HttpException(
           'API request failed (500): plug unreachable',
         );
+        api.kasaControlError = failure;
         await controller.turnKasaPlugOn('plug-1');
-        expect(controller.kasaControlError, contains('500'));
+        expect(controller.kasaControlError, same(failure));
 
         api.kasaControlError = null;
         await controller.turnKasaPlugOff('plug-1');

@@ -30,10 +30,13 @@ class PairedDevicesController extends ChangeNotifier {
   List<PairedDevice> _devices = const [];
   String? _ownDeviceId;
   bool _isLoading = false;
-  String? _error;
+
+  /// The last load error, stored as the caught object so the screen
+  /// can map it to a friendly sentence.
+  Object? _error;
 
   /// The last error from a load or revoke, shown inline.
-  String? _actionError;
+  Object? _actionError;
 
   List<PairedDevice> get devices => _devices;
 
@@ -44,10 +47,27 @@ class PairedDevicesController extends ChangeNotifier {
 
   bool get isLoading => _isLoading;
 
-  String? get error => _error;
+  /// The last load error, if any.
+  Object? get error => _error;
 
   /// The last error from a load or revoke, if any.
-  String? get actionError => _actionError;
+  Object? get actionError => _actionError;
+
+  /// Clears the last load error, dismissing its inline error line.
+  void dismissError() {
+    if (_error == null) return;
+
+    _error = null;
+    notifyListeners();
+  }
+
+  /// Clears the last action error, dismissing its inline error line.
+  void dismissActionError() {
+    if (_actionError == null) return;
+
+    _actionError = null;
+    notifyListeners();
+  }
 
   bool isOwnDevice(PairedDevice device) => device.id == _ownDeviceId;
 
@@ -64,7 +84,7 @@ class PairedDevicesController extends ChangeNotifier {
       _ownDeviceId = await _readOwnDeviceId();
     } catch (error) {
       if (await _handleUnauthorized(error)) return;
-      _error = error.toString();
+      _error = error;
     }
 
     _isLoading = false;
@@ -80,7 +100,7 @@ class PairedDevicesController extends ChangeNotifier {
       _actionError = null;
     } catch (error) {
       if (await _handleUnauthorized(error)) return;
-      _actionError = error.toString();
+      _actionError = error;
     }
 
     notifyListeners();

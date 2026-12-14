@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
 /// The seasonal video render: a trigger button until a render was
 /// started, then the polled status — progress while the clip is
@@ -14,16 +16,23 @@ class VideoRenderSection extends StatelessWidget {
     required this.status,
     required this.error,
     required this.onRender,
+    this.onDismissError,
   });
 
   /// The last render status the status endpoint acknowledged; null
   /// until a render was triggered or an in-flight one was found.
   final CalendarVideoStatus? status;
 
-  /// The last error from triggering or polling the render.
-  final String? error;
+  /// The last error from triggering or polling the render, stored
+  /// as the caught object so the screen can map it to a friendly
+  /// sentence.
+  final Object? error;
 
   final VoidCallback onRender;
+
+  /// Clears the last render error; null hides the dismiss
+  /// affordance.
+  final VoidCallback? onDismissError;
 
   @override
   Widget build(BuildContext context) {
@@ -37,11 +46,12 @@ class VideoRenderSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (error != null)
-            Text(
-              error!,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.error,
-              ),
+            // Retry re-triggers the render; the render itself runs
+            // server-side, so a failed trigger or poll is retryable.
+            InlineError(
+              message: userMessage(error!),
+              onRetry: onRender,
+              onDismiss: onDismissError,
             )
           else if (status == null)
             FilledButton(onPressed: onRender, child: const Text('Render video'))

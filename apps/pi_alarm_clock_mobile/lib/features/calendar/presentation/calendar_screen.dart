@@ -6,8 +6,10 @@ import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_con
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/advent_assignments_section.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/day_section.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/entry_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
 /// The calendar screen: the day view for the selected date with a
 /// date browser, the pinned entry for that date, and the advent
@@ -93,9 +95,23 @@ class _CalendarScreenState extends State<CalendarScreen>
                 SettingsAction(),
               ],
             ),
-            if (controller.error != null) _ErrorText(controller.error!),
+            if (controller.error != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: InlineError(
+                  message: userMessage(controller.error!),
+                  onRetry: controller.load,
+                  onDismiss: controller.dismissError,
+                ),
+              ),
             if (controller.actionError != null)
-              _ErrorText(controller.actionError!),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: InlineError(
+                  message: userMessage(controller.actionError!),
+                  onDismiss: controller.dismissActionError,
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
               child: day == null
@@ -214,28 +230,6 @@ class _EditEntryDialogState extends State<_EditEntryDialog> {
     Navigator.pop(
       context,
       _EntryValues(image: image, message: _messageController.text.trim()),
-    );
-  }
-}
-
-/// The inline error line shown under the page header.
-class _ErrorText extends StatelessWidget {
-  const _ErrorText(this.message);
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-      child: Text(
-        message,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.error,
-        ),
-      ),
     );
   }
 }

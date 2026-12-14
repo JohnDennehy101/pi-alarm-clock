@@ -18,19 +18,35 @@ class KasaServiceSection extends StatelessWidget {
     required this.controlError,
     required this.onPlugOn,
     required this.onPlugOff,
+    this.statusError,
+    this.onRetryError,
+    this.onDismissError,
     this.isExpanded = true,
     this.onHeaderTap,
   });
 
   final KasaStatus? kasaStatus;
-  final String? error;
+
+  /// The last error from the Kasa status load, shown inline.
+  final Object? error;
   final bool isLoading;
   final VoidCallback onConnect;
 
   final List<KasaPlug> plugs;
 
   /// The last error from a Kasa control action, shown inline.
-  final String? controlError;
+  final Object? controlError;
+
+  /// Server-reported status error text, shown when there is no
+  /// caught error.
+  final String? statusError;
+
+  /// Retry for the failed status load; null hides the Retry action.
+  final VoidCallback? onRetryError;
+
+  /// Clears the shown caught error; null hides the dismiss
+  /// affordance.
+  final VoidCallback? onDismissError;
 
   final ValueChanged<String> onPlugOn;
   final ValueChanged<String> onPlugOff;
@@ -47,13 +63,16 @@ class KasaServiceSection extends StatelessWidget {
         hasStatus: kasaStatus != null,
         connected: kasaStatus?.connected,
         available: kasaStatus?.available,
-        error: error ?? kasaStatus?.error,
+        hasError: error != null || statusError != null,
         isLoading: isLoading,
       ),
       connected: kasaStatus?.connected ?? false,
       // A control failure is the freshest information, so it
       // outranks a stale status error.
-      error: controlError ?? error ?? kasaStatus?.error,
+      error: controlError ?? error,
+      statusError: statusError,
+      onRetryError: onRetryError,
+      onDismissError: onDismissError,
       connectLabel: 'Connect',
       onConnect: onConnect,
       isExpanded: isExpanded,

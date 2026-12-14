@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
 /// The services feature's card shell over the shared [SectionCard]:
 /// service name, status line, last error, and an optional
@@ -15,6 +17,9 @@ class ServiceSection extends StatelessWidget {
     required this.statusLabel,
     required this.connected,
     this.error,
+    this.statusError,
+    this.onRetryError,
+    this.onDismissError,
     this.connectLabel,
     this.onConnect,
     this.child,
@@ -27,8 +32,20 @@ class ServiceSection extends StatelessWidget {
   final String statusLabel;
   final bool connected;
 
-  /// The last error to show against the service, if any.
-  final String? error;
+  /// The last caught error to show against the service — a load or
+  /// control failure the screen maps to a friendly sentence.
+  final Object? error;
+
+  /// Server-reported status error text, shown only when there is no
+  /// caught [error].
+  final String? statusError;
+
+  /// Retry for the failed load; null hides the Retry action.
+  final VoidCallback? onRetryError;
+
+  /// Clears the shown caught error; null hides the dismiss
+  /// affordance.
+  final VoidCallback? onDismissError;
 
   final String? connectLabel;
   final VoidCallback? onConnect;
@@ -67,8 +84,15 @@ class ServiceSection extends StatelessWidget {
           ),
           if (error != null) ...[
             const SizedBox(height: 4),
+            InlineError(
+              message: userMessage(error!),
+              onRetry: onRetryError,
+              onDismiss: onDismissError,
+            ),
+          ] else if (statusError != null) ...[
+            const SizedBox(height: 4),
             Text(
-              error!,
+              statusError!,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.error,
               ),
@@ -91,11 +115,11 @@ String serviceStatusLabel({
   required bool hasStatus,
   bool? connected,
   bool? available,
-  required String? error,
+  required bool hasError,
   required bool isLoading,
 }) {
   if (connected == true) return 'Connected';
-  if (error != null) return 'Unavailable';
+  if (hasError) return 'Unavailable';
   if (!hasStatus) return isLoading ? 'Checking' : 'Unknown';
   if (available == true) return 'Available';
   return 'Not connected';

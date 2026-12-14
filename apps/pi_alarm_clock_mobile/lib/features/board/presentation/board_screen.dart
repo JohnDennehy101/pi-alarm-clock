@@ -6,8 +6,10 @@ import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_view_se
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/intro_section.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/presets_section.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/timeline_views_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
 /// The board screen: the timeline's views with content editing and
 /// drag-to-reorder, the intro lines, and the preset list. Edits are
@@ -50,9 +52,23 @@ class _BoardScreenState extends State<BoardScreen> {
               subtitle: 'Manage what the display cycles through',
               actions: [SettingsAction()],
             ),
-            if (controller.error != null) _ErrorText(controller.error!),
+            if (controller.error != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: InlineError(
+                  message: userMessage(controller.error!),
+                  onRetry: controller.load,
+                  onDismiss: controller.dismissError,
+                ),
+              ),
             if (controller.actionError != null)
-              _ErrorText(controller.actionError!),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: InlineError(
+                  message: userMessage(controller.actionError!),
+                  onDismiss: controller.dismissActionError,
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
               child: timeline == null
@@ -267,28 +283,6 @@ class _EditIntroDialogState extends State<_EditIntroDialog> {
           child: const Text('Save'),
         ),
       ],
-    );
-  }
-}
-
-/// The inline error line shown under the page header.
-class _ErrorText extends StatelessWidget {
-  const _ErrorText(this.message);
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-      child: Text(
-        message,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.error,
-        ),
-      ),
     );
   }
 }

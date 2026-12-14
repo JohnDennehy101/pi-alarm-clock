@@ -560,7 +560,10 @@ void main() {
 
     await _pumpScreen(tester, api);
 
-    expect(find.textContaining('503'), findsOneWidget);
+    expect(
+      find.text('The alarm clock server returned an error.'),
+      findsOneWidget,
+    );
     expect(find.text('Unavailable'), findsOneWidget);
 
     // The other services still render their healthy status.
@@ -690,7 +693,7 @@ void main() {
       expect(
         find.descendant(
           of: _section('Sonos'),
-          matching: find.textContaining('500'),
+          matching: find.text('The alarm clock server returned an error.'),
         ),
         findsOneWidget,
       );
@@ -754,7 +757,7 @@ void main() {
     expect(
       find.descendant(
         of: _section('Philips Hue'),
-        matching: find.textContaining('503'),
+        matching: find.text('The alarm clock server returned an error.'),
       ),
       findsOneWidget,
     );
@@ -808,7 +811,7 @@ void main() {
     expect(
       find.descendant(
         of: _section('Kasa'),
-        matching: find.textContaining('500'),
+        matching: find.text('The alarm clock server returned an error.'),
       ),
       findsOneWidget,
     );
@@ -867,7 +870,7 @@ void main() {
     expect(
       find.descendant(
         of: _section('Chromecast'),
-        matching: find.textContaining('503'),
+        matching: find.text('The alarm clock server returned an error.'),
       ),
       findsOneWidget,
     );
@@ -931,7 +934,7 @@ void main() {
     expect(
       find.descendant(
         of: _section('Audio'),
-        matching: find.textContaining('503'),
+        matching: find.text('The alarm clock server returned an error.'),
       ),
       findsOneWidget,
     );

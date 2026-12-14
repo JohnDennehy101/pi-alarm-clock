@@ -4,7 +4,9 @@ import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/settings/application/paired_devices_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/presentation/widgets/paired_devices_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
 /// The settings screen: the paired devices list with revoke.
 /// Revokes are acknowledge-based — the screen renders whatever the
@@ -53,9 +55,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onPressed: () => context.pop(),
                 ),
               ),
-              if (controller.error != null) _ErrorText(controller.error!),
+              if (controller.error != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                  child: InlineError(
+                    message: userMessage(controller.error!),
+                    onRetry: controller.load,
+                    onDismiss: controller.dismissError,
+                  ),
+                ),
               if (controller.actionError != null)
-                _ErrorText(controller.actionError!),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                  child: InlineError(
+                    message: userMessage(controller.actionError!),
+                    onDismiss: controller.dismissActionError,
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                 child: controller.isLoading && controller.devices.isEmpty
@@ -76,28 +92,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The inline error line shown under the page header.
-class _ErrorText extends StatelessWidget {
-  const _ErrorText(this.message);
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-      child: Text(
-        message,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.error,
         ),
       ),
     );

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
 /// The firing-alarm takeover: while an alarm fires, this replaces the
 /// home dashboard — the alarm's name and time, one dominant
@@ -28,11 +29,17 @@ class FiringAlarmTakeover extends StatefulWidget {
   final void Function(AlarmStopTarget target) onStopTarget;
   final bool Function(AlarmStopTarget target) isTargetStopping;
   final bool Function(AlarmStopTarget target) isTargetStopped;
-  final String? Function(AlarmStopTarget target) targetError;
+
+  /// The last caught error from stopping [target]'s service, mapped
+  /// to a friendly sentence by [userMessage].
+  final Object? Function(AlarmStopTarget target) targetError;
   final String? alarmName;
   final String? alarmTime;
   final bool isStopping;
-  final List<String> stopErrors;
+
+  /// One entry per service whose composed stop failed during the
+  /// last stop-all: the service's label and the caught error.
+  final List<({String label, Object error})> stopErrors;
 
   @override
   State<FiringAlarmTakeover> createState() => _FiringAlarmTakeoverState();
@@ -129,9 +136,9 @@ class _FiringAlarmTakeoverState extends State<FiringAlarmTakeover> {
               ],
               if (widget.stopErrors.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                for (final error in widget.stopErrors)
+                for (final failure in widget.stopErrors)
                   Text(
-                    error,
+                    '${failure.label}: ${userMessage(failure.error)}',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onErrorContainer,
                     ),
@@ -159,7 +166,10 @@ class _ServiceStopRow extends StatelessWidget {
   final AlarmStopTarget target;
   final bool isStopping;
   final bool isStopped;
-  final String? error;
+
+  /// The caught error from this service's last stop attempt, if
+  /// any; mapped to a friendly sentence by [userMessage].
+  final Object? error;
   final VoidCallback onStop;
 
   @override
@@ -207,7 +217,7 @@ class _ServiceStopRow extends StatelessWidget {
           ),
           if (error != null)
             Text(
-              error!,
+              userMessage(error!),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onErrorContainer,
               ),
