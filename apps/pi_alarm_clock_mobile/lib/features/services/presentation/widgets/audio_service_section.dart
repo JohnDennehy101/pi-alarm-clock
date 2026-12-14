@@ -4,34 +4,120 @@ import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_stati
 import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/service_section.dart';
 
 /// The audio section: the server audio service's availability from
-/// its radio-station endpoint. Audio runs on the Pi itself, so it
-/// has no connect action.
-class AudioServiceSection extends StatelessWidget {
+/// its radio-station endpoint, plus manual controls — station
+/// playback, stop, and an acknowledge-based volume slider. Audio
+/// runs on the Pi itself, so it has no connect action.
+class AudioServiceSection extends StatefulWidget {
   const AudioServiceSection({
     super.key,
     required this.stations,
     required this.error,
     required this.isLoading,
+    required this.volume,
+    required this.controlError,
+    required this.onPlayStation,
+    required this.onStop,
+    required this.onVolumeChanged,
   });
 
   final RadioStationsResponse? stations;
   final String? error;
   final bool isLoading;
 
+  /// The last volume the server acknowledged for the Pi audio.
+  final int? volume;
+
+  /// The last error from an audio control action, shown inline.
+  final String? controlError;
+
+  final ValueChanged<String> onPlayStation;
+  final VoidCallback onStop;
+  final ValueChanged<int> onVolumeChanged;
+
+  @override
+  State<AudioServiceSection> createState() => _AudioServiceSectionState();
+}
+
+class _AudioServiceSectionState extends State<AudioServiceSection> {
+  /// The slider position while the user is dragging it; cleared on
+  /// release so the slider settles to the acknowledged volume.
+  double? _dragVolume;
+
   @override
   Widget build(BuildContext context) {
-    final stationCount = stations?.stations.length;
+    final stationCount = widget.stations?.stations.length;
 
     return ServiceSection(
       icon: Icons.music_note,
       title: 'Audio',
-      statusLabel: error != null
+      statusLabel: widget.error != null
           ? 'Unavailable'
           : stationCount == null
-          ? (isLoading ? 'Checking' : 'Unknown')
+          ? (widget.isLoading ? 'Checking' : 'Unknown')
           : '$stationCount radio stations',
-      connected: error == null && stationCount != null,
-      error: error,
+      connected: widget.error == null && stationCount != null,
+      // A control failure is the freshest information, so it
+      // outranks a stale status error.
+      error: widget.controlError ?? widget.error,
+      child: _buildControls(),
+    );
+  }
+
+  Widget _buildControls() {
+    final theme = Theme.of(context);
+    final volume = (_dragVolume ?? widget.volume?.toDouble() ?? 100).clamp(
+      0.0,
+      100.0,
+    );
+    final stations = widget.stations?.stations ?? const [];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Text('Volume', style: theme.textTheme.bodyMedium),
+            const Spacer(),
+            Text('${volume.round()}', style: theme.textTheme.bodyMedium),
+          ],
+        ),
+        Slider(
+          value: volume,
+          min: 0,
+          max: 100,
+          divisions: 100,
+          label: '${volume.round()}',
+          onChanged: (value) => setState(() => _dragVolume = value),
+          onChangeEnd: (value) {
+            setState(() => _dragVolume = null);
+            widget.onVolumeChanged(value.round());
+          },
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            onPressed: widget.onStop,
+            icon: const Icon(Icons.stop),
+            label: const Text('Stop'),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text('Radio stations', style: theme.textTheme.bodySmall),
+        if (stations.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 4),
+            child: Text('No radio stations found.'),
+          )
+        else
+          for (final station in stations)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(station.title),
+              onTap: () => widget.onPlayStation(station.title),
+            ),
+      ],
     );
   }
 }

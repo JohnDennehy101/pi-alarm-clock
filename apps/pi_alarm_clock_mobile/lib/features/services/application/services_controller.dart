@@ -58,6 +58,13 @@ class ServicesController extends ChangeNotifier {
   /// display, stop), shown against the Chromecast section.
   String? _chromecastControlError;
 
+  /// The last error from an audio control action (station
+  /// playback, stop, volume), shown against the audio section.
+  String? _audioControlError;
+
+  /// The last volume the server acknowledged for the Pi audio.
+  int? _audioVolume;
+
   bool _isLoading = false;
 
   SonosResponse? get sonosStatus => _sonosStatus;
@@ -104,6 +111,12 @@ class ServicesController extends ChangeNotifier {
   /// The last error from a Chromecast control action, if any.
   String? get chromecastControlError => _chromecastControlError;
 
+  /// The last error from an audio control action, if any.
+  String? get audioControlError => _audioControlError;
+
+  /// The last volume the server acknowledged for the Pi audio.
+  int? get audioVolume => _audioVolume;
+
   bool get isLoading => _isLoading;
 
   Future<void> load() async {
@@ -120,6 +133,7 @@ class ServicesController extends ChangeNotifier {
     _hueControlError = null;
     _kasaControlError = null;
     _chromecastControlError = null;
+    _audioControlError = null;
 
     notifyListeners();
 
@@ -313,6 +327,43 @@ class ServicesController extends ChangeNotifier {
       _chromecastControlError = null;
     } catch (error) {
       _chromecastControlError = error.toString();
+    }
+
+    notifyListeners();
+  }
+
+  /// Play [stationName] on the server audio service through the
+  /// radio catalogue, the same path a radio alarm takes.
+  Future<void> playAudioRadio(String stationName) {
+    return _runAudioControl(() => _servicesApi.playAudioRadio(stationName));
+  }
+
+  /// Stop playback on the server audio service.
+  Future<void> stopAudio() {
+    return _runAudioControl(_servicesApi.stopAudio);
+  }
+
+  /// Set the audio volume and settle on the volume the server
+  /// acknowledged, not the requested value — the audio is shared
+  /// with other household users.
+  Future<void> setAudioVolume(int volume) async {
+    try {
+      final response = await _servicesApi.setVolume(volume);
+      _audioVolume = response.volume;
+      _audioControlError = null;
+    } catch (error) {
+      _audioControlError = error.toString();
+    }
+
+    notifyListeners();
+  }
+
+  Future<void> _runAudioControl(Future<Object?> Function() action) async {
+    try {
+      await action();
+      _audioControlError = null;
+    } catch (error) {
+      _audioControlError = error.toString();
     }
 
     notifyListeners();

@@ -105,6 +105,9 @@ class _FakeServicesApi implements ServicesApi {
   /// Error shared by the Chromecast display/stop control calls.
   Object? chromecastControlError;
 
+  /// Error shared by the audio play/stop/volume control calls.
+  Object? audioControlError;
+
   /// The discovered plugs; the fake flips a plug's state when the
   /// on/off call succeeds, so the reload reflects the server's
   /// acknowledged state.
@@ -135,6 +138,9 @@ class _FakeServicesApi implements ServicesApi {
   /// The brightness the fake acknowledges for a brightness PUT.
   int acknowledgedHueBrightness = 55;
 
+  /// The volume the fake acknowledges for an audio volume PUT.
+  int acknowledgedAudioVolume = 66;
+
   int discoverSonosCalls = 0;
   int connectHueCalls = 0;
   int connectKasaCalls = 0;
@@ -148,6 +154,9 @@ class _FakeServicesApi implements ServicesApi {
   int setHueBrightnessCalls = 0;
   int displayChromecastCalls = 0;
   int stopChromecastCalls = 0;
+  int playAudioCalls = 0;
+  int stopAudioCalls = 0;
+  int setAudioVolumeCalls = 0;
 
   String? lastDisplayDeviceId;
   String? lastStopDeviceId;
@@ -161,6 +170,8 @@ class _FakeServicesApi implements ServicesApi {
   String? lastVolumeGroupId;
   int? lastVolumeRequested;
   int? lastBrightnessRequested;
+  String? lastAudioStation;
+  int? lastAudioVolumeRequested;
 
   @override
   Future<SonosResponse> getSonos() {
@@ -401,19 +412,35 @@ class _FakeServicesApi implements ServicesApi {
   }
 
   @override
-  Future<ServiceMessageResponse> playAudioRadio(String station) =>
-      throw UnimplementedError();
+  Future<ServiceMessageResponse> playAudioRadio(String station) {
+    playAudioCalls++;
+    lastAudioStation = station;
+    if (audioControlError != null) return Future.error(audioControlError!);
+    return Future.value(
+      const ServiceMessageResponse(message: 'Playback started'),
+    );
+  }
 
   @override
   Future<ServiceMessageResponse> playAudioFile(String filename) =>
       throw UnimplementedError();
 
   @override
-  Future<ServiceMessageResponse> stopAudio() => throw UnimplementedError();
+  Future<ServiceMessageResponse> stopAudio() {
+    stopAudioCalls++;
+    if (audioControlError != null) return Future.error(audioControlError!);
+    return Future.value(
+      const ServiceMessageResponse(message: 'Playback stopped'),
+    );
+  }
 
   @override
-  Future<AudioVolumeResponse> setVolume(int volume) =>
-      throw UnimplementedError();
+  Future<AudioVolumeResponse> setVolume(int volume) {
+    setAudioVolumeCalls++;
+    lastAudioVolumeRequested = volume;
+    if (audioControlError != null) return Future.error(audioControlError!);
+    return Future.value(AudioVolumeResponse(volume: acknowledgedAudioVolume));
+  }
 
   @override
   Future<RadioStationsResponse> getAudioRadioStations() {
@@ -767,6 +794,68 @@ void main() {
     expect(
       find.descendant(
         of: _section('Chromecast'),
+        matching: find.textContaining('503'),
+      ),
+      findsOneWidget,
+    );
+
+    // The control failure does not mark the service unavailable,
+    // and the other sections are untouched.
+    expect(find.text('Connected'), findsNWidgets(4));
+  });
+
+  testWidgets('the audio controls dispatch station play, stop, and volume', (
+    tester,
+  ) async {
+    final api = _FakeServicesApi();
+    await _pumpScreen(tester, api);
+
+    // The station list from the radio-stations endpoint is playable.
+    expect(find.text('BBC'), findsOneWidget);
+    await tester.tap(find.text('BBC'));
+    await tester.pumpAndSettle();
+
+    expect(api.playAudioCalls, 1);
+    expect(api.lastAudioStation, 'BBC');
+
+    await tester.tap(
+      find.descendant(of: _section('Audio'), matching: find.text('Stop')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.stopAudioCalls, 1);
+
+    final slider = find.descendant(
+      of: _section('Audio'),
+      matching: find.byType(Slider),
+    );
+    await tester.drag(slider, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+
+    expect(api.setAudioVolumeCalls, 1);
+    expect(api.lastAudioVolumeRequested, isNotNull);
+
+    // The slider settles to the volume the server acknowledged, not
+    // the requested value.
+    expect(tester.widget<Slider>(slider).value, api.acknowledgedAudioVolume);
+  });
+
+  testWidgets('a failing audio control shows an inline error', (tester) async {
+    final api = _FakeServicesApi()
+      ..audioControlError = const HttpException(
+        'API request failed (503): audio unreachable',
+      );
+    await _pumpScreen(tester, api);
+
+    await tester.tap(
+      find.descendant(of: _section('Audio'), matching: find.text('Stop')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.stopAudioCalls, 1);
+    expect(
+      find.descendant(
+        of: _section('Audio'),
         matching: find.textContaining('503'),
       ),
       findsOneWidget,
