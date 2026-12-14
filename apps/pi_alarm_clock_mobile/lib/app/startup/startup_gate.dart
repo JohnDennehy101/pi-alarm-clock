@@ -74,6 +74,8 @@ class _StartupGateState extends State<StartupGate> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
     return Scaffold(
       body: Center(
         child: Padding(
@@ -90,12 +92,16 @@ class _StartupGateState extends State<StartupGate> {
               : Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.wifi_off, size: 64, color: Colors.orange),
+                    Icon(
+                      Icons.wifi_off,
+                      size: 64,
+                      color: theme.colorScheme.error,
+                    ),
                     const SizedBox(height: 16),
                     Text(
                       _errorMessage ?? 'Connection error',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 16),
+                      style: theme.textTheme.bodyLarge,
                     ),
                     const SizedBox(height: 24),
                     ElevatedButton(

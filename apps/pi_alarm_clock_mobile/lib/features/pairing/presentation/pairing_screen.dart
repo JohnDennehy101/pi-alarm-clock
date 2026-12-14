@@ -22,6 +22,7 @@ class PairingScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<PairingController>();
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Pair with Raspberry Pi')),
@@ -31,23 +32,25 @@ class PairingScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(
+              Icon(
                 Icons.devices_other,
                 size: 64,
-                color: Colors.deepPurple,
+                color: theme.colorScheme.primary,
               ),
               const SizedBox(height: 16),
-              const Text(
+              Text(
                 'Enter Pairing PIN',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                style: theme.textTheme.headlineSmall,
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Check your Raspberry Pi startup logs for the active '
                 '6-digit pairing PIN.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey, fontSize: 14),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 32),
 
@@ -75,13 +78,12 @@ class PairingScreen extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.red.shade50,
+                    color: theme.colorScheme.errorContainer,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.red.shade200),
                   ),
                   child: Text(
                     controller.error!,
-                    style: TextStyle(color: Colors.red.shade800),
+                    style: TextStyle(color: theme.colorScheme.onErrorContainer),
                     textAlign: TextAlign.center,
                   ),
                 ),
@@ -95,17 +97,12 @@ class PairingScreen extends StatelessWidget {
                     : null,
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
-                  backgroundColor: Colors.deepPurple,
-                  foregroundColor: Colors.white,
                 ),
                 child: controller.isPairing
                     ? const SizedBox(
                         height: 20,
                         width: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Text('Pair Device', style: TextStyle(fontSize: 16)),
               ),

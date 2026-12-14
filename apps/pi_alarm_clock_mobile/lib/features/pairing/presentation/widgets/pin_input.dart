@@ -88,6 +88,8 @@ class _PinInputState extends State<PinInput> {
   }
 
   Widget _buildInput(int index) {
+    final theme = Theme.of(context);
+
     return SizedBox(
       width: 42,
       height: 72,
@@ -100,23 +102,21 @@ class _PinInputState extends State<PinInput> {
         textAlign: TextAlign.center,
         textAlignVertical: TextAlignVertical.center,
         maxLength: 1,
-        style: const TextStyle(
-          fontSize: 24,
-          fontWeight: FontWeight.bold,
-          color: Colors.black,
+        style: theme.textTheme.headlineSmall?.copyWith(
           height: 1.0,
+          fontWeight: FontWeight.bold,
         ),
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           counterText: '',
-          contentPadding: EdgeInsets.symmetric(vertical: 12),
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
           isDense: true,
-          border: OutlineInputBorder(),
+          border: const OutlineInputBorder(),
           focusedBorder: OutlineInputBorder(
-            borderSide: BorderSide(color: Colors.deepPurple, width: 2),
+            borderSide: BorderSide(color: theme.colorScheme.primary, width: 2),
           ),
         ),
-        cursorColor: Colors.deepPurple,
+        cursorColor: theme.colorScheme.primary,
         onChanged: (value) => _handleChanged(index, value),
       ),
     );
