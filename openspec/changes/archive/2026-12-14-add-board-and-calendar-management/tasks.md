@@ -49,7 +49,7 @@
 - [x] 4.1 Run the full app test suite and analyzer
       (`cd apps/pi_alarm_clock_mobile && flutter test && flutter analyze`)
       and confirm it is green
-- [ ] 4.2 End-to-end against the running server: edit a board view and
+- [x] 4.2 End-to-end against the running server: edit a board view and
       see it on the Chromecast display; add a calendar entry and see it
       in the day view; trigger the video render and watch its status;
       pair a second device, revoke it, and confirm its token stops
