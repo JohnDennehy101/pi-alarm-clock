@@ -58,10 +58,17 @@ Planned changes live in `openspec/changes/<name>/`: `proposal.md` (why),
 breakdown). The main specs in `openspec/specs/` are updated by the
 orchestrator at archive time — do not edit them during implementation.
 
+- After `openspec-propose` or `openspec-update-change`, and again before
+  archiving, the orchestrator runs the spec-review skill on the change's
+  artifacts: requirement quality, delta hygiene against the main specs,
+  and two-way task traceability.
 - Implement tasks in `tasks.md` order, one group at a time.
 - Tick a task's checkbox in `tasks.md` only after its verification passes.
 - After each task, the orchestrator runs the review-and-commit skill: diff
-  review, comment cleanup, build/vet/test, one commit per task.
+  review, comment cleanup, build/vet/test, one commit per task. For a
+  task touching concurrency, the acknowledge-settle state model, or the
+  server-app API contract, an adversarial-review pass runs before the
+  commit step.
 - Do not modify `proposal.md`, `design.md`, or `specs/` while implementing.
 
 ## Agent split
@@ -69,7 +76,9 @@ orchestrator at archive time — do not edit them during implementation.
 Mistral Vibe orchestrates: explore, propose, review diffs, run the full test
 suite, archive changes. The `pi` agent (local Qwen via oMLX) implements
 `tasks.md` groups. Implementation sessions are pointed at a change's
-`design.md` and `tasks.md` — everything else is read on demand.
+`design.md` and `tasks.md` — everything else is read on demand. When a
+task writes or adapts Flutter tests, the implementation session loads
+the flutter-test-conventions skill first.
 
 The `openspec` CLI is orchestrator-only (it is installed under `~/.nvm`,
 which the pi sandbox cannot read — do not try to run it; do not "fix" this).
