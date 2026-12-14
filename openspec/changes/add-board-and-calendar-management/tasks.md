@@ -7,7 +7,7 @@
       get timeline, update a view, set order, set intro, and preset
       list/create/get/update/delete. Verify with unit tests against a
       fake HTTP layer covering each call's method, path, and body
-- [ ] 1.2 Build the board screen and tab: timeline list with view
+- [x] 1.2 Build the board screen and tab: timeline list with view
       content editing, drag-to-reorder (settling to the acknowledged
       order), intro editing, and a presets section (list, save current
       as preset, apply, update, delete). Verify with widget tests:

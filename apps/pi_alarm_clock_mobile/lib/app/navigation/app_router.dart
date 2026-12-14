@@ -7,6 +7,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/presentation/alarms_form_s
 import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/alarms_screen.dart';
+import 'package:pi_alarm_clock_mobile/features/board/presentation/board_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/home_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/services/presentation/services_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/presentation/settings_screen.dart';
@@ -62,6 +63,15 @@ final GoRouter appRouter = GoRouter(
                   ),
                 ),
               ],
+            ),
+          ],
+        ),
+
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/board',
+              builder: (context, state) => const BoardScreen(),
             ),
           ],
         ),
