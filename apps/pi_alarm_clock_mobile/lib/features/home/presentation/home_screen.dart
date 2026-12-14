@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/next_alarm_card.dart';
-import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 import 'package:provider/provider.dart';
 
@@ -32,16 +31,33 @@ class HomeScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PageHeader(
-              title: 'Overview',
-              subtitle: MaterialLocalizations.of(context)
-                  .formatFullDate(DateTime.now()),
-              trailing: ClockText(
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w300,
+            // The clock is the title: the largest element on the
+            // screen, with the settings action kept out of its way.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 4, 0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: ClockText(
+                      style: theme.textTheme.displayLarge?.copyWith(
+                        fontWeight: FontWeight.w300,
+                      ),
+                    ),
+                  ),
+                  const SettingsAction(),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Text(
+                MaterialLocalizations.of(context)
+                    .formatFullDate(DateTime.now()),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-              actions: const [SettingsAction()],
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),

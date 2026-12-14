@@ -32,7 +32,7 @@
 
 ## 3. Home screen
 
-- [ ] 3.1 Rebuild the home screen clock-first: the current time becomes
+- [x] 3.1 Rebuild the home screen clock-first: the current time becomes
       the largest element, with the date, the next alarm, and the
       device status beneath it in descending prominence. Verify with
       widget tests: the clock renders as the dominant element with the
