@@ -35,7 +35,7 @@
 
 ## 3. Alarm stop control (`lib/features/home/`)
 
-- [ ] 3.1 Add the alarm-active state to the home controller: an alarm is
+- [x] 3.1 Add the alarm-active state to the home controller: an alarm is
       shown as firing when the current time falls inside its fire
       window, computed from the alarm's settings (time, days/date,
       audio and Hue durations, Chromecast display duration). Verify

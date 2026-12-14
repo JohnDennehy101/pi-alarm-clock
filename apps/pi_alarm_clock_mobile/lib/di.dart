@@ -74,7 +74,7 @@ void setupDependencies() {
   );
 
   _container.registerFactory<HomeController>(
-    (c) => HomeController(c.resolve<HomeApi>()),
+    (c) => HomeController(c.resolve<HomeApi>(), c.resolve<AlarmApi>()),
   );
 
   _container.registerFactory<AlarmApi>(
