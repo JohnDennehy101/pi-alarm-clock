@@ -22,7 +22,7 @@
       assignments, render video, video status. Confirm the image config
       payload shape from the server handler first. Verify with unit
       tests against a fake HTTP layer
-- [ ] 2.2 Build the calendar screen and tab: day browsing with the day
+- [x] 2.2 Build the calendar screen and tab: day browsing with the day
       view, entry create/delete for the selected date, advent assignment
       list and per-date assignment, and image config editing. Verify
       with widget tests covering dispatch, acknowledged state, and

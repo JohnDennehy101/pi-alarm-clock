@@ -35,6 +35,11 @@ class MainScaffold extends StatelessWidget {
             label: 'Board',
           ),
           NavigationDestination(
+            icon: Icon(Icons.event_outlined),
+            selectedIcon: Icon(Icons.event),
+            label: 'Calendar',
+          ),
+          NavigationDestination(
             icon: Icon(Icons.hub_outlined),
             selectedIcon: Icon(Icons.hub),
             label: 'Services',
