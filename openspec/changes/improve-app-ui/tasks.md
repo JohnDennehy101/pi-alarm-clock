@@ -63,7 +63,7 @@
 
 ## 5. Calendar declutter
 
-- [ ] 5.1 Move the image configuration and video render sections behind
+- [x] 5.1 Move the image configuration and video render sections behind
       a media subpage reached from the calendar screen, keeping day
       browsing, entries, and advent assignments on the main screen.
       Verify with widget tests: the main screen shows only the three

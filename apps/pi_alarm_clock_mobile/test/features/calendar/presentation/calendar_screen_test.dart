@@ -59,20 +59,15 @@ class _FakeCalendarApi implements CalendarApi {
     '2025-12-24': 'door24.png',
   };
 
-  /// The directory the fake answers an image update with.
-  String acknowledgedImagesDirectory = 'server/confirmed/images';
-
   Object? configError;
   Object? dayError;
   Object? putEntryError;
   Object? deleteEntryError;
   Object? putAssignmentError;
-  Object? updateImagesError;
 
   int configCalls = 0;
   int dayCalls = 0;
   int assignmentCalls = 0;
-  int updateImagesCalls = 0;
   int putEntryCalls = 0;
   int deleteEntryCalls = 0;
   int putAssignmentCalls = 0;
@@ -84,7 +79,6 @@ class _FakeCalendarApi implements CalendarApi {
   String? lastDeletedEntryDate;
   String? lastAssignmentDate;
   String? lastAssignmentImage;
-  String? lastUpdateImages;
 
   @override
   Future<CalendarConfigSettings> getConfig() {
@@ -95,18 +89,7 @@ class _FakeCalendarApi implements CalendarApi {
 
   @override
   Future<CalendarConfigSettings> updateImages(String adventImages) {
-    updateImagesCalls++;
-    lastUpdateImages = adventImages;
-    if (updateImagesError != null) return Future.error(updateImagesError!);
-
-    config = CalendarConfigSettings(
-      themes: config.themes,
-      grid: config.grid,
-      adventImages: acknowledgedImagesDirectory,
-      entries: config.entries,
-    );
-
-    return Future.value(config);
+    throw UnimplementedError();
   }
 
   @override
@@ -217,24 +200,32 @@ Future<void> _tapInSection(
 }
 
 void main() {
-  testWidgets('the screen renders the acknowledged day, ledger, and config', (
-    tester,
-  ) async {
-    await _pumpScreen(tester, _FakeCalendarApi());
+  testWidgets(
+    'the main screen shows only the day, entry, and ledger sections',
+    (tester) async {
+      await _pumpScreen(tester, _FakeCalendarApi());
 
-    expect(find.text('Calendar'), findsOneWidget);
+      expect(find.text('Calendar'), findsOneWidget);
 
-    // The day view: the selected date shows nothing yet. The date
-    // also appears as a ledger row, hence the two plain texts.
-    expect(_label('2025-12-01'), findsNWidgets(2));
-    expect(find.text('Nothing shows on this date'), findsOneWidget);
-    expect(find.text('No entry pinned for 2025-12-01'), findsOneWidget);
+      // The day view: the selected date shows nothing yet. The date
+      // also appears as a ledger row, hence the two plain texts.
+      expect(_label('2025-12-01'), findsNWidgets(2));
+      expect(find.text('Nothing shows on this date'), findsOneWidget);
+      expect(find.text('No entry pinned for 2025-12-01'), findsOneWidget);
 
-    // The assignment ledger and the image directory.
-    expect(find.text('door01.png'), findsOneWidget);
-    expect(find.text('door24.png'), findsOneWidget);
-    expect(find.text('media/images/advent_calendar'), findsOneWidget);
-  });
+      // The assignment ledger stays on the main screen.
+      expect(find.text('door01.png'), findsOneWidget);
+      expect(find.text('door24.png'), findsOneWidget);
+
+      // The image config and the video render moved to the media
+      // subpage; only a link to it remains here.
+      expect(_section('Day'), findsOneWidget);
+      expect(_section('Entry'), findsOneWidget);
+      expect(_section('Advent assignments'), findsOneWidget);
+      expect(_section('Images'), findsNothing);
+      expect(_section('Video render'), findsNothing);
+    },
+  );
 
   testWidgets('a failing load shows the error without breaking the screen', (
     tester,
@@ -426,55 +417,6 @@ void main() {
       expect(find.text('door01.png'), findsOneWidget);
       expect(find.text('door24.png'), findsOneWidget);
       expect(find.text('door25.png'), findsNothing);
-    },
-  );
-
-  testWidgets(
-    'editing the image config dispatches the new directory and settles on the acknowledged one',
-    (tester) async {
-      final api = _FakeCalendarApi();
-      await _pumpScreen(tester, api);
-
-      await _tapInSection(tester, 'Images', 'Edit');
-
-      await tester.enterText(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.byType(TextField),
-        ),
-        'media/images/new_directory',
-      );
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-
-      expect(api.updateImagesCalls, 1);
-      expect(api.lastUpdateImages, 'media/images/new_directory');
-
-      // The section settles on the directory the server
-      // acknowledged, not the requested one.
-      expect(find.text('server/confirmed/images'), findsOneWidget);
-      expect(find.text('media/images/new_directory'), findsNothing);
-    },
-  );
-
-  testWidgets(
-    'a failing image config edit shows an inline error without breaking the screen',
-    (tester) async {
-      final api = _FakeCalendarApi()
-        ..updateImagesError = const HttpException(
-          'API request failed (400): adventImages is required',
-        );
-      await _pumpScreen(tester, api);
-
-      await _tapInSection(tester, 'Images', 'Edit');
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-
-      expect(api.updateImagesCalls, 1);
-      expect(find.textContaining('400'), findsOneWidget);
-
-      // The screen still renders the last acknowledged config.
-      expect(find.text('media/images/advent_calendar'), findsOneWidget);
     },
   );
 }

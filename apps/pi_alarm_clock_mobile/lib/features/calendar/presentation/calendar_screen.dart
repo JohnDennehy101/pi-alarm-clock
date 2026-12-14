@@ -1,20 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/advent_assignments_section.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/day_section.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/entry_section.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/image_config_section.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/video_render_section.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 
 /// The calendar screen: the day view for the selected date with a
-/// date browser, the pinned entry for that date, the advent
-/// assignment ledger, the advent image directory, and the seasonal
-/// video render. Edits are acknowledge-based — each one dispatches
-/// through the controller and the screen renders whatever the server
+/// date browser, the pinned entry for that date, and the advent
+/// assignment ledger. The advent image directory and the seasonal
+/// video render live on the media subpage reached from the header.
+/// Edits are acknowledge-based — each one dispatches through the
+/// controller and the screen renders whatever the server
 /// acknowledged. The render's status polling pauses while the app is
 /// not in the foreground and resumes from the status endpoint on
 /// return.
@@ -70,7 +70,6 @@ class _CalendarScreenState extends State<CalendarScreen>
   Widget build(BuildContext context) {
     final controller = context.watch<CalendarController>();
     final theme = Theme.of(context);
-    final config = controller.config;
     final day = controller.day;
 
     return RefreshIndicator(
@@ -80,10 +79,19 @@ class _CalendarScreenState extends State<CalendarScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const PageHeader(
+            PageHeader(
               title: 'Calendar',
               subtitle: 'Browse the advent calendar and manage its content',
-              actions: [SettingsAction()],
+              actions: [
+                // The image directory and the video render live on
+                // the media subpage, pushed above the shell.
+                IconButton(
+                  tooltip: 'Calendar media',
+                  icon: const Icon(Icons.perm_media_outlined),
+                  onPressed: () => context.push('/manage/calendar/media'),
+                ),
+                SettingsAction(),
+              ],
             ),
             if (controller.error != null) _ErrorText(controller.error!),
             if (controller.actionError != null)
@@ -115,23 +123,8 @@ class _CalendarScreenState extends State<CalendarScreen>
                           assignments: controller.assignments,
                           onAssign: controller.reassignAdventImage,
                         ),
-                        if (config != null) ...[
-                          const SizedBox(height: 12),
-                          ImageConfigSection(
-                            adventImages: config.adventImages,
-                            onEdit: _editImages,
-                          ),
-                        ],
                       ],
                     ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-              child: VideoRenderSection(
-                status: controller.videoStatus,
-                error: controller.videoError,
-                onRender: () => controller.renderVideo(),
-              ),
             ),
           ],
         ),
@@ -152,22 +145,6 @@ class _CalendarScreenState extends State<CalendarScreen>
     if (values == null) return;
 
     await controller.setEntry(date, values.image, values.message);
-  }
-
-  /// Replaces the advent image directory through a dialog.
-  Future<void> _editImages() async {
-    final controller = context.read<CalendarController>();
-
-    final directory = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => _EditImagesDialog(
-        adventImages: controller.config?.adventImages ?? '',
-      ),
-    );
-
-    if (directory == null) return;
-
-    await controller.updateImages(directory);
   }
 }
 
@@ -237,55 +214,6 @@ class _EditEntryDialogState extends State<_EditEntryDialog> {
     Navigator.pop(
       context,
       _EntryValues(image: image, message: _messageController.text.trim()),
-    );
-  }
-}
-
-/// The dialog replacing the advent image directory. An empty
-/// directory keeps the dialog open — the server rejects it.
-class _EditImagesDialog extends StatefulWidget {
-  const _EditImagesDialog({required this.adventImages});
-
-  final String adventImages;
-
-  @override
-  State<_EditImagesDialog> createState() => _EditImagesDialogState();
-}
-
-class _EditImagesDialogState extends State<_EditImagesDialog> {
-  late final TextEditingController _directoryController = TextEditingController(
-    text: widget.adventImages,
-  );
-
-  @override
-  void dispose() {
-    _directoryController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Edit advent images'),
-      content: TextField(
-        controller: _directoryController,
-        decoration: const InputDecoration(labelText: 'Advent image directory'),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            final directory = _directoryController.text.trim();
-            if (directory.isEmpty) return;
-
-            Navigator.pop(context, directory);
-          },
-          child: const Text('Save'),
-        ),
-      ],
     );
   }
 }
