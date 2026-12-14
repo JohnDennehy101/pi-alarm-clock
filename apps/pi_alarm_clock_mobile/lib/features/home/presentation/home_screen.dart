@@ -82,6 +82,14 @@ class HomeScreen extends StatelessWidget {
                     hueError: homeController.hueError,
                     kasaError: homeController.kasaError,
                     chromecastError: homeController.chromecastError,
+                    // A tile with a matching service section opens
+                    // it on the Manage tab; the Raspberry Pi tile
+                    // has no section and opens the sub-view as is.
+                    onTileTap: (sectionId) => context.go(
+                      sectionId == null
+                          ? '/manage/services'
+                          : '/manage/services?expand=$sectionId',
+                    ),
                   ),
                 ],
               ),

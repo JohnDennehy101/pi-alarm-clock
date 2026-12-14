@@ -18,6 +18,8 @@ class KasaServiceSection extends StatelessWidget {
     required this.controlError,
     required this.onPlugOn,
     required this.onPlugOff,
+    this.isExpanded = true,
+    this.onHeaderTap,
   });
 
   final KasaStatus? kasaStatus;
@@ -32,6 +34,9 @@ class KasaServiceSection extends StatelessWidget {
 
   final ValueChanged<String> onPlugOn;
   final ValueChanged<String> onPlugOff;
+
+  final bool isExpanded;
+  final VoidCallback? onHeaderTap;
 
   @override
   Widget build(BuildContext context) {
@@ -51,6 +56,8 @@ class KasaServiceSection extends StatelessWidget {
       error: controlError ?? error ?? kasaStatus?.error,
       connectLabel: 'Connect',
       onConnect: onConnect,
+      isExpanded: isExpanded,
+      onHeaderTap: onHeaderTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

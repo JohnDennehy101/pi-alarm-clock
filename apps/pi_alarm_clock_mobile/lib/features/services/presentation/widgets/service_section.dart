@@ -5,7 +5,8 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 /// The services feature's card shell over the shared [SectionCard]:
 /// service name, status line, last error, and an optional
 /// connect/rediscover action. [child] renders below the header for
-/// service content.
+/// service content. A collapsed section keeps its status line; only
+/// [child] hides.
 class ServiceSection extends StatelessWidget {
   const ServiceSection({
     super.key,
@@ -17,6 +18,8 @@ class ServiceSection extends StatelessWidget {
     this.connectLabel,
     this.onConnect,
     this.child,
+    this.onHeaderTap,
+    this.isExpanded = true,
   });
 
   final IconData icon;
@@ -32,6 +35,13 @@ class ServiceSection extends StatelessWidget {
 
   final Widget? child;
 
+  /// Collapses/expands the section's controls when tapped; null
+  /// leaves the header inert.
+  final VoidCallback? onHeaderTap;
+
+  /// Whether the section's controls are visible.
+  final bool isExpanded;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -46,6 +56,8 @@ class ServiceSection extends StatelessWidget {
       trailing: onConnect != null && connectLabel != null
           ? TextButton(onPressed: onConnect, child: Text(connectLabel!))
           : null,
+      onHeaderTap: onHeaderTap,
+      isExpanded: isExpanded,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -62,7 +74,7 @@ class ServiceSection extends StatelessWidget {
               ),
             ),
           ],
-          ?child,
+          if (isExpanded && child != null) child!,
         ],
       ),
     );

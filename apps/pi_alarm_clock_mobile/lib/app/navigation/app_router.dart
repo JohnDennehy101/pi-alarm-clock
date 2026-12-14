@@ -83,7 +83,12 @@ List<RouteBase> appRoutes() => [
                 routes: [
                   GoRoute(
                     path: '/manage/services',
-                    builder: (context, state) => const ServicesScreen(),
+                    builder: (context, state) => ServicesScreen(
+                      // A home status tile jumps here with the
+                      // `expand` query parameter naming the section
+                      // to open.
+                      initiallyExpandedId: state.uri.queryParameters['expand'],
+                    ),
                   ),
                 ],
               ),

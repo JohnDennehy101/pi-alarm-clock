@@ -35,6 +35,7 @@ void main() {
           hueError: null,
           kasaError: null,
           chromecastError: null,
+          onTileTap: (_) {},
         ),
       ),
     );
@@ -87,6 +88,7 @@ void main() {
           hueError: null,
           kasaError: 'boom',
           chromecastError: null,
+          onTileTap: (_) {},
         ),
       ),
     );

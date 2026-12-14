@@ -28,6 +28,8 @@ class SonosServiceSection extends StatefulWidget {
     required this.onPlayStream,
     required this.onStop,
     required this.onVolumeChanged,
+    this.isExpanded = true,
+    this.onHeaderTap,
   });
 
   final SonosResponse? sonosStatus;
@@ -52,6 +54,9 @@ class SonosServiceSection extends StatefulWidget {
   final ValueChanged<RadioStation> onPlayStream;
   final VoidCallback onStop;
   final ValueChanged<int> onVolumeChanged;
+
+  final bool isExpanded;
+  final VoidCallback? onHeaderTap;
 
   @override
   State<SonosServiceSection> createState() => _SonosServiceSectionState();
@@ -85,6 +90,8 @@ class _SonosServiceSectionState extends State<SonosServiceSection> {
       error: widget.controlError ?? widget.error ?? status?.error,
       connectLabel: 'Rediscover',
       onConnect: widget.onRediscover,
+      isExpanded: widget.isExpanded,
+      onHeaderTap: widget.onHeaderTap,
       child: _buildControls(hasGroup),
     );
   }

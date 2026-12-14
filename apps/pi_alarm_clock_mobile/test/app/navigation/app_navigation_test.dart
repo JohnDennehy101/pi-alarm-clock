@@ -24,6 +24,7 @@ import 'package:pi_alarm_clock_mobile/features/home/presentation/home_screen.dar
 import 'package:pi_alarm_clock_mobile/features/services/application/services_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/interfaces/services_api.dart';
 import 'package:pi_alarm_clock_mobile/features/services/presentation/services_screen.dart';
+import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/service_section.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/application/paired_devices_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/domain/interfaces/paired_devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/domain/models/paired_device.dart';
@@ -182,6 +183,9 @@ Future<void> tapTab(WidgetTester tester, IconData unselectedIcon) async {
 double scrollOffsetOf(WidgetTester tester, Finder scrollable) =>
     tester.state<ScrollableState>(scrollable).position.pixels;
 
+Finder _serviceSection(String title) =>
+    find.widgetWithText(ServiceSection, title);
+
 void main() {
   testWidgets('switching tabs preserves the state of each tab', (tester) async {
     final harness = await _pumpNavigationApp(tester);
@@ -303,6 +307,179 @@ void main() {
     expect(find.byType(SettingsScreen), findsNothing);
     expect(tester.element(find.byType(HomeScreen)), homeElement);
   });
+
+  testWidgets(
+    'a device status tile opens Manage with its service section expanded',
+    (tester) async {
+      // A tall viewport so the home tiles are on screen without
+      // scrolling.
+      tester.view.physicalSize = const Size(1000, 2200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await _pumpNavigationApp(tester);
+
+      await tester.tap(find.text('Sonos'));
+      await tester.pumpAndSettle();
+
+      // The Manage tab opens on the services sub-view.
+      expect(find.byType(ServicesScreen), findsOneWidget);
+
+      // Every service endpoint fails on the fake, so each section
+      // reports Unavailable — including the collapsed ones, which
+      // keep their status line.
+      expect(find.text('Unavailable'), findsNWidgets(5));
+
+      // The targeted section is expanded: its controls render.
+      expect(
+        find.descendant(
+          of: _serviceSection('Sonos'),
+          matching: find.text('No Sonos groups found.'),
+        ),
+        findsOneWidget,
+      );
+
+      // The others are collapsed: their controls are gone.
+      expect(
+        find.descendant(
+          of: _serviceSection('Philips Hue'),
+          matching: find.text('On'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: _serviceSection('Kasa'),
+          matching: find.text('No plugs found.'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: _serviceSection('Chromecast'),
+          matching: find.text('Display board'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: _serviceSection('Audio'),
+          matching: find.text('Radio stations'),
+        ),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'the Raspberry Pi tile opens the services sub-view with every section expanded',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 2200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await _pumpNavigationApp(tester);
+
+      // The Pi has no service section, so the tile carries no
+      // target and the screen keeps its default: everything
+      // expanded.
+      await tester.tap(find.text('Raspberry Pi'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ServicesScreen), findsOneWidget);
+      expect(
+        find.descendant(
+          of: _serviceSection('Chromecast'),
+          matching: find.text('Display board'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: _serviceSection('Audio'),
+          matching: find.text('Radio stations'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'a tile tap re-targets the services screen while its state is alive',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 2200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await _pumpNavigationApp(tester);
+
+      // Visit Manage first: the nested shell keeps the services
+      // screen alive, so the tile tap re-enters it instead of
+      // rebuilding it.
+      await tapTab(tester, Icons.tune_outlined);
+      await tapTab(tester, Icons.home_outlined);
+
+      await tester.tap(find.text('Philips Hue'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ServicesScreen), findsOneWidget);
+
+      // Only the targeted section is expanded.
+      expect(
+        find.descendant(
+          of: _serviceSection('Philips Hue'),
+          matching: find.text('On'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: _serviceSection('Sonos'),
+          matching: find.text('No Sonos groups found.'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: _serviceSection('Chromecast'),
+          matching: find.text('Display board'),
+        ),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'a tile tap lands on the services sub-view even when Manage is on another sub-view',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 2200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await _pumpNavigationApp(tester);
+
+      // Park the nested Manage shell on the board sub-view.
+      await tapTab(tester, Icons.tune_outlined);
+      await tester.tap(find.text('Board').first);
+      await tester.pumpAndSettle();
+      await tapTab(tester, Icons.home_outlined);
+
+      await tester.tap(find.text('Sonos'));
+      await tester.pumpAndSettle();
+
+      // The tile's target wins: the services sub-view is showing,
+      // with the targeted section expanded.
+      expect(find.byType(ServicesScreen), findsOneWidget);
+      expect(find.byType(BoardScreen), findsNothing);
+      expect(
+        find.descendant(
+          of: _serviceSection('Sonos'),
+          matching: find.text('No Sonos groups found.'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 Alarm _alarm({required String id}) {

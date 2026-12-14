@@ -18,6 +18,8 @@ class AudioServiceSection extends StatefulWidget {
     required this.onPlayStation,
     required this.onStop,
     required this.onVolumeChanged,
+    this.isExpanded = true,
+    this.onHeaderTap,
   });
 
   final RadioStationsResponse? stations;
@@ -33,6 +35,9 @@ class AudioServiceSection extends StatefulWidget {
   final ValueChanged<String> onPlayStation;
   final VoidCallback onStop;
   final ValueChanged<int> onVolumeChanged;
+
+  final bool isExpanded;
+  final VoidCallback? onHeaderTap;
 
   @override
   State<AudioServiceSection> createState() => _AudioServiceSectionState();
@@ -59,6 +64,8 @@ class _AudioServiceSectionState extends State<AudioServiceSection> {
       // A control failure is the freshest information, so it
       // outranks a stale status error.
       error: widget.controlError ?? widget.error,
+      isExpanded: widget.isExpanded,
+      onHeaderTap: widget.onHeaderTap,
       child: _buildControls(),
     );
   }

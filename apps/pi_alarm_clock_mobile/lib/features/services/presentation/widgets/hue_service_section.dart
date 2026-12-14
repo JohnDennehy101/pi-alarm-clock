@@ -19,6 +19,8 @@ class HueServiceSection extends StatefulWidget {
     required this.onLightsOn,
     required this.onLightsOff,
     required this.onBrightnessChanged,
+    this.isExpanded = true,
+    this.onHeaderTap,
   });
 
   final HueStatus? hueStatus;
@@ -35,6 +37,9 @@ class HueServiceSection extends StatefulWidget {
   final VoidCallback onLightsOn;
   final VoidCallback onLightsOff;
   final ValueChanged<int> onBrightnessChanged;
+
+  final bool isExpanded;
+  final VoidCallback? onHeaderTap;
 
   @override
   State<HueServiceSection> createState() => _HueServiceSectionState();
@@ -68,6 +73,8 @@ class _HueServiceSectionState extends State<HueServiceSection> {
       error: widget.controlError ?? widget.error ?? widget.hueStatus?.error,
       connectLabel: 'Connect',
       onConnect: widget.onConnect,
+      isExpanded: widget.isExpanded,
+      onHeaderTap: widget.onHeaderTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

@@ -5,6 +5,7 @@ import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dar
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status_response.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_status.dart';
+import 'package:pi_alarm_clock_mobile/features/services/presentation/service_section_ids.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/device_status_tile.dart';
 
 class DeviceStatusSection extends StatelessWidget {
@@ -21,6 +22,7 @@ class DeviceStatusSection extends StatelessWidget {
     required this.hueError,
     required this.kasaError,
     required this.chromecastError,
+    required this.onTileTap,
   });
 
   final bool isLoading;
@@ -36,6 +38,11 @@ class DeviceStatusSection extends StatelessWidget {
   final String? hueError;
   final String? kasaError;
   final String? chromecastError;
+
+  /// Tap action for the status tiles, carrying the target service
+  /// section's id — or null for a tile without a matching section
+  /// (the Raspberry Pi tile).
+  final void Function(String? sectionId) onTileTap;
 
   @override
   Widget build(BuildContext context) {
@@ -67,6 +74,7 @@ class DeviceStatusSection extends StatelessWidget {
               required bool hasData,
               required String? error,
               bool? available,
+              String? sectionId,
             }) {
               return SizedBox(
                 width: tileWidth,
@@ -81,6 +89,7 @@ class DeviceStatusSection extends StatelessWidget {
                     available: available,
                   ),
                   connected: connected,
+                  onTap: () => onTileTap(sectionId),
                 ),
               );
             }
@@ -103,6 +112,7 @@ class DeviceStatusSection extends StatelessWidget {
                   hasData: sonosResponse != null,
                   error: sonosError,
                   available: sonosResponse?.status.available,
+                  sectionId: ServiceSectionIds.sonos,
                 ),
                 tile(
                   Icons.lightbulb_outline,
@@ -111,6 +121,7 @@ class DeviceStatusSection extends StatelessWidget {
                   hasData: hueStatus != null,
                   error: hueError,
                   available: hueStatus?.available,
+                  sectionId: ServiceSectionIds.hue,
                 ),
                 tile(
                   Icons.power,
@@ -119,6 +130,7 @@ class DeviceStatusSection extends StatelessWidget {
                   hasData: kasaStatus != null,
                   error: kasaError,
                   available: kasaStatus?.available,
+                  sectionId: ServiceSectionIds.kasa,
                 ),
                 tile(
                   Icons.cast,
@@ -127,6 +139,7 @@ class DeviceStatusSection extends StatelessWidget {
                   hasData: chromecastResponse != null,
                   error: chromecastError,
                   available: chromecastResponse?.status.available,
+                  sectionId: ServiceSectionIds.chromecast,
                 ),
               ],
             );

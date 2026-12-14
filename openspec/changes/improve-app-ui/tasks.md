@@ -24,7 +24,7 @@
       route. Verify with widget tests: switching tabs and sub-views
       preserves each view's state, and the settings page opens over and
       returns to the current screen
-- [ ] 2.2 Make the home screen's device status tiles navigate to their
+- [x] 2.2 Make the home screen's device status tiles navigate to their
       service's section on the Manage tab, with that section expanded.
       Verify with widget tests: tapping a tile opens the services
       sub-view with the matching section expanded and the others

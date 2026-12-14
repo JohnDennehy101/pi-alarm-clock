@@ -16,6 +16,8 @@ class ChromecastServiceSection extends StatelessWidget {
     required this.controlError,
     required this.onDisplayBoard,
     required this.onStopBoard,
+    this.isExpanded = true,
+    this.onHeaderTap,
   });
 
   final ChromecastStatusResponse? chromecastStatus;
@@ -28,6 +30,9 @@ class ChromecastServiceSection extends StatelessWidget {
 
   final VoidCallback onDisplayBoard;
   final VoidCallback onStopBoard;
+
+  final bool isExpanded;
+  final VoidCallback? onHeaderTap;
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +54,8 @@ class ChromecastServiceSection extends StatelessWidget {
       error: controlError ?? error ?? status?.error,
       connectLabel: 'Rediscover',
       onConnect: onRediscover,
+      isExpanded: isExpanded,
+      onHeaderTap: onHeaderTap,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(0, 8, 0, 4),
         child: Row(
