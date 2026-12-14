@@ -69,6 +69,58 @@ class ServicesController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Rediscover Sonos speakers and adopt the discovered status.
+  Future<void> rediscoverSonos() async {
+    try {
+      _sonosStatus = await _servicesApi.discoverSonos();
+      _sonosError = null;
+    } catch (error) {
+      _sonosStatus = null;
+      _sonosError = error.toString();
+    }
+
+    notifyListeners();
+  }
+
+  /// Run the Hue bridge's connect handshake and adopt the result.
+  Future<void> connectHue() async {
+    try {
+      _hueStatus = await _servicesApi.connectHue();
+      _hueError = null;
+    } catch (error) {
+      _hueStatus = null;
+      _hueError = error.toString();
+    }
+
+    notifyListeners();
+  }
+
+  /// Rediscover Kasa plugs and adopt the discovered status.
+  Future<void> connectKasa() async {
+    try {
+      _kasaStatus = await _servicesApi.connectKasa();
+      _kasaError = null;
+    } catch (error) {
+      _kasaStatus = null;
+      _kasaError = error.toString();
+    }
+
+    notifyListeners();
+  }
+
+  /// Rediscover Chromecast devices and adopt the discovered status.
+  Future<void> rediscoverChromecast() async {
+    try {
+      _chromecastStatus = await _servicesApi.discoverChromecast();
+      _chromecastError = null;
+    } catch (error) {
+      _chromecastStatus = null;
+      _chromecastError = error.toString();
+    }
+
+    notifyListeners();
+  }
+
   Future<void> _loadSonos() async {
     try {
       _sonosStatus = await _servicesApi.getSonos();

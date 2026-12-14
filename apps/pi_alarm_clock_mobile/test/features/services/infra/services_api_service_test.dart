@@ -595,6 +595,84 @@ void main() {
     );
   });
 
+  group('ServicesApiService connect and rediscover calls', () {
+    test('discoverSonos POSTs an empty body to the discover path', () async {
+      final api = _RecordingApiClient(
+        body: {
+          'status': {'available': true, 'connected': false},
+          'speakers': [],
+        },
+      );
+      final service = ServicesApiService(api);
+
+      final result = await service.discoverSonos();
+
+      expect(api.requests, [
+        const _RecordedRequest('POST', '/api/v1/devices/sonos/discover', {}),
+      ]);
+      expect(result.status.available, isTrue);
+      expect(result.status.connected, isFalse);
+    });
+
+    test('connectHue POSTs an empty body and parses the status', () async {
+      final api = _RecordingApiClient(
+        body: {
+          'available': true,
+          'connected': true,
+          'bridgeIP': '192.168.1.50',
+        },
+      );
+      final service = ServicesApiService(api);
+
+      final result = await service.connectHue();
+
+      expect(api.requests, [
+        const _RecordedRequest('POST', '/api/v1/devices/hue/connect', {}),
+      ]);
+      expect(result.connected, isTrue);
+      expect(result.bridgeIP, '192.168.1.50');
+    });
+
+    test('connectKasa POSTs an empty body and parses the status', () async {
+      final api = _RecordingApiClient(
+        body: {'available': true, 'connected': true},
+      );
+      final service = ServicesApiService(api);
+
+      final result = await service.connectKasa();
+
+      expect(api.requests, [
+        const _RecordedRequest('POST', '/api/v1/devices/kasa/connect', {}),
+      ]);
+      expect(result.connected, isTrue);
+    });
+
+    test(
+      'discoverChromecast POSTs an empty body and parses status and devices',
+      () async {
+        final api = _RecordingApiClient(
+          body: {
+            'status': {'available': true, 'connected': false},
+            'devices': [],
+          },
+        );
+        final service = ServicesApiService(api);
+
+        final result = await service.discoverChromecast();
+
+        expect(api.requests, [
+          const _RecordedRequest(
+            'POST',
+            '/api/v1/devices/chromecast/discover',
+            {},
+          ),
+        ]);
+        expect(result.status.available, isTrue);
+        expect(result.devices, isEmpty);
+      },
+    );
+  });
+
   group('ServicesApiService error handling', () {
     test('a non-2xx response throws an HttpException', () async {
       final api = _RecordingApiClient(

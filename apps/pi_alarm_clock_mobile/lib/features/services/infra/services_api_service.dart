@@ -36,6 +36,16 @@ class ServicesApiService implements ServicesApi {
   }
 
   @override
+  Future<SonosResponse> discoverSonos() async {
+    final response = await _apiClient.post(
+      '/api/v1/devices/sonos/discover',
+      {},
+    );
+
+    return SonosResponse.fromJson(_parseObject(response));
+  }
+
+  @override
   Future<SonosGroupsResponse> getSonosGroups() async {
     final response = await _apiClient.get('/api/v1/devices/sonos/groups');
 
@@ -117,6 +127,13 @@ class ServicesApiService implements ServicesApi {
   }
 
   @override
+  Future<HueStatus> connectHue() async {
+    final response = await _apiClient.post('/api/v1/devices/hue/connect', {});
+
+    return HueStatus.fromJson(_parseObject(response));
+  }
+
+  @override
   Future<HueLightsResponse> getHueLights() async {
     final response = await _apiClient.get('/api/v1/devices/hue/lights');
 
@@ -160,6 +177,13 @@ class ServicesApiService implements ServicesApi {
   }
 
   @override
+  Future<KasaStatus> connectKasa() async {
+    final response = await _apiClient.post('/api/v1/devices/kasa/connect', {});
+
+    return KasaStatus.fromJson(_parseObject(response));
+  }
+
+  @override
   Future<KasaPlugsResponse> getKasaPlugs() async {
     final response = await _apiClient.get('/api/v1/devices/kasa/plugs');
 
@@ -189,6 +213,16 @@ class ServicesApiService implements ServicesApi {
   @override
   Future<ChromecastStatusResponse> getChromecast() async {
     final response = await _apiClient.get('/api/v1/devices/chromecast');
+
+    return ChromecastStatusResponse.fromJson(_parseObject(response));
+  }
+
+  @override
+  Future<ChromecastStatusResponse> discoverChromecast() async {
+    final response = await _apiClient.post(
+      '/api/v1/devices/chromecast/discover',
+      {},
+    );
 
     return ChromecastStatusResponse.fromJson(_parseObject(response));
   }

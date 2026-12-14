@@ -44,11 +44,21 @@ class _FakeServicesApi implements ServicesApi {
   Object? chromecastError;
   Object? audioError;
 
+  Object? discoverSonosError;
+  Object? connectHueError;
+  Object? connectKasaError;
+  Object? discoverChromecastError;
+
   int sonosCalls = 0;
   int hueCalls = 0;
   int kasaCalls = 0;
   int chromecastCalls = 0;
   int audioCalls = 0;
+
+  int discoverSonosCalls = 0;
+  int connectHueCalls = 0;
+  int connectKasaCalls = 0;
+  int discoverChromecastCalls = 0;
 
   @override
   Future<SonosResponse> getSonos() {
@@ -86,6 +96,15 @@ class _FakeServicesApi implements ServicesApi {
   }
 
   @override
+  Future<SonosResponse> discoverSonos() {
+    discoverSonosCalls++;
+    if (discoverSonosError != null) {
+      return Future.error(discoverSonosError!);
+    }
+    return Future.value(sonosResponse);
+  }
+
+  @override
   Future<SonosGroupsResponse> getSonosGroups() => throw UnimplementedError();
 
   @override
@@ -116,6 +135,13 @@ class _FakeServicesApi implements ServicesApi {
       throw UnimplementedError();
 
   @override
+  Future<HueStatus> connectHue() {
+    connectHueCalls++;
+    if (connectHueError != null) return Future.error(connectHueError!);
+    return Future.value(hueResponse);
+  }
+
+  @override
   Future<HueLightsResponse> getHueLights() => throw UnimplementedError();
 
   @override
@@ -129,6 +155,13 @@ class _FakeServicesApi implements ServicesApi {
       throw UnimplementedError();
 
   @override
+  Future<KasaStatus> connectKasa() {
+    connectKasaCalls++;
+    if (connectKasaError != null) return Future.error(connectKasaError!);
+    return Future.value(kasaResponse);
+  }
+
+  @override
   Future<KasaPlugsResponse> getKasaPlugs() => throw UnimplementedError();
 
   @override
@@ -138,6 +171,15 @@ class _FakeServicesApi implements ServicesApi {
   @override
   Future<KasaSwitchResponse> turnKasaPlugOff(String plugId) =>
       throw UnimplementedError();
+
+  @override
+  Future<ChromecastStatusResponse> discoverChromecast() {
+    discoverChromecastCalls++;
+    if (discoverChromecastError != null) {
+      return Future.error(discoverChromecastError!);
+    }
+    return Future.value(chromecastResponse);
+  }
 
   @override
   Future<ChromecastDisplayResponse> displayChromecast({
@@ -243,6 +285,72 @@ void main() {
 
       expect(controller.sonosStatus, isNull);
       expect(controller.sonosError, contains('503'));
+    });
+  });
+
+  group('ServicesController connect actions', () {
+    test(
+      'a successful connect replaces the status and clears the error',
+      () async {
+        final api = _FakeServicesApi()..hueError = const HttpException('503');
+        final controller = ServicesController(api);
+
+        await controller.load();
+        expect(controller.hueError, isNotNull);
+        expect(controller.hueStatus, isNull);
+
+        await controller.connectHue();
+
+        expect(api.connectHueCalls, 1);
+        expect(controller.hueError, isNull);
+        expect(controller.hueStatus?.connected, isTrue);
+      },
+    );
+
+    test('a failing connect records the error and clears the status', () async {
+      final api = _FakeServicesApi();
+      final controller = ServicesController(api);
+
+      await controller.load();
+      expect(controller.kasaStatus, isNotNull);
+
+      api.connectKasaError = const HttpException('no plugs answered');
+      await controller.connectKasa();
+
+      expect(api.connectKasaCalls, 1);
+      expect(controller.kasaStatus, isNull);
+      expect(controller.kasaError, contains('no plugs answered'));
+    });
+
+    test('the rediscover actions dispatch their endpoints', () async {
+      final api = _FakeServicesApi();
+      final controller = ServicesController(api);
+
+      await controller.rediscoverSonos();
+      await controller.rediscoverChromecast();
+
+      expect(api.discoverSonosCalls, 1);
+      expect(api.discoverChromecastCalls, 1);
+      expect(controller.sonosError, isNull);
+      expect(controller.chromecastError, isNull);
+      expect(controller.sonosStatus?.status.connected, isTrue);
+      expect(controller.chromecastStatus?.status.connected, isTrue);
+    });
+
+    test('a failing rediscover records the error without touching the other services', () async {
+      final api = _FakeServicesApi();
+      final controller = ServicesController(api);
+
+      await controller.load();
+
+      api.discoverSonosError = const HttpException('mDNS timed out');
+      await controller.rediscoverSonos();
+
+      expect(api.discoverSonosCalls, 1);
+      expect(controller.sonosStatus, isNull);
+      expect(controller.sonosError, contains('mDNS timed out'));
+      expect(controller.hueError, isNull);
+      expect(controller.kasaError, isNull);
     });
   });
 }

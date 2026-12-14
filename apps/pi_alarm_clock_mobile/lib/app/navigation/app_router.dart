@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/alarms_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/home_screen.dart';
+import 'package:pi_alarm_clock_mobile/features/services/presentation/services_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/presentation/settings_screen.dart';
 
 import '../../features/pairing/application/pairing_controller.dart';
@@ -61,6 +62,15 @@ final GoRouter appRouter = GoRouter(
                   ),
                 ),
               ],
+            ),
+          ],
+        ),
+
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/services',
+              builder: (context, state) => const ServicesScreen(),
             ),
           ],
         ),

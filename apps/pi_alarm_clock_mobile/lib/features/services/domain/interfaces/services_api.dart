@@ -22,6 +22,8 @@ abstract interface class ServicesApi {
 
   Future<SonosResponse> getSonos();
 
+  Future<SonosResponse> discoverSonos();
+
   Future<SonosGroupsResponse> getSonosGroups();
 
   Future<ServiceMessageResponse> playSonosGroup(
@@ -48,6 +50,8 @@ abstract interface class ServicesApi {
 
   Future<HueStatus> getHue();
 
+  Future<HueStatus> connectHue();
+
   Future<HueLightsResponse> getHueLights();
 
   Future<ServiceMessageResponse> turnHueOn();
@@ -60,6 +64,8 @@ abstract interface class ServicesApi {
 
   Future<KasaStatus> getKasa();
 
+  Future<KasaStatus> connectKasa();
+
   Future<KasaPlugsResponse> getKasaPlugs();
 
   Future<KasaSwitchResponse> turnKasaPlugOn(String plugId);
@@ -69,6 +75,8 @@ abstract interface class ServicesApi {
   // Chromecast
 
   Future<ChromecastStatusResponse> getChromecast();
+
+  Future<ChromecastStatusResponse> discoverChromecast();
 
   Future<ChromecastDisplayResponse> displayChromecast({
     String deviceId = '',

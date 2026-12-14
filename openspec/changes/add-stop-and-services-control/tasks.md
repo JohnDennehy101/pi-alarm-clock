@@ -9,7 +9,7 @@
       chromecast status/display/stop, audio play/stop/volume/stations.
       Verify with unit tests against a fake HTTP layer covering each
       call's method, path, and body
-- [ ] 1.2 Add the services screen and navigation tab, with per-service
+- [x] 1.2 Add the services screen and navigation tab, with per-service
       sections (Sonos, Hue, Kasa, Chromecast, audio) that render
       independently: status plus last error from each status endpoint,
       and a connect/rediscover action per service. Verify with widget
