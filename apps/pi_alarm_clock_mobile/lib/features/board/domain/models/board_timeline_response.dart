@@ -1,0 +1,44 @@
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_view_settings.dart';
+
+/// Acknowledged board timeline state returned by `GET
+/// /api/v1/board/timeline` and by every timeline mutation.
+class BoardTimelineResponse {
+  const BoardTimelineResponse({
+    required this.views,
+    required this.presets,
+    required this.order,
+    required this.intro,
+    required this.availableViews,
+  });
+
+  /// Per-view timing settings, keyed by view name.
+  final Map<String, BoardViewSettings> views;
+
+  final List<BoardPreset> presets;
+
+  /// The current view order.
+  final List<String> order;
+
+  final List<String> intro;
+
+  /// Every view name the server knows how to render.
+  final List<String> availableViews;
+
+  factory BoardTimelineResponse.fromJson(Map<String, dynamic> json) {
+    return BoardTimelineResponse(
+      views: (json['views'] as Map<String, dynamic>).map(
+        (name, view) => MapEntry(
+          name,
+          BoardViewSettings.fromJson(view as Map<String, dynamic>),
+        ),
+      ),
+      presets: (json['presets'] as List<dynamic>)
+          .map((preset) => BoardPreset.fromJson(preset as Map<String, dynamic>))
+          .toList(),
+      order: (json['order'] as List<dynamic>).cast<String>(),
+      intro: (json['intro'] as List<dynamic>).cast<String>(),
+      availableViews: (json['availableViews'] as List<dynamic>).cast<String>(),
+    );
+  }
+}

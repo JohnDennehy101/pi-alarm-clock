@@ -2,7 +2,7 @@
 
 ## 1. Board feature (`apps/pi_alarm_clock_mobile/lib/features/board/`)
 
-- [ ] 1.1 Scaffold the board feature (models, infra API service,
+- [x] 1.1 Scaffold the board feature (models, infra API service,
       controller) with typed calls for the board timeline endpoints:
       get timeline, update a view, set order, set intro, and preset
       list/create/get/update/delete. Verify with unit tests against a
