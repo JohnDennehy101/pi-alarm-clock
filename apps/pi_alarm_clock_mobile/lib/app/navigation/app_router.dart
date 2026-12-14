@@ -19,93 +19,109 @@ import '../../features/pairing/presentation/pairing_screen.dart';
 
 import 'app_navigator.dart';
 import 'main_scaffold.dart';
+import 'manage_screen.dart';
+
+/// The app's route table, shared by the production router and the
+/// navigation tests: three bottom tabs, with the services, board,
+/// and calendar screens as stateful sub-views of the Manage tab, and
+/// settings as a pushed page above the shell rather than a tab.
+List<RouteBase> appRoutes() => [
+  GoRoute(path: '/startup', builder: (context, state) => const StartupGate()),
+  GoRoute(
+    path: '/pairing',
+    builder: (context, state) {
+      return ChangeNotifierProvider(
+        create: (context) => PairingController(context.read<PairingService>()),
+        child: const PairingScreen(),
+      );
+    },
+  ),
+
+  StatefulShellRoute.indexedStack(
+    builder: (context, state, navigationShell) {
+      return MainScaffold(navigationShell: navigationShell);
+    },
+    branches: [
+      StatefulShellBranch(
+        routes: [
+          GoRoute(path: '/', builder: (context, state) => const HomeScreen()),
+        ],
+      ),
+      StatefulShellBranch(
+        routes: [
+          GoRoute(
+            path: '/alarms',
+            builder: (context, state) => const AlarmsScreen(),
+            routes: [
+              GoRoute(
+                path: 'new',
+                builder: (context, state) => _buildAlarmForm(context),
+              ),
+              GoRoute(
+                path: ':id/edit',
+                builder: (context, state) => _buildAlarmForm(
+                  context,
+                  alarmId: state.pathParameters['id']!,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+
+      // The Manage tab hosts the services, board, and calendar
+      // screens as sub-views of a nested stateful shell, so each
+      // keeps its state while the user switches between them.
+      StatefulShellBranch(
+        initialLocation: '/manage/services',
+        routes: [
+          StatefulShellRoute.indexedStack(
+            builder: (context, state, nestedShell) =>
+                ManageScreen(nestedShell: nestedShell),
+            branches: [
+              StatefulShellBranch(
+                routes: [
+                  GoRoute(
+                    path: '/manage/services',
+                    builder: (context, state) => const ServicesScreen(),
+                  ),
+                ],
+              ),
+              StatefulShellBranch(
+                routes: [
+                  GoRoute(
+                    path: '/manage/board',
+                    builder: (context, state) => const BoardScreen(),
+                  ),
+                ],
+              ),
+              StatefulShellBranch(
+                routes: [
+                  GoRoute(
+                    path: '/manage/calendar',
+                    builder: (context, state) => const CalendarScreen(),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    ],
+  ),
+
+  // Settings leaves the tab bar: a plain route pushed above the
+  // shell, the same pattern as the alarm form.
+  GoRoute(
+    path: '/settings',
+    builder: (context, state) => const SettingsScreen(),
+  ),
+];
 
 final GoRouter appRouter = GoRouter(
   navigatorKey: AppNavigator.key,
   initialLocation: '/startup',
-  routes: [
-    GoRoute(path: '/startup', builder: (context, state) => const StartupGate()),
-    GoRoute(
-      path: '/pairing',
-      builder: (context, state) {
-        return ChangeNotifierProvider(
-          create: (context) =>
-              PairingController(context.read<PairingService>()),
-          child: const PairingScreen(),
-        );
-      },
-    ),
-
-    StatefulShellRoute.indexedStack(
-      builder: (context, state, navigationShell) {
-        return MainScaffold(navigationShell: navigationShell);
-      },
-      branches: [
-        StatefulShellBranch(
-          routes: [
-            GoRoute(path: '/', builder: (context, state) => const HomeScreen()),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/alarms',
-              builder: (context, state) => const AlarmsScreen(),
-              routes: [
-                GoRoute(
-                  path: 'new',
-                  builder: (context, state) => _buildAlarmForm(context),
-                ),
-                GoRoute(
-                  path: ':id/edit',
-                  builder: (context, state) => _buildAlarmForm(
-                    context,
-                    alarmId: state.pathParameters['id']!,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/board',
-              builder: (context, state) => const BoardScreen(),
-            ),
-          ],
-        ),
-
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/calendar',
-              builder: (context, state) => const CalendarScreen(),
-            ),
-          ],
-        ),
-
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/services',
-              builder: (context, state) => const ServicesScreen(),
-            ),
-          ],
-        ),
-
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/settings',
-              builder: (context, state) => const SettingsScreen(),
-            ),
-          ],
-        ),
-      ],
-    ),
-  ],
+  routes: appRoutes(),
 );
 
 Widget _buildAlarmForm(BuildContext context, {String? alarmId}) {

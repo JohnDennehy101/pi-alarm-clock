@@ -5,12 +5,16 @@ class PageHeader extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.leading,
     this.trailing,
     this.actions = const [],
   });
 
   final String title;
   final String? subtitle;
+
+  /// Rendered before the title, e.g. a back button on a pushed page.
+  final Widget? leading;
   final Widget? trailing;
   final List<Widget> actions;
 
@@ -24,6 +28,7 @@ class PageHeader extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (leading != null) ...[leading!, const SizedBox(width: 8)],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

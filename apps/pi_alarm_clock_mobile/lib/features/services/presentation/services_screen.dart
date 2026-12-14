@@ -9,6 +9,7 @@ import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/kas
 import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/sonos_service_section.dart';
 import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/stop_all_control.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 
 /// The services screen: one independent section per connected
 /// service, each rendering its own status, last error, and
@@ -46,6 +47,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
             const PageHeader(
               title: 'Services',
               subtitle: 'Control and monitor the connected services',
+              actions: [SettingsAction()],
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),

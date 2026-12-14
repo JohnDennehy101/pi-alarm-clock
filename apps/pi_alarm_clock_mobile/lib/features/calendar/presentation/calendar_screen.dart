@@ -8,6 +8,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/ent
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/image_config_section.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/video_render_section.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 
 /// The calendar screen: the day view for the selected date with a
 /// date browser, the pinned entry for that date, the advent
@@ -82,6 +83,7 @@ class _CalendarScreenState extends State<CalendarScreen>
             const PageHeader(
               title: 'Calendar',
               subtitle: 'Browse the advent calendar and manage its content',
+              actions: [SettingsAction()],
             ),
             if (controller.error != null) _ErrorText(controller.error!),
             if (controller.actionError != null)

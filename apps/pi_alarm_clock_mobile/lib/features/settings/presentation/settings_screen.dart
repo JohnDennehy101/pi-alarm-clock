@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/settings/application/paired_devices_controller.dart';
@@ -41,9 +42,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const PageHeader(
+              // Settings is a pushed page, so it carries the way
+              // back rather than relying on a tab or system back.
+              PageHeader(
                 title: 'Settings',
                 subtitle: 'Manage the app and its paired devices',
+                leading: IconButton(
+                  tooltip: 'Back',
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () => context.pop(),
+                ),
               ),
               if (controller.error != null) _ErrorText(controller.error!),
               if (controller.actionError != null)

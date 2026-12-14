@@ -7,6 +7,7 @@ import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/intro_
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/presets_section.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/timeline_views_section.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 
 /// The board screen: the timeline's views with content editing and
 /// drag-to-reorder, the intro lines, and the preset list. Edits are
@@ -47,6 +48,7 @@ class _BoardScreenState extends State<BoardScreen> {
             const PageHeader(
               title: 'Board',
               subtitle: 'Manage what the display cycles through',
+              actions: [SettingsAction()],
             ),
             if (controller.error != null) _ErrorText(controller.error!),
             if (controller.actionError != null)

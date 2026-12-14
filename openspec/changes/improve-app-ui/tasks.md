@@ -18,7 +18,7 @@
 
 ## 2. Navigation
 
-- [ ] 2.1 Restructure to three bottom tabs (Home, Alarms, Manage) with
+- [x] 2.1 Restructure to three bottom tabs (Home, Alarms, Manage) with
       the services, board, and calendar screens as stateful sub-views of
       Manage, and settings as an app-bar action pushing a `/settings`
       route. Verify with widget tests: switching tabs and sub-views

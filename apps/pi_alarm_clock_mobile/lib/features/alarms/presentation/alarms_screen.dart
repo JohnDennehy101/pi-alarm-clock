@@ -5,6 +5,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_list_item.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarms_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/next_alarm_card.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
@@ -29,7 +30,9 @@ class AlarmsScreen extends StatelessWidget {
             slivers: [
               const SliverPadding(
                 padding: EdgeInsets.fromLTRB(20, 24, 20, 16),
-                sliver: SliverToBoxAdapter(child: AlarmsHeader()),
+                sliver: SliverToBoxAdapter(
+                  child: AlarmsHeader(action: SettingsAction()),
+                ),
               ),
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
