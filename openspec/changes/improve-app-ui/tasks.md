@@ -39,7 +39,7 @@
       remaining sections in order, all five device status tiles (Pi,
       Sonos, Hue, Kasa, Chromecast) are shown, and pull-to-refresh
       still works
-- [ ] 3.2 Make a firing alarm take over the home screen: while an alarm
+- [x] 3.2 Make a firing alarm take over the home screen: while an alarm
       fires, the screen shows the alarm's name and time with a dominant
       full-width stop control and the existing expandable per-service
       rows, keeping the one-tap stop and per-service outcomes. The

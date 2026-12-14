@@ -1,0 +1,219 @@
+import 'package:flutter/material.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
+
+/// The firing-alarm takeover: while an alarm fires, this replaces the
+/// home dashboard — the alarm's name and time, one dominant
+/// full-width stop control, and expandable per-service rows so a
+/// single service can be stopped on its own. The controller decides
+/// when the takeover ends (every controlled service stopped); this
+/// widget only presents. One tap stops everything, and each failed
+/// service's stop is reported without hiding the others.
+class FiringAlarmTakeover extends StatefulWidget {
+  const FiringAlarmTakeover({
+    super.key,
+    required this.onStop,
+    required this.stopTargets,
+    required this.onStopTarget,
+    required this.isTargetStopping,
+    required this.isTargetStopped,
+    required this.targetError,
+    this.alarmName,
+    this.alarmTime,
+    this.isStopping = false,
+    this.stopErrors = const [],
+  });
+
+  final VoidCallback onStop;
+  final List<AlarmStopTarget> stopTargets;
+  final void Function(AlarmStopTarget target) onStopTarget;
+  final bool Function(AlarmStopTarget target) isTargetStopping;
+  final bool Function(AlarmStopTarget target) isTargetStopped;
+  final String? Function(AlarmStopTarget target) targetError;
+  final String? alarmName;
+  final String? alarmTime;
+  final bool isStopping;
+  final List<String> stopErrors;
+
+  @override
+  State<FiringAlarmTakeover> createState() => _FiringAlarmTakeoverState();
+}
+
+class _FiringAlarmTakeoverState extends State<FiringAlarmTakeover> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return Container(
+      width: double.infinity,
+      color: colors.errorContainer,
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.alarm_on,
+                    size: 28,
+                    color: colors.onErrorContainer,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      widget.alarmTime == null
+                          ? 'ALARM FIRING'
+                          : 'ALARM FIRING — ${widget.alarmTime}',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colors.onErrorContainer,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (widget.alarmName != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  widget.alarmName!,
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    color: colors.onErrorContainer,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 32),
+              // The stop control is the dominant element: full-width
+              // and tall enough to hit mid-scroll, half asleep.
+              FilledButton.icon(
+                onPressed: widget.isStopping ? null : widget.onStop,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(64),
+                ),
+                icon: widget.isStopping
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(strokeWidth: 2.5),
+                      )
+                    : const Icon(Icons.stop, size: 28),
+                label: Text(
+                  widget.isStopping ? 'Stopping…' : 'Stop alarm',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              if (widget.stopTargets.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  child: Text(
+                    _expanded ? 'Hide services' : 'Stop individual services',
+                    style: TextStyle(color: colors.onErrorContainer),
+                  ),
+                ),
+                if (_expanded)
+                  for (final target in widget.stopTargets)
+                    _ServiceStopRow(
+                      target: target,
+                      isStopping:
+                          widget.isStopping || widget.isTargetStopping(target),
+                      isStopped: widget.isTargetStopped(target),
+                      error: widget.targetError(target),
+                      onStop: () => widget.onStopTarget(target),
+                    ),
+              ],
+              if (widget.stopErrors.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                for (final error in widget.stopErrors)
+                  Text(
+                    error,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onErrorContainer,
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One service's row: a stop button while the service runs, its own
+/// outcome or error once the stop call has finished.
+class _ServiceStopRow extends StatelessWidget {
+  const _ServiceStopRow({
+    required this.target,
+    required this.isStopping,
+    required this.isStopped,
+    required this.error,
+    required this.onStop,
+  });
+
+  final AlarmStopTarget target;
+  final bool isStopping;
+  final bool isStopped;
+  final String? error;
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  target.label,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onErrorContainer,
+                  ),
+                ),
+              ),
+              if (isStopped)
+                Row(
+                  children: [
+                    Icon(Icons.check, size: 16, color: colors.onErrorContainer),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Stopped',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onErrorContainer,
+                      ),
+                    ),
+                  ],
+                )
+              else if (isStopping)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                TextButton(onPressed: onStop, child: const Text('Stop')),
+            ],
+          ),
+          if (error != null)
+            Text(
+              error!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onErrorContainer,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

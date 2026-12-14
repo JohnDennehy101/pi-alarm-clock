@@ -7,9 +7,9 @@ import 'package:provider/provider.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
-import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/alarm_stop_card.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/clock_text.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/device_status_section.dart';
+import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/firing_alarm_takeover.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -19,6 +19,24 @@ class HomeScreen extends StatelessWidget {
     final homeController = context.watch<HomeController>();
     final alarmController = context.watch<AlarmController>();
     final theme = Theme.of(context);
+
+    // While an alarm fires, the takeover is the whole screen: the
+    // dashboard is replaced, not pushed down, and comes back once
+    // every service the alarm controls has stopped.
+    if (homeController.isAlarmFiring) {
+      return FiringAlarmTakeover(
+        onStop: homeController.stopFiringAlarm,
+        stopTargets: homeController.alarmStopTargets,
+        onStopTarget: homeController.stopAlarmService,
+        isTargetStopping: homeController.isStoppingAlarmService,
+        isTargetStopped: homeController.isAlarmServiceStopped,
+        targetError: homeController.alarmServiceError,
+        alarmName: homeController.firingAlarm?.name,
+        alarmTime: homeController.firingAlarm?.time,
+        isStopping: homeController.isStopping,
+        stopErrors: homeController.stopErrors,
+      );
+    }
 
     final nextAlarm = _findNextAlarm(alarmController.alarms, DateTime.now());
 
@@ -64,21 +82,6 @@ class HomeScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (homeController.isAlarmFiring) ...[
-                    AlarmStopCard(
-                      onStop: homeController.stopFiringAlarm,
-                      stopTargets: homeController.alarmStopTargets,
-                      onStopTarget: homeController.stopAlarmService,
-                      isTargetStopping: homeController.isStoppingAlarmService,
-                      isTargetStopped: homeController.isAlarmServiceStopped,
-                      targetError: homeController.alarmServiceError,
-                      alarmName: homeController.firingAlarm?.name,
-                      alarmTime: homeController.firingAlarm?.time,
-                      isStopping: homeController.isStopping,
-                      stopErrors: homeController.stopErrors,
-                    ),
-                    const SizedBox(height: 24),
-                  ],
                   NextAlarmCard(
                     onTap: () => context.go('/alarms'),
                     time: nextAlarm?.alarm.time,

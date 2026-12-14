@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
-import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/alarm_stop_card.dart';
+import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/firing_alarm_takeover.dart';
 
-/// Hosts [AlarmStopCard] with mutable per-target state so the tests
-/// can drive a stop, a failure, or a success and see the card update.
+/// Hosts [FiringAlarmTakeover] with mutable per-target state so the
+/// tests can drive a stop, a failure, or a success and see the
+/// takeover update.
 class _Harness extends StatefulWidget {
   const _Harness({required this.stopTargets, this.onDispatch});
 
@@ -32,7 +33,7 @@ class _HarnessState extends State<_Harness> {
   Widget build(BuildContext context) {
     return MaterialApp(
       home: Scaffold(
-        body: AlarmStopCard(
+        body: FiringAlarmTakeover(
           onStop: () {},
           stopTargets: widget.stopTargets,
           onStopTarget: _stop,
@@ -78,6 +79,23 @@ void main() {
   const chromecast = AlarmStopTarget(AlarmStopService.chromecast);
 
   const allTargets = [audio, sonos, hue, plug1, plug2, chromecast];
+
+  testWidgets('the stop control is the dominant element: full-width', (
+    tester,
+  ) async {
+    await _pumpHarness(tester, stopTargets: allTargets);
+
+    final stopButton = tester.getRect(
+      find.widgetWithText(FilledButton, 'Stop alarm'),
+    );
+
+    // Full width of the content area: as wide as the stretched header
+    // row above it, and tall enough to hit half asleep.
+    final headerRow = tester.getRect(find.byType(Row).first);
+
+    expect(stopButton.width, headerRow.width);
+    expect(stopButton.height, greaterThanOrEqualTo(48));
+  });
 
   testWidgets('rows are hidden until the control is expanded', (tester) async {
     await _pumpHarness(tester, stopTargets: allTargets);

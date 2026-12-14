@@ -13,10 +13,14 @@ import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_status.d
 import 'package:pi_alarm_clock_mobile/features/home/presentation/home_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/clock_text.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/device_status_section.dart';
+import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/firing_alarm_takeover.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/interfaces/services_api.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status_response.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_stop_response.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_status.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_switch_response.dart';
+import 'package:pi_alarm_clock_mobile/features/services/domain/models/service_message_response.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/next_alarm_card.dart';
 import 'package:provider/provider.dart';
 
@@ -42,8 +46,15 @@ class _FakeHomeApi implements HomeApi {
 }
 
 /// Fake [ServicesApi] serving only the Kasa and Chromecast statuses
-/// the home screen loads; every other method is unimplemented.
+/// the home screen loads, plus the stop calls the firing takeover
+/// dispatches; every other method is unimplemented.
 class _FakeServicesApi implements ServicesApi {
+  int stopAudioCalls = 0;
+  final List<String> stoppedGroupIds = [];
+  int turnHueOffCalls = 0;
+  final List<String> stoppedPlugIds = [];
+  final List<String> stoppedChromecastDeviceIds = [];
+
   @override
   Future<KasaStatus> getKasa() async =>
       const KasaStatus(available: true, connected: true);
@@ -54,6 +65,36 @@ class _FakeServicesApi implements ServicesApi {
         status: ChromecastStatus(available: true, connected: true),
         devices: [],
       );
+
+  @override
+  Future<ServiceMessageResponse> stopAudio() async {
+    stopAudioCalls++;
+    return const ServiceMessageResponse(message: 'stopped');
+  }
+
+  @override
+  Future<ServiceMessageResponse> stopSonosGroup(String groupId) async {
+    stoppedGroupIds.add(groupId);
+    return const ServiceMessageResponse(message: 'stopped');
+  }
+
+  @override
+  Future<ServiceMessageResponse> turnHueOff() async {
+    turnHueOffCalls++;
+    return const ServiceMessageResponse(message: 'off');
+  }
+
+  @override
+  Future<KasaSwitchResponse> turnKasaPlugOff(String plugId) async {
+    stoppedPlugIds.add(plugId);
+    return KasaSwitchResponse(message: 'off', plugId: plugId);
+  }
+
+  @override
+  Future<ChromecastStopResponse> stopChromecast({String deviceId = ''}) async {
+    stoppedChromecastDeviceIds.add(deviceId);
+    return const ChromecastStopResponse(message: 'stopped', deviceId: '');
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -83,26 +124,38 @@ class _Harness {
   _Harness({
     required this.homeApi,
     required this.alarmApi,
+    required this.servicesApi,
     required this.alarmController,
   });
 
   final _FakeHomeApi homeApi;
   final _FakeAlarmApi alarmApi;
+  final _FakeServicesApi servicesApi;
   final AlarmController alarmController;
 }
 
 /// A tall viewport so the whole home dashboard renders without
 /// scrolling, keeping the section-order assertions on-screen.
-Future<_Harness> _pumpHome(WidgetTester tester) async {
+Future<_Harness> _pumpHome(
+  WidgetTester tester, {
+  List<Alarm> alarms = const [],
+  DateTime? now,
+  _FakeServicesApi? servicesApi,
+}) async {
   tester.view.physicalSize = const Size(1000, 2200);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
   final homeApi = _FakeHomeApi();
-  final alarmApi = _FakeAlarmApi();
+  final alarmApi = _FakeAlarmApi()..alarms = alarms;
+  final services = servicesApi ?? _FakeServicesApi();
 
-  final homeController = HomeController(homeApi, alarmApi, _FakeServicesApi())
-    ..load();
+  final homeController = HomeController(
+    homeApi,
+    alarmApi,
+    services,
+    clock: now == null ? null : () => now,
+  )..load();
   final alarmController = AlarmController(AlarmRepository(api: alarmApi))
     ..load();
 
@@ -120,6 +173,7 @@ Future<_Harness> _pumpHome(WidgetTester tester) async {
   return _Harness(
     homeApi: homeApi,
     alarmApi: alarmApi,
+    servicesApi: services,
     alarmController: alarmController,
   );
 }
@@ -214,6 +268,109 @@ void main() {
     expect(harness.homeApi.getHealthCalls, 2);
     expect(harness.alarmApi.getAlarmsCalls, 4);
   });
+
+  // 2025-06-09 is a Monday; 07:45 fires inside the 08:00 window.
+  group('the firing alarm takeover', () {
+    Future<_Harness> pumpFiring(WidgetTester tester) => _pumpHome(
+      tester,
+      alarms: [_firingAlarm()],
+      now: DateTime(2025, 6, 9, 8, 0),
+    );
+
+    /// Taps the stop button of the expanded row labeled [label].
+    Future<void> tapRowStop(WidgetTester tester, String label) async {
+      final row = find.ancestor(
+        of: find.text(label),
+        matching: find.byType(Row),
+      );
+      await tester.tap(
+        find.descendant(
+          of: row,
+          matching: find.widgetWithText(TextButton, 'Stop'),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the takeover replaces the dashboard while the alarm '
+        'fires, showing the alarm name and time', (tester) async {
+      await pumpFiring(tester);
+
+      expect(find.byType(FiringAlarmTakeover), findsOneWidget);
+      expect(find.text('Wake up'), findsOneWidget);
+      expect(find.text('ALARM FIRING — 07:45'), findsOneWidget);
+
+      // The dashboard content is gone, not pushed down.
+      expect(find.byType(ClockText), findsNothing);
+      expect(find.byType(NextAlarmCard), findsNothing);
+      expect(find.text('Device status'), findsNothing);
+    });
+
+    testWidgets('one tap dispatches every stop call the alarm controls', (
+      tester,
+    ) async {
+      final harness = await pumpFiring(tester);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Stop alarm'));
+      await tester.pumpAndSettle();
+
+      final services = harness.servicesApi;
+      expect(services.stopAudioCalls, 1);
+      expect(services.stoppedGroupIds, ['group-1']);
+      expect(services.turnHueOffCalls, 1);
+      expect(services.stoppedPlugIds, containsAll(['plug-1', 'plug-2']));
+      expect(services.stoppedChromecastDeviceIds, ['cast-1']);
+    });
+
+    testWidgets('stopping everything restores the dashboard within the '
+        'fire window', (tester) async {
+      await pumpFiring(tester);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Stop alarm'));
+      await tester.pumpAndSettle();
+
+      // The clock is still 08:00 — inside the fire window — but the
+      // takeover is gone because nothing is running anymore.
+      expect(find.byType(FiringAlarmTakeover), findsNothing);
+      expect(find.byType(ClockText), findsOneWidget);
+      expect(find.text('Device status'), findsOneWidget);
+    });
+
+    testWidgets('expanding still exposes per-service stops with their own '
+        'outcomes', (tester) async {
+      final harness = await pumpFiring(tester);
+
+      await tester.tap(find.text('Stop individual services'));
+      await tester.pump();
+
+      // Six targets: audio, the Sonos group, Hue, two Kasa plugs, and
+      // the Chromecast board.
+      expect(find.text('Stop'), findsNWidgets(6));
+
+      await tapRowStop(tester, 'Chromecast');
+
+      expect(harness.servicesApi.stoppedChromecastDeviceIds, ['cast-1']);
+      expect(harness.servicesApi.stopAudioCalls, 0);
+      expect(find.text('Stopped'), findsOneWidget);
+
+      // The other rows keep their stop actions available.
+      expect(find.text('Stop'), findsNWidgets(5));
+    });
+
+    testWidgets('a partial stop keeps the takeover up', (tester) async {
+      final harness = await pumpFiring(tester);
+
+      await tester.tap(find.text('Stop individual services'));
+      await tester.pump();
+      await tapRowStop(tester, 'Audio');
+
+      expect(harness.servicesApi.stopAudioCalls, 1);
+      expect(harness.servicesApi.turnHueOffCalls, 0);
+
+      expect(find.byType(FiringAlarmTakeover), findsOneWidget);
+      expect(find.byType(ClockText), findsNothing);
+    });
+  });
 }
 
 String _todayWeekdayName() {
@@ -258,6 +415,42 @@ Alarm _alarm({required String scheduledOn}) {
       deviceId: '',
       displayOffsetMinutes: 0,
       displayDurationMinutes: 0,
+      boardTimeline: '',
+      boardIntro: '',
+    ),
+  );
+}
+
+/// An alarm firing at 07:45 on a Monday that controls every service:
+/// a Sonos group, Hue, two Kasa plugs, and the Chromecast board.
+Alarm _firingAlarm() {
+  return Alarm(
+    id: 'alarm-1',
+    name: 'Wake up',
+    time: '07:45',
+    enabled: true,
+    days: ['monday'],
+    sonos: const SonosSettings(
+      target: SonosTarget(type: 'group', id: 'group-1'),
+      source: AudioSource(type: 'radio', name: 'BBC'),
+      volume: 40,
+      gradualVolume: false,
+      volumeDuration: 10,
+    ),
+    hue: const HueSettings(
+      enabled: true,
+      lightIds: ['light-1'],
+      startBrightness: 10,
+      brightness: 80,
+      gradualBrightness: false,
+      brightnessDuration: 10,
+    ),
+    kasa: const KasaSettings(enabled: true, plugIds: ['plug-1', 'plug-2']),
+    chromecast: const ChromecastSettings(
+      enabled: true,
+      deviceId: 'cast-1',
+      displayOffsetMinutes: 0,
+      displayDurationMinutes: 30,
       boardTimeline: '',
       boardIntro: '',
     ),
