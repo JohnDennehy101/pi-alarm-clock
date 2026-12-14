@@ -1,18 +1,35 @@
 import 'package:flutter/material.dart';
 
+/// The one next-alarm card, used by Home and Alarms. With no [time]
+/// it renders the no-alarm empty state; with an [onTap] the card is
+/// tappable and grows a footer affordance.
 class NextAlarmCard extends StatelessWidget {
   const NextAlarmCard({
     super.key,
-    required this.onViewAlarms,
     this.time,
+    this.name,
     this.dayLabel,
+    this.dateLabel,
     this.scheduleLabel,
+    this.onTap,
   });
 
-  final VoidCallback onViewAlarms;
+  /// The next alarm's time (e.g. "07:30"); null means no upcoming alarm.
   final String? time;
+
+  /// The alarm's name, shown under the time when provided.
+  final String? name;
+
+  /// A short weekday label, right-aligned under the time.
   final String? dayLabel;
+
+  /// A formatted date for one-off alarms, right-aligned under the time.
+  final String? dateLabel;
+
+  /// The alarm's schedule description, right-aligned under the time.
   final String? scheduleLabel;
+
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +42,7 @@ class NextAlarmCard extends StatelessWidget {
       elevation: 0,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onViewAlarms,
+        onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(18),
           child: Column(
@@ -35,7 +52,7 @@ class NextAlarmCard extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'UP NEXT',
+                    'NEXT ALARM',
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: colors.onPrimaryContainer,
                       fontWeight: FontWeight.w600,
@@ -54,12 +71,24 @@ class NextAlarmCard extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      time!,
-                      style: theme.textTheme.displayMedium?.copyWith(
-                        color: colors.onPrimaryContainer,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          time!,
+                          style: theme.textTheme.displayMedium?.copyWith(
+                            color: colors.onPrimaryContainer,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (name != null)
+                          Text(
+                            name!,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: colors.onPrimaryContainer,
+                            ),
+                          ),
+                      ],
                     ),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -68,6 +97,13 @@ class NextAlarmCard extends StatelessWidget {
                           Text(
                             dayLabel!,
                             style: theme.textTheme.bodyMedium?.copyWith(
+                              color: colors.onPrimaryContainer,
+                            ),
+                          ),
+                        if (dateLabel != null)
+                          Text(
+                            dateLabel!,
+                            style: theme.textTheme.bodySmall?.copyWith(
                               color: colors.onPrimaryContainer,
                             ),
                           ),
@@ -97,24 +133,28 @@ class NextAlarmCard extends StatelessWidget {
                   ),
                 ),
               ],
-              const SizedBox(height: 12),
-              Divider(color: colors.onPrimaryContainer.withValues(alpha: 0.2)),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'View all alarms',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: colors.onPrimaryContainer,
+              if (onTap != null) ...[
+                const SizedBox(height: 12),
+                Divider(
+                  color: colors.onPrimaryContainer.withValues(alpha: 0.2),
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'View all alarms',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colors.onPrimaryContainer,
+                      ),
                     ),
-                  ),
-                  Icon(
-                    Icons.arrow_forward,
-                    color: colors.onPrimaryContainer,
-                    size: 18,
-                  ),
-                ],
-              ),
+                    Icon(
+                      Icons.arrow_forward,
+                      color: colors.onPrimaryContainer,
+                      size: 18,
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

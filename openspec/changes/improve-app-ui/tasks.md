@@ -9,7 +9,7 @@
       text styles, removing every hardcoded color. Verify with widget
       tests: the pairing screen and gate render correctly under both
       light and dark `ThemeData`, and `flutter analyze` is clean
-- [ ] 1.2 Add the shared `SectionCard`, `InlineError`, and
+- [x] 1.2 Add the shared `SectionCard`, `InlineError`, and
       `NextAlarmCard` components in `lib/widgets/shared/` and replace
       the per-feature section shells and the two next-alarm cards with
       them, without changing any screen's behavior. Verify with the

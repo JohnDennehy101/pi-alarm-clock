@@ -9,7 +9,7 @@ import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_view_settings.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/board_screen.dart';
-import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/board_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/presets_section.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/timeline_views_section.dart';
 import 'package:provider/provider.dart';
@@ -214,7 +214,7 @@ Future<void> _pumpScreen(WidgetTester tester, BoardApi api) async {
   await tester.pumpAndSettle();
 }
 
-Finder _section(String title) => find.widgetWithText(BoardSection, title);
+Finder _section(String title) => find.widgetWithText(SectionCard, title);
 
 Finder _presetTile(String name) => find.widgetWithText(PresetTile, name);
 

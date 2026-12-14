@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/next_alarm_card.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:provider/provider.dart';
 
@@ -9,7 +10,6 @@ import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/alarm_stop_card.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/clock_text.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/device_status_section.dart';
-import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/next_alarm_card.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -62,7 +62,7 @@ class HomeScreen extends StatelessWidget {
                     const SizedBox(height: 24),
                   ],
                   NextAlarmCard(
-                    onViewAlarms: () => context.go('/alarms'),
+                    onTap: () => context.go('/alarms'),
                     time: nextAlarm?.alarm.time,
                     dayLabel: nextAlarm?.dayLabel,
                     scheduleLabel: nextAlarm?.scheduleLabel,

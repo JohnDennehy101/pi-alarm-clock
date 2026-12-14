@@ -10,7 +10,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_d
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_render.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/calendar_screen.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/calendar_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 import 'package:provider/provider.dart';
 
 const _config = CalendarConfigSettings(
@@ -198,7 +198,7 @@ Future<void> _pumpScreen(WidgetTester tester, CalendarApi api) async {
   await tester.pumpAndSettle();
 }
 
-Finder _section(String title) => find.widgetWithText(CalendarSection, title);
+Finder _section(String title) => find.widgetWithText(SectionCard, title);
 
 /// Matches only plain [Text] widgets with [text], excluding the
 /// text fields' EditableText and hint labels.

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
-import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/board_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
 /// The preset list with preset actions — apply a preset's order,
 /// update a preset from the current order, delete one — plus saving
@@ -41,7 +41,7 @@ class _PresetsSectionState extends State<PresetsSection> {
 
   @override
   Widget build(BuildContext context) {
-    return BoardSection(
+    return SectionCard(
       icon: Icons.bookmarks_outlined,
       title: 'Presets',
       child: Column(

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_day_status.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/calendar_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
 /// The day view for the selected date: a date browser that
 /// dispatches [onBrowse] with the entered date, and the day the
@@ -34,7 +34,7 @@ class _DaySectionState extends State<DaySection> {
     final theme = Theme.of(context);
     final day = widget.day;
 
-    return CalendarSection(
+    return SectionCard(
       icon: Icons.event_outlined,
       title: 'Day',
       child: Column(

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
-/// The card shell shared by every services section: service name,
-/// status line, last error, and an optional connect/rediscover
-/// action. [child] renders below the header for service content.
+import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
+
+/// The services feature's card shell over the shared [SectionCard]:
+/// service name, status line, last error, and an optional
+/// connect/rediscover action. [child] renders below the header for
+/// service content.
 class ServiceSection extends StatelessWidget {
   const ServiceSection({
     super.key,
@@ -36,52 +39,31 @@ class ServiceSection extends StatelessWidget {
         ? theme.colorScheme.primary
         : theme.colorScheme.onSurfaceVariant;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: statusColor),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        statusLabel,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: statusColor,
-                        ),
-                      ),
-                      if (error != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          error!,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.error,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (onConnect != null && connectLabel != null)
-                  TextButton(onPressed: onConnect, child: Text(connectLabel!)),
-              ],
+    return SectionCard(
+      icon: icon,
+      iconColor: statusColor,
+      title: title,
+      trailing: onConnect != null && connectLabel != null
+          ? TextButton(onPressed: onConnect, child: Text(connectLabel!))
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            statusLabel,
+            style: theme.textTheme.bodyMedium?.copyWith(color: statusColor),
+          ),
+          if (error != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              error!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
             ),
-            ?child,
           ],
-        ),
+          ?child,
+        ],
       ),
     );
   }

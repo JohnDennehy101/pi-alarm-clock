@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_view_settings.dart';
-import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/board_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
 /// The timeline's view list: drag-to-reorder tiles, each showing the
 /// view's kind and timing with an edit action. The rendered order is
@@ -28,7 +28,7 @@ class TimelineViewsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BoardSection(
+    return SectionCard(
       icon: Icons.view_agenda_outlined,
       title: 'Views',
       child: ReorderableListView.builder(

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/calendar_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
 /// The advent image directory the content is drawn from, with an
 /// edit action that replaces it through a dialog.
@@ -20,7 +20,7 @@ class ImageConfigSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return CalendarSection(
+    return SectionCard(
       icon: Icons.image_outlined,
       title: 'Images',
       trailing: TextButton(onPressed: onEdit, child: const Text('Edit')),

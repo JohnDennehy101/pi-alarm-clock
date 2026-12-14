@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/board_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
 /// The timeline's intro lines with an edit action that replaces the
 /// whole intro through a dialog.
@@ -16,7 +16,7 @@ class IntroSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return BoardSection(
+    return SectionCard(
       icon: Icons.subtitles_outlined,
       title: 'Intro',
       trailing: TextButton(onPressed: onEdit, child: const Text('Edit')),

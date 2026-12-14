@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/calendar_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
 /// The seasonal video render: a trigger button until a render was
 /// started, then the polled status — progress while the clip is
@@ -30,7 +30,7 @@ class VideoRenderSection extends StatelessWidget {
     final theme = Theme.of(context);
     final status = this.status;
 
-    return CalendarSection(
+    return SectionCard(
       icon: Icons.movie_outlined,
       title: 'Video render',
       child: Column(

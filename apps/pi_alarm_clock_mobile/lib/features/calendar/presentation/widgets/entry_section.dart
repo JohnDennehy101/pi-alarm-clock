@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_day_status.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/calendar_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
 /// The pinned entry for the selected date, with actions to set (or
 /// re-pin) it and to delete it. The day section already shows the
@@ -25,7 +25,7 @@ class EntrySection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return CalendarSection(
+    return SectionCard(
       icon: Icons.push_pin_outlined,
       title: 'Entry',
       child: Column(

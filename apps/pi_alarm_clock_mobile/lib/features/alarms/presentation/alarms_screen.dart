@@ -3,8 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_empty_state.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_error_state.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_list_item.dart';
-import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_next_card.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarms_header.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/next_alarm_card.dart';
 import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
@@ -34,10 +34,14 @@ class AlarmsScreen extends StatelessWidget {
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 sliver: SliverToBoxAdapter(
-                  child: AlarmNextCard(
-                    alarm: nextAlarm?.key,
-                    occurrence: nextAlarm?.value,
-                    scheduleText: nextAlarm == null
+                  child: NextAlarmCard(
+                    time: nextAlarm?.key.time,
+                    name: nextAlarm?.key.name,
+                    dateLabel: nextAlarm == null
+                        ? null
+                        : MaterialLocalizations.of(context)
+                              .formatMediumDate(nextAlarm.value),
+                    scheduleLabel: nextAlarm == null
                         ? null
                         : _formatSchedule(context, nextAlarm.key),
                   ),

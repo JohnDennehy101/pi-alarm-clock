@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/calendar_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
 /// The advent season's date-to-image ledger plus a per-date
 /// assignment row. The rendered ledger is the controller's
@@ -38,7 +38,7 @@ class _AdventAssignmentsSectionState extends State<AdventAssignmentsSection> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return CalendarSection(
+    return SectionCard(
       icon: Icons.auto_awesome_outlined,
       title: 'Advent assignments',
       child: Column(
