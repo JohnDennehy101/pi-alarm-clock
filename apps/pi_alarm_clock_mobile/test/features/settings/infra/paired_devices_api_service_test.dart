@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:pi_alarm_clock_mobile/features/settings/infra/paired_devices_api_service.dart';
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
+import 'package:pi_alarm_clock_mobile/services/api/unauthorized_exception.dart';
 
 /// Records every call the service makes and answers with a canned
 /// response, so tests can assert each call's method and path.
@@ -86,12 +87,35 @@ void main() {
 
     test('a non-2xx list response throws an HttpException', () async {
       final api = _RecordingApiClient(
-        body: '{"error":"unknown device"}',
-        statusCode: 401,
+        body: '{"error":"forbidden"}',
+        statusCode: 403,
       );
       final service = PairedDevicesApiService(api);
 
       expect(service.listDevices(), throwsA(isA<HttpException>()));
+    });
+
+    test('a 401 list response throws an UnauthorizedException', () async {
+      final api = _RecordingApiClient(
+        body: '{"error":"token revoked"}',
+        statusCode: 401,
+      );
+      final service = PairedDevicesApiService(api);
+
+      expect(service.listDevices(), throwsA(isA<UnauthorizedException>()));
+    });
+
+    test('a 401 revoke throws an UnauthorizedException', () async {
+      final api = _RecordingApiClient(
+        body: '{"error":"token revoked"}',
+        statusCode: 401,
+      );
+      final service = PairedDevicesApiService(api);
+
+      expect(
+        service.revokeDevice('a1b2c3d4'),
+        throwsA(isA<UnauthorizedException>()),
+      );
     });
 
     test('a failed revoke throws an HttpException', () async {

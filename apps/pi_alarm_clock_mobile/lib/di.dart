@@ -1,5 +1,6 @@
 import 'package:kiwi/kiwi.dart';
 import 'package:pi_alarm_clock_mobile/app/navigation/app_navigator.dart';
+import 'package:pi_alarm_clock_mobile/app/navigation/unauthorized_handler.dart';
 import 'package:pi_alarm_clock_mobile/app/startup/infra/startup_api_service.dart';
 import 'package:pi_alarm_clock_mobile/app/startup/infra/startup_device_discovery_service.dart';
 import 'package:pi_alarm_clock_mobile/app/startup/interfaces/startup_api.dart';
@@ -142,6 +143,7 @@ void setupDependencies() {
     (c) => PairedDevicesController(
       c.resolve<PairedDevicesApi>(),
       c.resolve<ApiClient>().readDeviceId,
+      onUnauthorized: UnauthorizedHandler(c.resolve<ApiClient>()).handle,
     ),
   );
 }

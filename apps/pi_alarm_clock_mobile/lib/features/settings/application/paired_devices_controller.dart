@@ -2,17 +2,30 @@ import 'package:flutter/foundation.dart';
 
 import 'package:pi_alarm_clock_mobile/features/settings/domain/interfaces/paired_devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/domain/models/paired_device.dart';
+import 'package:pi_alarm_clock_mobile/services/api/unauthorized_exception.dart';
 
 /// Holds the paired devices' latest acknowledged state and the last
 /// load and revoke errors. A revoke settles by re-reading the
 /// device list, so the section always reflects the server's state
 /// after one. [readOwnDeviceId] resolves the id of the device the
 /// app itself is running on, used to warn before revoking it.
+/// [onUnauthorized] runs when the server rejects the stored device
+/// token with a 401 — for example after revoking the device the app
+/// itself runs on — so the app can clear the dead session and route
+/// back to the pairing gate.
 class PairedDevicesController extends ChangeNotifier {
-  PairedDevicesController(this._api, this._readOwnDeviceId);
+  PairedDevicesController(
+    this._api,
+    this._readOwnDeviceId, {
+    this.onUnauthorized,
+  });
 
   final PairedDevicesApi _api;
   final Future<String?> Function() _readOwnDeviceId;
+
+  /// Invoked on a 401 from the server. When null, a 401 falls back
+  /// to the inline error.
+  final Future<void> Function()? onUnauthorized;
 
   List<PairedDevice> _devices = const [];
   String? _ownDeviceId;
@@ -50,6 +63,7 @@ class PairedDevicesController extends ChangeNotifier {
       _devices = await _api.listDevices();
       _ownDeviceId = await _readOwnDeviceId();
     } catch (error) {
+      if (await _handleUnauthorized(error)) return;
       _error = error.toString();
     }
 
@@ -65,9 +79,25 @@ class PairedDevicesController extends ChangeNotifier {
       _devices = await _api.listDevices();
       _actionError = null;
     } catch (error) {
+      if (await _handleUnauthorized(error)) return;
       _actionError = error.toString();
     }
 
     notifyListeners();
+  }
+
+  /// Routes a 401 to [onUnauthorized] and reports whether the call
+  /// should stop, leaving state for the pairing screen to replace.
+  /// Any other error returns false so the caller shows it inline.
+  Future<bool> _handleUnauthorized(Object error) async {
+    if (error is! UnauthorizedException || onUnauthorized == null) {
+      return false;
+    }
+
+    _isLoading = false;
+
+    await onUnauthorized!();
+
+    return true;
   }
 }

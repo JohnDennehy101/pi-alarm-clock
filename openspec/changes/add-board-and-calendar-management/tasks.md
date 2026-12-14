@@ -40,7 +40,7 @@
       with a confirmation dialog that explicitly warns when revoking the
       device in use. Verify with widget tests: list rendering, revoke
       dispatch, confirmation flow, and the list refreshing after revoke
-- [ ] 3.2 On a revoked-or-expired token (401 from the server), route the
+- [x] 3.2 On a revoked-or-expired token (401 from the server), route the
       app back to the pairing gate. Verify with a controller/widget test
       simulating a 401 on a device-list call
 
