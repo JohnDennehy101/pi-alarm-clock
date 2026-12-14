@@ -372,7 +372,7 @@ void main() {
   );
 
   testWidgets(
-    'the Raspberry Pi tile opens the services sub-view with every section expanded',
+    'the Raspberry Pi tile opens the services sub-view with every section collapsed',
     (tester) async {
       tester.view.physicalSize = const Size(1000, 2200);
       tester.view.devicePixelRatio = 1.0;
@@ -381,8 +381,8 @@ void main() {
       await _pumpNavigationApp(tester);
 
       // The Pi has no service section, so the tile carries no
-      // target and the screen keeps its default: everything
-      // expanded.
+      // target and the screen opens with its default: every
+      // section collapsed to its status line.
       await tester.tap(find.text('Raspberry Pi'));
       await tester.pumpAndSettle();
 
@@ -392,14 +392,14 @@ void main() {
           of: _serviceSection('Chromecast'),
           matching: find.text('Display board'),
         ),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.descendant(
           of: _serviceSection('Audio'),
           matching: find.text('Radio stations'),
         ),
-        findsOneWidget,
+        findsNothing,
       );
     },
   );

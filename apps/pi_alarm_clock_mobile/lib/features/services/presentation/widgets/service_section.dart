@@ -74,7 +74,10 @@ class ServiceSection extends StatelessWidget {
               ),
             ),
           ],
-          if (isExpanded && child != null) child!,
+          // The child stays in the tree while collapsed so the
+          // section's state survives collapse; offstage children
+          // are laid out and painted nowhere.
+          if (child != null) Offstage(offstage: !isExpanded, child: child!),
         ],
       ),
     );

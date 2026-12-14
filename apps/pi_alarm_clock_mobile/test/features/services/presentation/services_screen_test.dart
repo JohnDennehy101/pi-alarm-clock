@@ -472,10 +472,20 @@ Finder _plugSwitch(String alias) => find.descendant(
   matching: find.byType(Switch),
 );
 
+/// Taps the section headed by [title] to toggle its expansion.
+Future<void> _toggleSection(WidgetTester tester, String title) async {
+  await tester.tap(
+    find.descendant(of: _section(title), matching: find.text(title)),
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('each section renders from the fake services', (tester) async {
     await _pumpScreen(tester, _FakeServicesApi());
 
+    // The sections are collapsed by default; their status lines
+    // render regardless.
     expect(find.text('Sonos'), findsOneWidget);
     expect(find.text('Philips Hue'), findsOneWidget);
     expect(find.text('Kasa'), findsOneWidget);
@@ -485,6 +495,60 @@ void main() {
     expect(find.text('Connected'), findsNWidgets(4));
     expect(find.text('2 radio stations'), findsOneWidget);
   });
+
+  testWidgets('sections are collapsed by default and show only their status', (
+    tester,
+  ) async {
+    await _pumpScreen(tester, _FakeServicesApi());
+
+    // Every section is collapsed to its status line, visible
+    // without scrolling.
+    expect(find.text('Connected'), findsNWidgets(4));
+    expect(find.text('2 radio stations'), findsOneWidget);
+
+    // No section's controls are on screen.
+    expect(find.text('Brightness'), findsNothing);
+    expect(find.text('Volume'), findsNothing);
+    expect(find.text('Radio stations'), findsNothing);
+    expect(find.text('Display board'), findsNothing);
+    expect(find.byType(Switch), findsNothing);
+
+    // The stop-all control sits outside the sections.
+    expect(find.text('Stop all services'), findsOneWidget);
+  });
+
+  testWidgets('expanding one section collapses the other', (tester) async {
+    await _pumpScreen(tester, _FakeServicesApi());
+
+    await _toggleSection(tester, 'Sonos');
+    expect(find.text('Volume'), findsOneWidget);
+
+    await _toggleSection(tester, 'Philips Hue');
+
+    // The Sonos section collapsed when Hue expanded.
+    expect(find.text('Brightness'), findsOneWidget);
+    expect(find.text('Volume'), findsNothing);
+  });
+
+  testWidgets(
+    'an expanded section keeps its acknowledged control state across collapse',
+    (tester) async {
+      final api = _FakeServicesApi();
+      await _pumpScreen(tester, api);
+
+      await _toggleSection(tester, 'Kasa');
+      await tester.tap(_plugSwitch('Desk lamp'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(_plugSwitch('Desk lamp')).value, isTrue);
+
+      await _toggleSection(tester, 'Kasa'); // collapse
+      await _toggleSection(tester, 'Kasa'); // expand again
+
+      // The acknowledged switch state survived the round trip.
+      expect(tester.widget<Switch>(_plugSwitch('Desk lamp')).value, isTrue);
+      expect(api.turnKasaPlugOnCalls, 1);
+    },
+  );
 
   testWidgets('a section with an error shows it without affecting the others', (
     tester,
@@ -549,6 +613,7 @@ void main() {
     (tester) async {
       final api = _FakeServicesApi();
       await _pumpScreen(tester, api);
+      await _toggleSection(tester, 'Sonos');
 
       // The first group is selected automatically and its stations
       // are listed.
@@ -587,6 +652,7 @@ void main() {
   ) async {
     final api = _FakeServicesApi();
     await _pumpScreen(tester, api);
+    await _toggleSection(tester, 'Sonos');
 
     final slider = find.descendant(
       of: _section('Sonos'),
@@ -613,6 +679,7 @@ void main() {
           'API request failed (500): speaker unreachable',
         );
       await _pumpScreen(tester, api);
+      await _toggleSection(tester, 'Sonos');
 
       await tester.tap(
         find.descendant(of: _section('Sonos'), matching: find.text('Stop')),
@@ -639,6 +706,7 @@ void main() {
   ) async {
     final api = _FakeServicesApi();
     await _pumpScreen(tester, api);
+    await _toggleSection(tester, 'Philips Hue');
 
     await tester.tap(
       find.descendant(of: _section('Philips Hue'), matching: find.text('On')),
@@ -675,6 +743,7 @@ void main() {
         'API request failed (503): bridge unreachable',
       );
     await _pumpScreen(tester, api);
+    await _toggleSection(tester, 'Philips Hue');
 
     await tester.tap(
       find.descendant(of: _section('Philips Hue'), matching: find.text('Off')),
@@ -700,6 +769,7 @@ void main() {
     (tester) async {
       final api = _FakeServicesApi();
       await _pumpScreen(tester, api);
+      await _toggleSection(tester, 'Kasa');
 
       // Both discovered plugs render with their discovered state.
       expect(tester.widget<Switch>(_plugSwitch('Desk lamp')).value, isFalse);
@@ -728,6 +798,7 @@ void main() {
         'API request failed (500): plug unreachable',
       );
     await _pumpScreen(tester, api);
+    await _toggleSection(tester, 'Kasa');
 
     await tester.tap(_plugSwitch('Desk lamp'));
     await tester.pumpAndSettle();
@@ -754,6 +825,7 @@ void main() {
   ) async {
     final api = _FakeServicesApi();
     await _pumpScreen(tester, api);
+    await _toggleSection(tester, 'Chromecast');
 
     await tester.tap(
       find.descendant(
@@ -784,6 +856,7 @@ void main() {
         'API request failed (503): Chromecast unreachable',
       );
     await _pumpScreen(tester, api);
+    await _toggleSection(tester, 'Chromecast');
 
     await tester.tap(
       find.descendant(of: _section('Chromecast'), matching: find.text('Stop')),
@@ -809,6 +882,7 @@ void main() {
   ) async {
     final api = _FakeServicesApi();
     await _pumpScreen(tester, api);
+    await _toggleSection(tester, 'Audio');
 
     // The station list from the radio-stations endpoint is playable.
     expect(find.text('BBC'), findsOneWidget);
@@ -846,6 +920,7 @@ void main() {
         'API request failed (503): audio unreachable',
       );
     await _pumpScreen(tester, api);
+    await _toggleSection(tester, 'Audio');
 
     await tester.tap(
       find.descendant(of: _section('Audio'), matching: find.text('Stop')),

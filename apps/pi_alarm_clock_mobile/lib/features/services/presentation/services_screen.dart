@@ -12,16 +12,17 @@ import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/sto
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 
-/// The services screen: one independent section per connected
+/// The services screen: one collapsible section per connected
 /// service, each rendering its own status, last error, and
-/// connect/rediscover action. Sections collapse independently; the
-/// optional [initiallyExpandedId] opens the screen with only that
-/// section expanded (the home screen's status tiles target one).
+/// connect/rediscover action. Sections are collapsed by default and
+/// at most one is expanded at a time; the optional
+/// [initiallyExpandedId] opens the screen with only that section
+/// expanded (the home screen's status tiles target one).
 class ServicesScreen extends StatefulWidget {
   const ServicesScreen({super.key, this.initiallyExpandedId});
 
   /// The section to expand on open, collapsing the others; null or
-  /// an unknown id leaves every section expanded.
+  /// an unknown id leaves every section collapsed.
   final String? initiallyExpandedId;
 
   @override
@@ -29,14 +30,15 @@ class ServicesScreen extends StatefulWidget {
 }
 
 class _ServicesScreenState extends State<ServicesScreen> {
-  /// The collapsed sections; empty means every section is expanded.
-  late Set<String> _collapsedSections;
+  /// The id of the one expanded section; null leaves every section
+  /// collapsed to its status line.
+  late String? _expandedSection;
 
   @override
   void initState() {
     super.initState();
 
-    _collapsedSections = _collapsedFor(widget.initiallyExpandedId);
+    _expandedSection = _expandedFor(widget.initiallyExpandedId);
 
     // Loading notifies listeners, which is unsafe during the first
     // build; defer it to the first frame.
@@ -54,27 +56,20 @@ class _ServicesScreenState extends State<ServicesScreen> {
     // rebuilding it.
     if (widget.initiallyExpandedId != oldWidget.initiallyExpandedId) {
       setState(() {
-        _collapsedSections = _collapsedFor(widget.initiallyExpandedId);
+        _expandedSection = _expandedFor(widget.initiallyExpandedId);
       });
     }
   }
 
-  static Set<String> _collapsedFor(String? expandedId) {
-    if (expandedId == null || !ServiceSectionIds.all.contains(expandedId)) {
-      return {};
-    }
-    return {...ServiceSectionIds.all}..remove(expandedId);
-  }
+  static String? _expandedFor(String? sectionId) =>
+      ServiceSectionIds.all.contains(sectionId) ? sectionId : null;
 
   void _toggleSection(String sectionId) {
     setState(() {
-      if (!_collapsedSections.remove(sectionId)) {
-        _collapsedSections.add(sectionId);
-      }
+      // Expanding a section collapses the previously expanded one.
+      _expandedSection = _expandedSection == sectionId ? null : sectionId;
     });
   }
-
-  bool _isExpanded(String sectionId) => !_collapsedSections.contains(sectionId);
 
   @override
   Widget build(BuildContext context) {
@@ -122,7 +117,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     onPlayStream: controller.playSonosStream,
                     onStop: controller.stopSonosGroup,
                     onVolumeChanged: controller.setSonosGroupVolume,
-                    isExpanded: _isExpanded(ServiceSectionIds.sonos),
+                    isExpanded: _expandedSection == ServiceSectionIds.sonos,
                     onHeaderTap: () => _toggleSection(ServiceSectionIds.sonos),
                   ),
                   const SizedBox(height: 12),
@@ -136,7 +131,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     onLightsOn: controller.turnHueLightsOn,
                     onLightsOff: controller.turnHueLightsOff,
                     onBrightnessChanged: controller.setHueBrightness,
-                    isExpanded: _isExpanded(ServiceSectionIds.hue),
+                    isExpanded: _expandedSection == ServiceSectionIds.hue,
                     onHeaderTap: () => _toggleSection(ServiceSectionIds.hue),
                   ),
                   const SizedBox(height: 12),
@@ -149,7 +144,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     controlError: controller.kasaControlError,
                     onPlugOn: controller.turnKasaPlugOn,
                     onPlugOff: controller.turnKasaPlugOff,
-                    isExpanded: _isExpanded(ServiceSectionIds.kasa),
+                    isExpanded: _expandedSection == ServiceSectionIds.kasa,
                     onHeaderTap: () => _toggleSection(ServiceSectionIds.kasa),
                   ),
                   const SizedBox(height: 12),
@@ -161,7 +156,8 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     controlError: controller.chromecastControlError,
                     onDisplayBoard: controller.displayChromecastBoard,
                     onStopBoard: controller.stopChromecastBoard,
-                    isExpanded: _isExpanded(ServiceSectionIds.chromecast),
+                    isExpanded:
+                        _expandedSection == ServiceSectionIds.chromecast,
                     onHeaderTap: () =>
                         _toggleSection(ServiceSectionIds.chromecast),
                   ),
@@ -175,7 +171,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     onPlayStation: controller.playAudioRadio,
                     onStop: controller.stopAudio,
                     onVolumeChanged: controller.setAudioVolume,
-                    isExpanded: _isExpanded(ServiceSectionIds.audio),
+                    isExpanded: _expandedSection == ServiceSectionIds.audio,
                     onHeaderTap: () => _toggleSection(ServiceSectionIds.audio),
                   ),
                 ],

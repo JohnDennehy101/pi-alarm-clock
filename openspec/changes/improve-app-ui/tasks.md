@@ -53,7 +53,7 @@
 
 ## 4. Services declutter
 
-- [ ] 4.1 Make each service section collapsible with its status shown
+- [x] 4.1 Make each service section collapsible with its status shown
       while collapsed, at most one section expanded at a time, section
       state preserved across collapse, and the stop-all control outside
       the sections. Verify with widget tests: sections collapsed by
