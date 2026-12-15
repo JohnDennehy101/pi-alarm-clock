@@ -85,10 +85,17 @@ class _FakeAlarmApi implements AlarmApi {
   }
 }
 
-/// Taps an alarm item's delete icon and settles the confirmation
-/// dialog.
+/// Opens an alarm item's overflow menu and settles it.
+Future<void> _openAlarmOverflow(WidgetTester tester) async {
+  await tester.tap(find.byIcon(Icons.more_vert));
+  await tester.pumpAndSettle();
+}
+
+/// Opens the alarm item's overflow menu and chooses its delete item,
+/// settling the confirmation dialog.
 Future<void> _tapAlarmDelete(WidgetTester tester) async {
-  await tester.tap(find.byIcon(Icons.delete));
+  await _openAlarmOverflow(tester);
+  await tester.tap(find.text('Delete alarm'));
   await tester.pumpAndSettle();
 }
 
@@ -124,6 +131,30 @@ void main() {
 
       // The haptic fires as the toggle dispatches.
       expect(haptics, ['HapticFeedbackType.selectionClick']);
+    },
+  );
+
+  testWidgets(
+    'the row shows no standalone delete icon; the overflow menu offers '
+    'delete',
+    (tester) async {
+      final api = _FakeAlarmApi([_alarm]);
+      await _pumpScreen(tester, api);
+
+      expect(find.byIcon(Icons.delete), findsNothing);
+
+      await _openAlarmOverflow(tester);
+
+      final deleteItem = find.text('Delete alarm');
+      expect(deleteItem, findsOneWidget);
+
+      // The menu opens below the button instead of covering it.
+      expect(
+        tester.getRect(deleteItem).top,
+        greaterThanOrEqualTo(
+          tester.getRect(find.byIcon(Icons.more_vert)).bottom,
+        ),
+      );
     },
   );
 

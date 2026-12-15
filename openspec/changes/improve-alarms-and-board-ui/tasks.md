@@ -21,7 +21,7 @@
 
 ## 2. Alarm deletion moves behind an overflow action
 
-- [ ] 2.1 Replace the delete icon in `alarm_list_item.dart` with a
+- [x] 2.1 Replace the delete icon in `alarm_list_item.dart` with a
       compact `more_vert` overflow menu whose single "Delete alarm"
       item triggers the existing flow, with no standalone delete icon
       in the row. Verify with widget tests
