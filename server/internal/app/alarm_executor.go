@@ -131,6 +131,10 @@ func (e *AlarmExecutor) StartAudio(
 	ctx context.Context,
 	a alarm.Alarm,
 ) error {
+	if !a.Sonos.Enabled {
+		return nil
+	}
+
 	if e.sonos == nil {
 		return fmt.Errorf("Sonos service is not configured")
 	}

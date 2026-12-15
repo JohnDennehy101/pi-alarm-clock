@@ -265,33 +265,35 @@ func (s *Scheduler) check(
 			}
 		}
 
-		audioTime := occurrence.Add(
-			-time.Duration(a.Sonos.StartOffsetMinutes) * time.Minute,
-		)
-
-		audioOverdue := audioTime.Before(currentMinute) &&
-			currentMinute.Before(occurrence)
-
-		if (!audioTime.Equal(currentMinute) && !audioOverdue) ||
-			audioFired[a.ID] == occurrenceKey {
-			continue
-		}
-
-		audioFired[a.ID] = occurrenceKey
-
-		if audioOverdue {
-			log.Printf(
-				"scheduler: audio start for alarm %q is overdue, starting now",
-				a.ID,
+		if a.Sonos.Enabled {
+			audioTime := occurrence.Add(
+				-time.Duration(a.Sonos.StartOffsetMinutes) * time.Minute,
 			)
-		}
 
-		if err := s.executor.StartAudio(ctx, a); err != nil {
-			log.Printf(
-				"scheduler: failed to start audio for alarm %q: %v",
-				a.ID,
-				err,
-			)
+			audioOverdue := audioTime.Before(currentMinute) &&
+				currentMinute.Before(occurrence)
+
+			if (!audioTime.Equal(currentMinute) && !audioOverdue) ||
+				audioFired[a.ID] == occurrenceKey {
+				continue
+			}
+
+			audioFired[a.ID] = occurrenceKey
+
+			if audioOverdue {
+				log.Printf(
+					"scheduler: audio start for alarm %q is overdue, starting now",
+					a.ID,
+				)
+			}
+
+			if err := s.executor.StartAudio(ctx, a); err != nil {
+				log.Printf(
+					"scheduler: failed to start audio for alarm %q: %v",
+					a.ID,
+					err,
+				)
+			}
 		}
 	}
 }

@@ -178,3 +178,81 @@ func TestChromecastRepoRoundTrip(t *testing.T) {
 		t.Fatalf("list: %v %d", err, len(list))
 	}
 }
+
+func TestSonosEnabledRepoRoundTrip(t *testing.T) {
+	ctx := context.Background()
+
+	db, err := New(ctx, t.TempDir())
+	if err != nil {
+		t.Fatalf("db: %v", err)
+	}
+	defer db.Close()
+
+	enabled := &alarm.Alarm{
+		Name:    "loud",
+		Time:    "07:30",
+		Enabled: true,
+		Days:    []alarm.Weekday{alarm.Monday},
+		Sonos: alarm.SonosSettings{
+			Enabled: true,
+			Target:  alarm.SonosTarget{Type: alarm.TargetSpeaker, ID: "spk"},
+			Source:  alarm.AudioSource{Type: alarm.SourceRadio, URI: "http://x"},
+			Volume:  40,
+		},
+	}
+
+	if err := db.AlarmRepository.Create(ctx, enabled); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	gotEnabled, err := db.AlarmRepository.Get(ctx, enabled.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+
+	if !gotEnabled.Sonos.Enabled {
+		t.Errorf("Sonos.Enabled = false, want true: %+v", gotEnabled.Sonos)
+	}
+
+	// A disabled alarm stores no target or station; the empty strings
+	// must survive the round-trip with the flag off.
+	disabled := &alarm.Alarm{
+		Name:    "silent",
+		Time:    "08:00",
+		Enabled: true,
+		Days:    []alarm.Weekday{alarm.Tuesday},
+		Sonos:   alarm.SonosSettings{Enabled: false, Volume: 40},
+	}
+
+	if err := db.AlarmRepository.Create(ctx, disabled); err != nil {
+		t.Fatalf("create disabled: %v", err)
+	}
+
+	gotDisabled, err := db.AlarmRepository.Get(ctx, disabled.ID)
+	if err != nil {
+		t.Fatalf("get disabled: %v", err)
+	}
+
+	if gotDisabled.Sonos.Enabled {
+		t.Errorf("Sonos.Enabled = true, want false: %+v", gotDisabled.Sonos)
+	}
+
+	if gotDisabled.Sonos.Target.ID != "" || gotDisabled.Sonos.Source.URI != "" {
+		t.Errorf("disabled sonos should store empty target and source: %+v", gotDisabled.Sonos)
+	}
+
+	gotDisabled.Sonos.Enabled = true
+
+	if err := db.AlarmRepository.Update(ctx, gotDisabled); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+
+	updated, err := db.AlarmRepository.Get(ctx, gotDisabled.ID)
+	if err != nil {
+		t.Fatalf("get after update: %v", err)
+	}
+
+	if !updated.Sonos.Enabled {
+		t.Errorf("updated Sonos.Enabled = false, want true: %+v", updated.Sonos)
+	}
+}

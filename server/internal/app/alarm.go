@@ -118,6 +118,10 @@ func validateAlarm(a *alarm.Alarm) error {
 }
 
 func validateSonos(settings alarm.SonosSettings) error {
+	if !settings.Enabled {
+		return nil
+	}
+
 	if err := validateSonosVolume(settings); err != nil {
 		return err
 	}

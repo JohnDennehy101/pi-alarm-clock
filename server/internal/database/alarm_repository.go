@@ -25,7 +25,7 @@ func NewAlarmRepository(db *sql.DB) *AlarmRepository {
 const alarmColumns = `id, name, time, enabled, days, date,
 			target_type, target_id,
 			source_type, source_uri, source_name,
-			volume, gradual_volume, volume_duration, sonos_start_volume, sonos_start_offset,
+			sonos_enabled, volume, gradual_volume, volume_duration, sonos_start_volume, sonos_start_offset,
 			hue_enabled, hue_light_ids,
 			hue_start_offset,
 			hue_start_brightness, hue_brightness,
@@ -86,7 +86,7 @@ func (r *AlarmRepository) Create(
 			id, name, time, enabled, days, date,
 			target_type, target_id,
 			source_type, source_uri, source_name,
-			volume, gradual_volume, volume_duration, sonos_start_volume, sonos_start_offset,
+			sonos_enabled, volume, gradual_volume, volume_duration, sonos_start_volume, sonos_start_offset,
 			hue_enabled, hue_light_ids,
 			hue_start_offset,
 			hue_start_brightness, hue_brightness,
@@ -102,7 +102,7 @@ func (r *AlarmRepository) Create(
 			?, ?, ?, ?, ?, ?,
 			?, ?,
 			?, ?, ?,
-			?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?,
 			?, ?,
 			?,
 			?, ?,
@@ -125,6 +125,7 @@ func (r *AlarmRepository) Create(
 		a.Sonos.Source.Type,
 		a.Sonos.Source.URI,
 		a.Sonos.Source.Name,
+		a.Sonos.Enabled,
 		a.Sonos.Volume,
 		a.Sonos.GradualVolume,
 		a.Sonos.VolumeDuration,
@@ -232,6 +233,7 @@ func (r *AlarmRepository) Update(
 			source_type = ?,
 			source_uri = ?,
 			source_name = ?,
+			sonos_enabled = ?,
 			volume = ?,
 			gradual_volume = ?,
 			volume_duration = ?,
@@ -266,6 +268,7 @@ func (r *AlarmRepository) Update(
 		a.Sonos.Source.Type,
 		a.Sonos.Source.URI,
 		a.Sonos.Source.Name,
+		a.Sonos.Enabled,
 		a.Sonos.Volume,
 		a.Sonos.GradualVolume,
 		a.Sonos.VolumeDuration,
@@ -341,6 +344,7 @@ func scanAlarm(row rowScanner) (*alarm.Alarm, error) {
 
 	var (
 		enabled           bool
+		sonosEnabled      bool
 		gradualVolume     bool
 		hueEnabled        bool
 		kasaEnabled       bool
@@ -367,6 +371,7 @@ func scanAlarm(row rowScanner) (*alarm.Alarm, error) {
 		&a.Sonos.Source.Type,
 		&a.Sonos.Source.URI,
 		&a.Sonos.Source.Name,
+		&sonosEnabled,
 		&a.Sonos.Volume,
 		&gradualVolume,
 		&a.Sonos.VolumeDuration,
@@ -430,6 +435,7 @@ func scanAlarm(row rowScanner) (*alarm.Alarm, error) {
 	}
 
 	a.Enabled = enabled
+	a.Sonos.Enabled = sonosEnabled
 	a.Sonos.GradualVolume = gradualVolume
 	a.Hue.Enabled = hueEnabled
 	a.Hue.GradualBrightness = gradualBrightness

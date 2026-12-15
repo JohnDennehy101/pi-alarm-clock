@@ -24,7 +24,7 @@
       2). Verify with server tests: the handler returns the speaker's
       volume and 503 with its message when no speaker is connected;
       `go test ./...` green
-- [ ] 1.5 Make Sonos optional on alarms (fixes bug 10): migration adding
+- [x] 1.5 Make Sonos optional on alarms (fixes bug 10): migration adding
       `sonos_enabled` (default 1), `Enabled` on `SonosSettings`
       (absent means enabled), `validateSonos` skipped when disabled,
       scheduler and `StartAudio` gated on it. Verify with server tests:
