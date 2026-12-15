@@ -36,6 +36,10 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
   String get _sonosSummary {
     final editor = context.read<AlarmEditorController>();
 
+    if (!editor.sonosEnabled) {
+      return 'Disabled';
+    }
+
     if (editor.selectedSonosGroupId == null) {
       return 'Not configured';
     }

@@ -105,8 +105,12 @@ class Alarm {
   }
 }
 
+/// Mirrors the server's `alarm.SonosSettings`: an absent `enabled`
+/// flag decodes as enabled, so alarms saved by clients that predate
+/// the flag keep their audio.
 class SonosSettings {
   const SonosSettings({
+    required this.enabled,
     required this.target,
     required this.source,
     required this.volume,
@@ -114,6 +118,7 @@ class SonosSettings {
     required this.volumeDuration,
   });
 
+  final bool enabled;
   final SonosTarget target;
   final AudioSource source;
   final int volume;
@@ -122,6 +127,7 @@ class SonosSettings {
 
   factory SonosSettings.fromJson(Map<String, dynamic> json) {
     return SonosSettings(
+      enabled: json['enabled'] as bool? ?? true,
       target: SonosTarget.fromJson(json['target'] as Map<String, dynamic>),
       source: AudioSource.fromJson(json['source'] as Map<String, dynamic>),
       volume: json['volume'] as int,
@@ -131,6 +137,7 @@ class SonosSettings {
   }
 
   Map<String, dynamic> toJson() => {
+    'enabled': enabled,
     'target': target.toJson(),
     'source': source.toJson(),
     'volume': volume,

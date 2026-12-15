@@ -55,6 +55,32 @@ const capturedAlarmJson = {
 
 void main() {
   group('Alarm.fromJson', () {
+    test('defaults an absent Sonos enabled flag to enabled', () {
+      // capturedAlarmJson predates the enabled flag; an absent flag
+      // must decode as enabled, matching the server.
+      final alarm = Alarm.fromJson(capturedAlarmJson);
+
+      expect(alarm.sonos.enabled, isTrue);
+    });
+
+    test('decodes a Sonos group disabled on the server', () {
+      final alarm = Alarm.fromJson({
+        ...capturedAlarmJson,
+        'sonos': {
+          'enabled': false,
+          'target': {'type': '', 'id': ''},
+          'source': {'type': ''},
+          'volume': 40,
+          'gradualVolume': false,
+          'volumeDuration': 0,
+        },
+      });
+
+      expect(alarm.sonos.enabled, isFalse);
+      expect(alarm.sonos.target.id, '');
+      expect(alarm.sonos.source.uri, isNull);
+    });
+
     test('decodes every settings group the server sends', () {
       final alarm = Alarm.fromJson(capturedAlarmJson);
 
@@ -123,6 +149,13 @@ void main() {
           reason: 'settings group $group must round trip unchanged',
         );
       }
+    });
+
+    test('always emits the sonos enabled flag', () {
+      // The server reads an absent flag as enabled, so a save must
+      // never drop the flag the app holds.
+      final alarm = Alarm.fromJson(capturedAlarmJson);
+      expect((alarm.toJson()['sonos'] as Map)['enabled'], isTrue);
     });
 
     test('always emits the kasa and chromecast groups', () {

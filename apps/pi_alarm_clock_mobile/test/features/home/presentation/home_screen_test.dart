@@ -399,6 +399,7 @@ Alarm _alarm({required String scheduledOn}) {
     enabled: true,
     days: [scheduledOn],
     sonos: const SonosSettings(
+      enabled: true,
       target: SonosTarget(type: 'group', id: 'group-1'),
       source: AudioSource(type: 'radio', name: 'BBC'),
       volume: 40,
@@ -435,6 +436,7 @@ Alarm _firingAlarm() {
     enabled: true,
     days: ['monday'],
     sonos: const SonosSettings(
+      enabled: true,
       target: SonosTarget(type: 'group', id: 'group-1'),
       source: AudioSource(type: 'radio', name: 'BBC'),
       volume: 40,

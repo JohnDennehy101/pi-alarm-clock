@@ -10,12 +10,14 @@ import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_ap
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/alarms_form_screen.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_device_section.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/kasa_settings_sheet.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_devices_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_lights_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_stations_response.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_group.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_groups_response.dart';
 import 'package:provider/provider.dart';
 
@@ -56,7 +58,55 @@ class _FakeDevicesApi implements DevicesApi {
       throw UnimplementedError();
 
   @override
-  Future<SonosGroupsResponse> getSonosGroups() => throw UnimplementedError();
+  Future<SonosGroupsResponse> getSonosGroups() =>
+      Future.value(const SonosGroupsResponse(groups: [_group]));
+}
+
+const _group = SonosGroup(
+  id: 'group-1',
+  coordinatorId: 'speaker-1',
+  members: [SonosGroupMember(speakerId: 'speaker-1', name: 'Kitchen')],
+);
+
+/// The Sonos summary the device section shows for the current editor
+/// state.
+String _sonosSummary(WidgetTester tester) => tester
+    .widget<AlarmDeviceSection>(find.byType(AlarmDeviceSection))
+    .sonosSummary;
+
+/// Scrolls the form down until the device section is built.
+Future<void> _scrollToDeviceSection(WidgetTester tester) async {
+  await tester.scrollUntilVisible(
+    find.byType(AlarmDeviceSection),
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Pumps the new-alarm form with every provider the screen reads and
+/// the given editor, so a test can seed any editor state.
+Future<void> _pumpFormWithEditor(
+  WidgetTester tester,
+  AlarmEditorController editor,
+) async {
+  final alarmController = AlarmController(
+    AlarmRepository(api: _FakeAlarmApi(HttpException('unused'))),
+  );
+
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AlarmController>.value(value: alarmController),
+        ChangeNotifierProvider<DeviceOptionsController>.value(
+          value: DeviceOptionsController(_FakeDevicesApi()),
+        ),
+        ChangeNotifierProvider<AlarmEditorController>.value(value: editor),
+      ],
+      child: const MaterialApp(home: AlarmFormScreen()),
+    ),
+  );
+  await tester.pumpAndSettle();
 }
 
 /// Pumps the new-alarm form with every provider the screen reads and
@@ -153,5 +203,80 @@ void main() {
 
     // The haptic fires as the save dispatches.
     expect(haptics, ['HapticFeedbackType.mediumImpact']);
+  });
+
+  testWidgets('the Sonos sheet toggle turns audio off and back on', (
+    tester,
+  ) async {
+    final editor =
+        AlarmEditorController(
+            AlarmController(
+              AlarmRepository(api: _FakeAlarmApi(HttpException('unused'))),
+            ),
+          )
+          ..setName('Wake up')
+          ..toggleDay('monday');
+
+    await _pumpFormWithEditor(tester, editor);
+    await _scrollToDeviceSection(tester);
+
+    // Enabled with nothing picked yet.
+    expect(_sonosSummary(tester), 'Not configured');
+
+    await tester.tap(find.text('Sonos'));
+    await tester.pumpAndSettle();
+
+    final enableSwitch = tester.widget<SwitchListTile>(
+      find.ancestor(
+        of: find.text('Enable Sonos audio'),
+        matching: find.byType(SwitchListTile),
+      ),
+    );
+    expect(enableSwitch.value, isTrue);
+
+    // Turning it off hides the group and station pickers and the
+    // summary shows Disabled.
+    await tester.tap(find.text('Enable Sonos audio'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sonos speaker group'), findsNothing);
+    expect(_sonosSummary(tester), 'Disabled');
+
+    await tester.tap(find.text('Enable Sonos audio'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sonos speaker group'), findsOneWidget);
+    expect(_sonosSummary(tester), 'Not configured');
+  });
+
+  testWidgets('an editor seeded with Sonos disabled opens the sheet off', (
+    tester,
+  ) async {
+    final editor =
+        AlarmEditorController(
+            AlarmController(
+              AlarmRepository(api: _FakeAlarmApi(HttpException('unused'))),
+            ),
+          )
+          ..setName('Wake up')
+          ..setSonosEnabled(false)
+          ..toggleDay('monday');
+
+    await _pumpFormWithEditor(tester, editor);
+    await _scrollToDeviceSection(tester);
+
+    expect(_sonosSummary(tester), 'Disabled');
+
+    await tester.tap(find.text('Sonos'));
+    await tester.pumpAndSettle();
+
+    final enableSwitch = tester.widget<SwitchListTile>(
+      find.ancestor(
+        of: find.text('Enable Sonos audio'),
+        matching: find.byType(SwitchListTile),
+      ),
+    );
+    expect(enableSwitch.value, isFalse);
+    expect(find.text('Sonos speaker group'), findsNothing);
   });
 }

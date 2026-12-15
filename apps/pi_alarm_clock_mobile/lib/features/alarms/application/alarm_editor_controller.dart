@@ -28,7 +28,9 @@ class AlarmEditorController extends ChangeNotifier {
   DateTime? _date;
   final Set<String> _selectedDays = {};
 
-  // Sonos settings
+  // Sonos settings. Enabled by default: the server's migration default
+  // and its decoding of an absent flag both treat Sonos as enabled.
+  bool _sonosEnabled = true;
   String? _selectedSonosGroupId;
   String? _selectedRadioUri;
   String? _selectedRadioName;
@@ -73,6 +75,7 @@ class AlarmEditorController extends ChangeNotifier {
   DateTime? get date => _date;
   Set<String> get selectedDays => Set.unmodifiable(_selectedDays);
 
+  bool get sonosEnabled => _sonosEnabled;
   String? get selectedSonosGroupId => _selectedSonosGroupId;
   String? get selectedRadioUri => _selectedRadioUri;
   String? get selectedRadioName => _selectedRadioName;
@@ -132,6 +135,11 @@ class AlarmEditorController extends ChangeNotifier {
     if (!_selectedDays.add(day)) {
       _selectedDays.remove(day);
     }
+    notifyListeners();
+  }
+
+  void setSonosEnabled(bool value) {
+    _sonosEnabled = value;
     notifyListeners();
   }
 
@@ -298,6 +306,7 @@ class AlarmEditorController extends ChangeNotifier {
       ..addAll(alarm.days);
 
     final sonos = alarm.sonos;
+    _sonosEnabled = sonos.enabled;
     _selectedSonosGroupId = sonos.target.id;
     _selectedRadioUri = sonos.source.uri;
     _selectedRadioName = sonos.source.name;
@@ -339,9 +348,10 @@ class AlarmEditorController extends ChangeNotifier {
       return 'Please select at least one day.';
     }
 
-    if (_selectedSonosGroupId == null ||
-        _selectedRadioUri == null ||
-        _selectedRadioUri!.isEmpty) {
+    if (_sonosEnabled &&
+        (_selectedSonosGroupId == null ||
+            _selectedRadioUri == null ||
+            _selectedRadioUri!.isEmpty)) {
       return 'Select a Sonos group and radio station.';
     }
 
@@ -355,13 +365,20 @@ class AlarmEditorController extends ChangeNotifier {
   Alarm buildAlarm() {
     final existing = _existingAlarm;
 
+    // A disabled Sonos stores empty target and source strings; the
+    // server skips its Sonos validation when the flag is off.
     final sonos = SonosSettings(
-      target: SonosTarget(type: 'group', id: _selectedSonosGroupId!),
-      source: AudioSource(
-        type: 'radio',
-        uri: _selectedRadioUri,
-        name: _selectedRadioName,
-      ),
+      enabled: _sonosEnabled,
+      target: _sonosEnabled
+          ? SonosTarget(type: 'group', id: _selectedSonosGroupId!)
+          : const SonosTarget(type: '', id: ''),
+      source: _sonosEnabled
+          ? AudioSource(
+              type: 'radio',
+              uri: _selectedRadioUri,
+              name: _selectedRadioName,
+            )
+          : const AudioSource(type: ''),
       volume: _sonosVolume,
       gradualVolume: _gradualVolume,
       volumeDuration: _volumeDuration,

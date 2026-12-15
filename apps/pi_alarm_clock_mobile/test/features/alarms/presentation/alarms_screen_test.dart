@@ -17,6 +17,7 @@ const _alarm = Alarm(
   enabled: true,
   days: ['monday'],
   sonos: SonosSettings(
+    enabled: true,
     target: SonosTarget(type: 'group', id: 'group-1'),
     source: AudioSource(
       type: 'radio',

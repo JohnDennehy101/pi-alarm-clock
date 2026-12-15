@@ -490,6 +490,7 @@ Alarm _alarm({required String id}) {
     enabled: true,
     days: const ['monday'],
     sonos: const SonosSettings(
+      enabled: true,
       target: SonosTarget(type: 'group', id: 'group-1'),
       source: AudioSource(type: 'radio', name: 'BBC'),
       volume: 40,

@@ -42,6 +42,7 @@ Alarm _remoteAlarm() {
     enabled: true,
     days: const ['monday', 'tuesday'],
     sonos: const SonosSettings(
+      enabled: true,
       target: SonosTarget(type: 'group', id: 'group-1'),
       source: AudioSource(type: 'radio', uri: 'radio-uri', name: 'BBC'),
       volume: 40,
@@ -168,6 +169,64 @@ void main() {
 
       expect(success, isTrue);
       expect(api.updatedAlarm!.toJson(), _remoteAlarm().toJson());
+    });
+
+    test('an alarm saves with Sonos disabled and round-trips', () async {
+      final api = _FakeAlarmApi();
+      final controller = AlarmController(AlarmRepository(api: api));
+      final editor = AlarmEditorController(controller)
+        ..setName('Quiet morning')
+        ..setTime(6, 45)
+        ..toggleDay('monday')
+        ..setSonosEnabled(false);
+
+      // Disabled Sonos removes the group and station requirement.
+      expect(editor.validate(), isNull);
+
+      final success = await controller.create(editor.buildAlarm());
+      expect(success, isTrue);
+
+      final sent = api.createdAlarm!.toJson();
+      expect(sent['sonos'], {
+        'enabled': false,
+        'target': {'type': '', 'id': ''},
+        'source': {'type': ''},
+        'volume': 15,
+        'gradualVolume': false,
+        'volumeDuration': 2,
+      });
+
+      // The saved alarm reopens with Sonos still disabled, and a
+      // round-trip update keeps it disabled with an empty target.
+      api.alarms = [api.createdAlarm!];
+      final reopened = AlarmEditorController(controller);
+      await reopened.load(api.createdAlarm!.id);
+
+      expect(reopened.sonosEnabled, isFalse);
+      expect(reopened.validate(), isNull);
+
+      final updated = await controller.update(reopened.buildAlarm());
+      expect(updated, isTrue);
+      expect(api.updatedAlarm!.sonos.enabled, isFalse);
+      expect(api.updatedAlarm!.sonos.target.id, '');
+      expect(api.updatedAlarm!.sonos.source.uri, isNull);
+    });
+
+    test('an enabled Sonos still requires a group and station', () {
+      final api = _FakeAlarmApi();
+      final controller = AlarmController(AlarmRepository(api: api));
+      final editor = AlarmEditorController(controller)
+        ..setName('Morning')
+        ..setTime(6, 45)
+        ..toggleDay('monday');
+
+      expect(editor.validate(), 'Select a Sonos group and radio station.');
+
+      editor.setSonosEnabled(false);
+      expect(editor.validate(), isNull);
+
+      editor.setSonosEnabled(true);
+      expect(editor.validate(), 'Select a Sonos group and radio station.');
     });
   });
 }

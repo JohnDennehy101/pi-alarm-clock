@@ -18,7 +18,21 @@ class SonosSettingsSheet extends StatelessWidget {
 
     return DeviceSettingsSheetShell(
       title: 'Sonos settings',
-      child: _buildOptions(context, editor, controller),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Enable Sonos audio'),
+            value: editor.sonosEnabled,
+            onChanged: editor.setSonosEnabled,
+          ),
+          if (editor.sonosEnabled) ...[
+            const SizedBox(height: 16),
+            _buildOptions(context, editor, controller),
+          ],
+        ],
+      ),
     );
   }
 

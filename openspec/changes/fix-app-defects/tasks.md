@@ -70,7 +70,7 @@
       (fixes bug 9). Verify with widget tests: confirming sends the
       delete and removes the alarm from the list, cancelling sends
       nothing, and the failure path shows an error
-- [ ] 4.2 Make Sonos optional in the alarm editor (fixes bug 10): the
+- [x] 4.2 Make Sonos optional in the alarm editor (fixes bug 10): the
       Sonos settings sheet gains enable/disable like the other devices,
       the summary shows "Disabled" when off, and validation stops
       requiring a group or station when disabled. Verify with widget
