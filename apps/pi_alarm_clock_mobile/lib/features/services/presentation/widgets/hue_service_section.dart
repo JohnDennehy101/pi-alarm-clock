@@ -6,7 +6,8 @@ import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/ser
 /// The Hue section: bridge status, last error, and a connect action
 /// that runs the bridge's pairing handshake, plus manual controls
 /// for the lights — on/off and an acknowledge-based brightness
-/// slider.
+/// slider. The loaded on/off state shows on the controls: the
+/// control matching the lights' current state renders filled.
 class HueServiceSection extends StatefulWidget {
   const HueServiceSection({
     super.key,
@@ -19,6 +20,7 @@ class HueServiceSection extends StatefulWidget {
     required this.onLightsOn,
     required this.onLightsOff,
     required this.onBrightnessChanged,
+    required this.lightsOn,
     this.statusError,
     this.onRetryError,
     this.onDismissError,
@@ -33,8 +35,13 @@ class HueServiceSection extends StatefulWidget {
   final bool isLoading;
   final VoidCallback onConnect;
 
-  /// The last brightness the server acknowledged for the lights.
+  /// The brightness acknowledged or reported for the lights; null
+  /// while unknown, which presents the slider at its minimum.
   final int? brightness;
+
+  /// Whether the lights are currently on, loaded from the lights'
+  /// own state; null while unknown.
+  final bool? lightsOn;
 
   /// The last error from a Hue control action, shown inline.
   final Object? controlError;
@@ -70,7 +77,7 @@ class _HueServiceSectionState extends State<HueServiceSection> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     // The server accepts brightness from 1 to 100.
-    final brightness = (_dragBrightness ?? widget.brightness?.toDouble() ?? 100)
+    final brightness = (_dragBrightness ?? widget.brightness?.toDouble() ?? 1)
         .clamp(1.0, 100.0);
 
     return ServiceSection(
@@ -120,19 +127,31 @@ class _HueServiceSectionState extends State<HueServiceSection> {
           Row(
             children: [
               Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: widget.onLightsOn,
-                  icon: const Icon(Icons.lightbulb),
-                  label: const Text('On'),
-                ),
+                child: widget.lightsOn == true
+                    ? FilledButton.icon(
+                        onPressed: widget.onLightsOn,
+                        icon: const Icon(Icons.lightbulb),
+                        label: const Text('On'),
+                      )
+                    : OutlinedButton.icon(
+                        onPressed: widget.onLightsOn,
+                        icon: const Icon(Icons.lightbulb),
+                        label: const Text('On'),
+                      ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: widget.onLightsOff,
-                  icon: const Icon(Icons.lightbulb_outline),
-                  label: const Text('Off'),
-                ),
+                child: widget.lightsOn == false
+                    ? FilledButton.icon(
+                        onPressed: widget.onLightsOff,
+                        icon: const Icon(Icons.lightbulb_outline),
+                        label: const Text('Off'),
+                      )
+                    : OutlinedButton.icon(
+                        onPressed: widget.onLightsOff,
+                        icon: const Icon(Icons.lightbulb_outline),
+                        label: const Text('Off'),
+                      ),
               ),
             ],
           ),

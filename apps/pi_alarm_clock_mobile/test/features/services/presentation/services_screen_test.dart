@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_light.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_lights_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plug.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
@@ -98,6 +99,26 @@ class _FakeServicesApi implements ServicesApi {
 
   /// Error shared by the Hue on/off/brightness control calls.
   Object? hueControlError;
+
+  /// The lights the fake reports on the lights read; the on/off
+  /// control calls flip their state, so the settle refetch
+  /// reflects the server's acknowledged state.
+  List<HueLight> hueLights = const [
+    HueLight(id: 'light-1', name: 'Desk lamp', isOn: true, brightness: 70),
+  ];
+  Object? getHueLightsError;
+
+  void _setHueLightsOn(bool isOn) {
+    hueLights = [
+      for (final light in hueLights)
+        HueLight(
+          id: light.id,
+          name: light.name,
+          isOn: isOn,
+          brightness: light.brightness,
+        ),
+    ];
+  }
 
   Object? kasaPlugsError;
 
@@ -280,12 +301,16 @@ class _FakeServicesApi implements ServicesApi {
   }
 
   @override
-  Future<HueLightsResponse> getHueLights() => throw UnimplementedError();
+  Future<HueLightsResponse> getHueLights() {
+    if (getHueLightsError != null) return Future.error(getHueLightsError!);
+    return Future.value(HueLightsResponse(lights: hueLights));
+  }
 
   @override
   Future<ServiceMessageResponse> turnHueOn() {
     turnHueOnCalls++;
     if (hueControlError != null) return Future.error(hueControlError!);
+    _setHueLightsOn(true);
     return Future.value(
       const ServiceMessageResponse(message: 'Hue lights switched on'),
     );
@@ -295,6 +320,7 @@ class _FakeServicesApi implements ServicesApi {
   Future<ServiceMessageResponse> turnHueOff() {
     turnHueOffCalls++;
     if (hueControlError != null) return Future.error(hueControlError!);
+    _setHueLightsOn(false);
     return Future.value(
       const ServiceMessageResponse(message: 'Hue lights switched off'),
     );
@@ -762,6 +788,63 @@ void main() {
     // The acknowledged edit is confirmed by a transient message.
     expect(find.text('Brightness updated'), findsOneWidget);
   });
+
+  testWidgets('the Hue section shows the loaded lights state', (tester) async {
+    final api = _FakeServicesApi();
+    await _pumpScreen(tester, api);
+    await _toggleSection(tester, 'Philips Hue');
+
+    // The lights are on, so the On control shows the state.
+    expect(find.widgetWithText(FilledButton, 'On'), findsOneWidget);
+
+    // A successful off changes the shown state.
+    await tester.tap(
+      find.descendant(of: _section('Philips Hue'), matching: find.text('Off')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.turnHueOffCalls, 1);
+    expect(find.widgetWithText(FilledButton, 'Off'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'On'), findsNothing);
+  });
+
+  testWidgets('the brightness slider seeds from the lights', (tester) async {
+    final api = _FakeServicesApi();
+    await _pumpScreen(tester, api);
+    await _toggleSection(tester, 'Philips Hue');
+
+    final slider = find.descendant(
+      of: _section('Philips Hue'),
+      matching: find.byType(Slider),
+    );
+
+    // The load seeds the slider from the lights' brightness,
+    // dispatching nothing on its own.
+    expect(tester.widget<Slider>(slider).value, 70);
+    expect(api.setHueBrightnessCalls, 0);
+  });
+
+  testWidgets(
+    'an unavailable lights read leaves the brightness slider at its minimum',
+    (tester) async {
+      final api = _FakeServicesApi()
+        ..getHueLightsError = const HttpException(
+          'API request failed (503): bridge unreachable',
+        );
+      await _pumpScreen(tester, api);
+      await _toggleSection(tester, 'Philips Hue');
+
+      final slider = find.descendant(
+        of: _section('Philips Hue'),
+        matching: find.byType(Slider),
+      );
+
+      // The unknown brightness presents the minimum, not the
+      // maximum.
+      expect(tester.widget<Slider>(slider).value, 1);
+      expect(api.setHueBrightnessCalls, 0);
+    },
+  );
 
   testWidgets('a failing Hue control shows an inline error', (tester) async {
     final api = _FakeServicesApi()

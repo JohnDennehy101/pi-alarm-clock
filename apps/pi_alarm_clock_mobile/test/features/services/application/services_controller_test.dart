@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_light.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_lights_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plug.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
@@ -101,6 +102,27 @@ class _FakeServicesApi implements ServicesApi {
 
   /// Error shared by the Hue on/off/brightness control calls.
   Object? hueControlError;
+
+  /// The lights the fake reports on the lights read; the on/off
+  /// control calls flip their state, so the settle refetch
+  /// reflects the server's acknowledged state.
+  List<HueLight> hueLights = const [
+    HueLight(id: 'light-1', name: 'Desk lamp', isOn: true, brightness: 70),
+  ];
+  Object? getHueLightsError;
+  int getHueLightsCalls = 0;
+
+  void _setHueLightsOn(bool isOn) {
+    hueLights = [
+      for (final light in hueLights)
+        HueLight(
+          id: light.id,
+          name: light.name,
+          isOn: isOn,
+          brightness: light.brightness,
+        ),
+    ];
+  }
 
   Object? kasaPlugsError;
 
@@ -276,12 +298,17 @@ class _FakeServicesApi implements ServicesApi {
   }
 
   @override
-  Future<HueLightsResponse> getHueLights() => throw UnimplementedError();
+  Future<HueLightsResponse> getHueLights() {
+    getHueLightsCalls++;
+    if (getHueLightsError != null) return Future.error(getHueLightsError!);
+    return Future.value(HueLightsResponse(lights: hueLights));
+  }
 
   @override
   Future<ServiceMessageResponse> turnHueOn() {
     turnHueOnCalls++;
     if (hueControlError != null) return Future.error(hueControlError!);
+    _setHueLightsOn(true);
     return Future.value(
       const ServiceMessageResponse(message: 'Hue lights switched on'),
     );
@@ -291,6 +318,7 @@ class _FakeServicesApi implements ServicesApi {
   Future<ServiceMessageResponse> turnHueOff() {
     turnHueOffCalls++;
     if (hueControlError != null) return Future.error(hueControlError!);
+    _setHueLightsOn(false);
     return Future.value(
       const ServiceMessageResponse(message: 'Hue lights switched off'),
     );
@@ -404,6 +432,9 @@ void main() {
       expect(controller.audioStations, isNotNull);
       // The audio volume is seeded from the server's current volume.
       expect(controller.audioVolume, 42);
+      // The Hue state and brightness are seeded from the lights.
+      expect(controller.hueLightsOn, isTrue);
+      expect(controller.hueBrightness, 70);
       expect(
         [
           api.sonosCalls,
@@ -412,8 +443,9 @@ void main() {
           api.chromecastCalls,
           api.audioCalls,
           api.getVolumeCalls,
+          api.getHueLightsCalls,
         ],
-        [1, 1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1, 1, 1],
       );
       expect(controller.isLoading, isFalse);
     });
@@ -713,6 +745,37 @@ void main() {
       expect(api.turnHueOnCalls, 1);
       expect(api.turnHueOffCalls, 1);
       expect(controller.hueControlError, isNull);
+    });
+
+    test(
+      'an unavailable lights read leaves the state unknown with its error',
+      () async {
+        const failure = HttpException('API request failed (503)');
+        final api = _FakeServicesApi()..getHueLightsError = failure;
+        final controller = ServicesController(api);
+
+        await controller.load();
+
+        expect(controller.hueLightsOn, isNull);
+        expect(controller.hueBrightness, isNull);
+        expect(controller.hueError, same(failure));
+        // The status itself still loads.
+        expect(controller.hueStatus?.connected, isTrue);
+      },
+    );
+
+    test('the on and off controls settle on the lights\' state', () async {
+      final api = _FakeServicesApi();
+      final controller = ServicesController(api);
+      await controller.load();
+      expect(controller.hueLightsOn, isTrue);
+
+      await controller.turnHueLightsOff();
+      expect(controller.hueLightsOn, isFalse);
+
+      await controller.turnHueLightsOn();
+      expect(controller.hueLightsOn, isTrue);
+      expect(api.getHueLightsCalls, 3);
     });
 
     test(

@@ -49,7 +49,7 @@
       change the slider's unknown fallback from 100 to 0 (fixes bug 2,
       audio half). Verify with widget tests: the slider shows the loaded
       volume after load, and an unavailable read leaves it at 0
-- [ ] 3.2 Load the Hue lights in the services load, show the current
+- [x] 3.2 Load the Hue lights in the services load, show the current
       on/off state on the Hue controls, and seed brightness from the
       lights with an unknown fallback of 1 (fixes bugs 2 and 3). Verify
       with widget tests: lights on shows the on state and a successful

@@ -27,8 +27,13 @@ class ServicesController extends ChangeNotifier {
   ChromecastStatusResponse? _chromecastStatus;
   RadioStationsResponse? _audioStations;
 
-  /// The last brightness the server acknowledged for the Hue lights.
+  /// The last brightness acknowledged or reported for the Hue
+  /// lights; null while unknown.
   int? _hueBrightness;
+
+  /// Whether the Hue lights are currently on, loaded from the
+  /// lights' own state; null while unknown.
+  bool? _hueLightsOn;
 
   List<SonosGroup> _sonosGroups = const [];
   String? _selectedSonosGroupId;
@@ -98,8 +103,13 @@ class ServicesController extends ChangeNotifier {
   /// The last volume the server acknowledged for the selected group.
   int? get sonosGroupVolume => _sonosGroupVolume;
 
-  /// The last brightness the server acknowledged for the Hue lights.
+  /// The last brightness acknowledged or reported for the Hue
+  /// lights; null while unknown.
   int? get hueBrightness => _hueBrightness;
+
+  /// Whether the Hue lights are currently on, loaded from the
+  /// lights' own state; null while unknown.
+  bool? get hueLightsOn => _hueLightsOn;
 
   bool get isLoadingSonosStations => _isLoadingSonosStations;
 
@@ -427,8 +437,13 @@ class ServicesController extends ChangeNotifier {
       _hueControlError = null;
     } catch (error) {
       _hueControlError = error;
+      notifyListeners();
+      return;
     }
 
+    // The on/off response carries no state, so settle on the
+    // lights' own state.
+    await _loadHueLights();
     notifyListeners();
   }
 
@@ -559,6 +574,33 @@ class ServicesController extends ChangeNotifier {
       _hueStatus = await _servicesApi.getHue();
     } catch (error) {
       _hueStatus = null;
+      _hueError = error;
+    }
+
+    await _loadHueLights();
+  }
+
+  /// Seeds the lights' on/off state and brightness from the lights
+  /// themselves. When the read fails, both stay unknown: the
+  /// controls show no state and the brightness slider presents its
+  /// minimum. The status load is untouched.
+  Future<void> _loadHueLights() async {
+    try {
+      final lights = (await _servicesApi.getHueLights()).lights;
+      _hueLightsOn = lights.isEmpty ? null : lights.any((l) => l.isOn);
+
+      // The lights may report different brightnesses; the control
+      // sets them all to one value, so seed their average.
+      final levels = lights
+          .map((light) => light.brightness)
+          .whereType<double>()
+          .toList();
+      _hueBrightness = levels.isEmpty
+          ? null
+          : (levels.reduce((a, b) => a + b) / levels.length).round();
+    } catch (error) {
+      _hueLightsOn = null;
+      _hueBrightness = null;
       _hueError = error;
     }
   }

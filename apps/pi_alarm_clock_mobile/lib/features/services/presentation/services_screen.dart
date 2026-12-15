@@ -221,6 +221,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     isLoading: controller.isLoading,
                     onConnect: controller.connectHue,
                     brightness: controller.hueBrightness,
+                    lightsOn: controller.hueLightsOn,
                     controlError: controller.hueControlError,
                     onLightsOn: controller.turnHueLightsOn,
                     onLightsOff: controller.turnHueLightsOff,
