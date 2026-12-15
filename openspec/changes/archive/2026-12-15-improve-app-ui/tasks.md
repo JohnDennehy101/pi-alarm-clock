@@ -123,10 +123,10 @@
 
 ## 9. Integration verification
 
-- [ ] 9.1 Run the full app suite, analyzer, and debug APK smoke build
+- [x] 9.1 Run the full app suite, analyzer, and debug APK smoke build
       (`cd apps/pi_alarm_clock_mobile && flutter test && flutter
       analyze && flutter build apk --debug`) and confirm green
-- [ ] 9.2 Manual UX pass on a device in both light and dark themes:
+- [x] 9.2 Manual UX pass on a device in both light and dark themes:
       navigate all tabs and sub-views, exercise the services controls,
       the calendar media subpage, an alarm edit, the home clock layout,
       a firing alarm's takeover stop, and the pairing gate, and confirm
