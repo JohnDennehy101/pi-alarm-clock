@@ -65,7 +65,7 @@
 
 ## 4. Alarm management
 
-- [ ] 4.1 Add a delete action to the alarm list item, wired through
+- [x] 4.1 Add a delete action to the alarm list item, wired through
       `confirmDestructive` to the existing `AlarmController.delete`
       (fixes bug 9). Verify with widget tests: confirming sends the
       delete and removes the alarm from the list, cancelling sends

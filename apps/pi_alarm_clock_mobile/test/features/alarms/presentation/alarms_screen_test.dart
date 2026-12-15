@@ -5,6 +5,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_ap
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/alarms_screen.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_list_item.dart';
 import 'package:provider/provider.dart';
 
 import '../../../helpers/haptic_feedback.dart';
@@ -45,15 +46,20 @@ const _alarm = Alarm(
   ),
 );
 
-/// Fake [AlarmApi] with the alarm list and the last update
-/// dispatched, so the tests assert what a toggle dispatches and how
-/// the list settles on the acknowledged alarm.
+/// Fake [AlarmApi] with the alarm list, the last update and delete
+/// dispatched, and a delete failure slot, so the tests assert what a
+/// toggle and a delete dispatch and how the list settles on the
+/// acknowledged response.
 class _FakeAlarmApi implements AlarmApi {
   _FakeAlarmApi(this.alarms);
 
   List<Alarm> alarms;
 
   Alarm? lastUpdated;
+
+  Object? deleteError;
+  int deleteCalls = 0;
+  String? lastDeletedId;
 
   @override
   Future<List<Alarm>> getAlarms() => Future.value(alarms);
@@ -68,7 +74,25 @@ class _FakeAlarmApi implements AlarmApi {
   Future<Alarm> createAlarm(Alarm alarm) => throw UnimplementedError();
 
   @override
-  Future<void> deleteAlarm(String id) => throw UnimplementedError();
+  Future<void> deleteAlarm(String id) {
+    deleteCalls++;
+    lastDeletedId = id;
+    if (deleteError != null) return Future.error(deleteError!);
+    return Future.value();
+  }
+}
+
+/// Taps an alarm item's delete action and settles the confirmation
+/// dialog, scoped to the item so the dialog's own Delete button is
+/// not matched.
+Future<void> _tapAlarmDelete(WidgetTester tester) async {
+  await tester.tap(
+    find.descendant(
+      of: find.byType(AlarmListItem),
+      matching: find.widgetWithText(TextButton, 'Delete'),
+    ),
+  );
+  await tester.pumpAndSettle();
 }
 
 Future<void> _pumpScreen(WidgetTester tester, _FakeAlarmApi api) async {
@@ -105,6 +129,77 @@ void main() {
       expect(haptics, ['HapticFeedbackType.selectionClick']);
     },
   );
+
+  testWidgets(
+    'deleting an alarm asks confirmation naming the alarm; confirming sends '
+    'the delete and removes the alarm from the list',
+    (tester) async {
+      final api = _FakeAlarmApi([_alarm]);
+      await _pumpScreen(tester, api);
+
+      await _tapAlarmDelete(tester);
+
+      // The dialog names the alarm before any delete call is made.
+      expect(find.text('Delete alarm "Wake up"?'), findsOneWidget);
+      expect(api.deleteCalls, 0);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+
+      // The acknowledged delete removes the alarm from the list.
+      expect(api.deleteCalls, 1);
+      expect(api.lastDeletedId, 'alarm-1');
+      expect(find.text('Wake up'), findsNothing);
+    },
+  );
+
+  testWidgets('cancelling the delete confirmation sends no request', (
+    tester,
+  ) async {
+    final api = _FakeAlarmApi([_alarm]);
+    await _pumpScreen(tester, api);
+
+    await _tapAlarmDelete(tester);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(api.deleteCalls, 0);
+    expect(
+      find.descendant(
+        of: find.byType(AlarmListItem),
+        matching: find.text('Wake up'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a failing delete shows the error as a snackbar', (tester) async {
+    final api = _FakeAlarmApi([_alarm])
+      ..deleteError = 'server rejected the delete';
+    await _pumpScreen(tester, api);
+
+    await _tapAlarmDelete(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byType(SnackBar),
+        matching: find.text('server rejected the delete'),
+      ),
+      findsOneWidget,
+    );
+
+    // The alarm stays in the list when the delete fails.
+    expect(
+      find.descendant(
+        of: find.byType(AlarmListItem),
+        matching: find.text('Wake up'),
+      ),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('a failing toggle shows the error as a snackbar', (tester) async {
     final controller = AlarmController(

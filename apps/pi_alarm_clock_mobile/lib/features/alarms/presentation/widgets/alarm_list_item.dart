@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/alarm.dart';
 
+/// One alarm's card: its time, name, and schedule, the enable
+/// toggle, and the delete action.
 class AlarmListItem extends StatelessWidget {
   const AlarmListItem({
     super.key,
@@ -9,12 +11,14 @@ class AlarmListItem extends StatelessWidget {
     required this.scheduleText,
     required this.onTap,
     required this.onEnabledChanged,
+    required this.onDelete,
   });
 
   final Alarm alarm;
   final String scheduleText;
   final VoidCallback onTap;
   final ValueChanged<bool> onEnabledChanged;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +59,7 @@ class AlarmListItem extends StatelessWidget {
                   ],
                 ),
               ),
+              TextButton(onPressed: onDelete, child: const Text('Delete')),
               Switch(value: alarm.enabled, onChanged: onEnabledChanged),
             ],
           ),

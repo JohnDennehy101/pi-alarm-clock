@@ -5,6 +5,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_error_state.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_list_item.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarms_header.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/confirm_destructive.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/next_alarm_card.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 import 'package:provider/provider.dart';
@@ -98,6 +99,7 @@ class AlarmsScreen extends StatelessWidget {
                         onTap: () => context.push('/alarms/${alarm.id}/edit'),
                         onEnabledChanged: (enabled) =>
                             _toggleAlarm(context, alarm, enabled),
+                        onDelete: () => _confirmDeleteAlarm(context, alarm),
                       );
                     },
                   ),
@@ -131,6 +133,27 @@ class AlarmsScreen extends StatelessWidget {
     if (!success && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(controller.error ?? 'Could not update alarm.')),
+      );
+    }
+  }
+
+  /// Confirms deleting [alarm] and dispatches only when the
+  /// confirmation is given; the acknowledged delete removes the item
+  /// from the list.
+  Future<void> _confirmDeleteAlarm(BuildContext context, Alarm alarm) async {
+    final controller = context.read<AlarmController>();
+
+    final confirmed = await confirmDestructive(
+      context,
+      'alarm "${alarm.name}"',
+    );
+    if (!confirmed) return;
+
+    final success = await controller.delete(alarm.id);
+
+    if (!success && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(controller.error ?? 'Could not delete alarm.')),
       );
     }
   }
