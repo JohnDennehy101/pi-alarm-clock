@@ -9,7 +9,7 @@
       and a board display with an empty request deviceId and one
       discovered device target that device, and the request still 400s
       with no devices; `cd server && go build ./... && go test ./...`
-- [ ] 1.2 Make `switchPlug` in `server/internal/app/kasa.go` update the
+- [x] 1.2 Make `switchPlug` in `server/internal/app/kasa.go` update the
       cached plug's `On` after a successful `SetRelayState` (fixes bug
       4). Verify with server tests: the existing switch test extended
       to assert the cache's `On` changed for on and off, plus a plugs

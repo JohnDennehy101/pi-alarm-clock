@@ -122,7 +122,9 @@ func (s *KasaService) SwitchOff(ctx context.Context, plugID string) error {
 
 // switchPlug finds the named plug in the cache and switches it over
 // the client. The cache lock is released before the network call so a
-// slow plug never blocks a concurrent rediscovery.
+// slow plug never blocks a concurrent rediscovery. After a successful
+// switch the cached plug's On is updated in place, so a plugs read
+// taken without an intervening rediscovery reflects the new state.
 func (s *KasaService) switchPlug(
 	ctx context.Context,
 	plugID string,
@@ -146,6 +148,15 @@ func (s *KasaService) switchPlug(
 	if err := s.client.SetRelayState(ctx, target, on); err != nil {
 		return fmt.Errorf("switching Kasa plug %s: %w", plugID, err)
 	}
+
+	s.mu.Lock()
+	for i, plug := range s.plugs {
+		if plug.ID == plugID {
+			s.plugs[i].On = on
+			break
+		}
+	}
+	s.mu.Unlock()
 
 	return nil
 }
