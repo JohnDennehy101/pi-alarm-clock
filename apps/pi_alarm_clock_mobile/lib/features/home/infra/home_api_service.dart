@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -8,6 +7,7 @@ import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
+import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
 
 class HomeApiService implements HomeApi {
   HomeApiService(this._apiClient);
@@ -37,9 +37,7 @@ class HomeApiService implements HomeApi {
 
   Map<String, dynamic> _parseResponse(http.Response response) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HttpException(
-        'API request failed (${response.statusCode}): ${response.body}',
-      );
+      throw ServerErrorException.fromResponse(response);
     }
 
     final decoded = jsonDecode(response.body);

@@ -1,10 +1,10 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:pi_alarm_clock_mobile/features/settings/domain/interfaces/paired_devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/domain/models/paired_device.dart';
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
+import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
 import 'package:pi_alarm_clock_mobile/services/api/unauthorized_exception.dart';
 
 class PairedDevicesApiService implements PairedDevicesApi {
@@ -49,9 +49,7 @@ class PairedDevicesApiService implements PairedDevicesApi {
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HttpException(
-        'API request failed (${response.statusCode}): ${response.body}',
-      );
+      throw ServerErrorException.fromResponse(response);
     }
   }
 }

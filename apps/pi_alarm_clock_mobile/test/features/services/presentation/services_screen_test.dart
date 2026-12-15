@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_lights_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plug.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
@@ -26,6 +27,7 @@ import 'package:pi_alarm_clock_mobile/features/services/domain/models/service_me
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/sonos_group_volume_response.dart';
 import 'package:pi_alarm_clock_mobile/features/services/presentation/services_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/service_section.dart';
+import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
 import 'package:provider/provider.dart';
 
 /// Fake [ServicesApi] with per-endpoint errors and call counters,
@@ -952,6 +954,34 @@ void main() {
     // The control failure does not mark the service unavailable,
     // and the other sections are untouched.
     expect(find.text('Connected'), findsNWidgets(4));
+  });
+
+  testWidgets("an audio control error carrying the server's message shows "
+      'it instead of the generic sentence', (tester) async {
+    final api = _FakeServicesApi()
+      ..audioControlError = ServerErrorException.fromResponse(
+        http.Response('{"error":"no Sonos speaker connected"}', 503),
+      );
+    await _pumpScreen(tester, api);
+    await _toggleSection(tester, 'Audio');
+
+    await tester.tap(
+      find.descendant(of: _section('Audio'), matching: find.text('Stop')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.stopAudioCalls, 1);
+    expect(
+      find.descendant(
+        of: _section('Audio'),
+        matching: find.text('no Sonos speaker connected'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text('The alarm clock server returned an error.'),
+      findsNothing,
+    );
   });
 
   testWidgets('the stop-all control asks confirmation naming the target, then '

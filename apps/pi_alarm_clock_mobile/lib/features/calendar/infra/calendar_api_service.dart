@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
@@ -9,6 +8,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_d
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_render.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
+import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
 
 class CalendarApiService implements CalendarApi {
   CalendarApiService(this._apiClient);
@@ -152,9 +152,7 @@ class CalendarApiService implements CalendarApi {
 
   void _ensureOk(http.Response response) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HttpException(
-        'API request failed (${response.statusCode}): ${response.body}',
-      );
+      throw ServerErrorException.fromResponse(response);
     }
   }
 

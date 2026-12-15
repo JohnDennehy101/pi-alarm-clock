@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:pi_alarm_clock_mobile/features/calendar/infra/calendar_api_service.dart';
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
+import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
 
 class _RecordedRequest {
   const _RecordedRequest(this.method, this.endpoint, this.body, {this.timeout});
@@ -435,7 +436,8 @@ void main() {
   });
 
   group('CalendarApiService error handling', () {
-    test('a non-2xx response throws an HttpException', () async {
+    test('a non-2xx response throws an HttpException carrying the server\'s '
+        'error field', () async {
       final api = _RecordingApiClient(
         body: '{"error":"image is required"}',
         statusCode: 400,
@@ -445,11 +447,17 @@ void main() {
       expect(
         service.putAdventAssignment('2025-12-24', ''),
         throwsA(
-          isA<HttpException>().having(
-            (error) => error.message.toString(),
-            'message',
-            contains('image is required'),
-          ),
+          isA<ServerErrorException>()
+              .having(
+                (error) => error.message.toString(),
+                'message',
+                contains('image is required'),
+              )
+              .having(
+                (error) => error.serverError,
+                'serverError',
+                'image is required',
+              ),
         ),
       );
     });

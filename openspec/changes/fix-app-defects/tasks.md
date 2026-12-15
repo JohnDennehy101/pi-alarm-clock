@@ -35,7 +35,7 @@
 
 ## 2. Honest errors
 
-- [ ] 2.1 Carry the server's `error` field on the API client's
+- [x] 2.1 Carry the server's `error` field on the API client's
       `HttpException` and make `userMessage` prefer it over the generic
       sentence while still excluding raw exception and stack text
       (fixes the masking behind bugs 5 and 6). Verify with widget and

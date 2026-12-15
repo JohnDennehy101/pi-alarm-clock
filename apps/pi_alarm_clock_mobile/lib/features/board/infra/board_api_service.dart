@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:pi_alarm_clock_mobile/features/board/domain/interfaces/board_api.dart';
@@ -7,6 +6,7 @@ import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
+import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
 
 class BoardApiService implements BoardApi {
   BoardApiService(this._apiClient);
@@ -121,9 +121,7 @@ class BoardApiService implements BoardApi {
 
   void _ensureOk(http.Response response) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HttpException(
-        'API request failed (${response.statusCode}): ${response.body}',
-      );
+      throw ServerErrorException.fromResponse(response);
     }
   }
 

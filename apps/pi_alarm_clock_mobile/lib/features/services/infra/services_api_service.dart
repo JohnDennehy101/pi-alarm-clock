@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_lights_response.dart';
@@ -20,6 +19,7 @@ import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_switc
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/service_message_response.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/sonos_group_volume_response.dart';
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
+import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
 
 class ServicesApiService implements ServicesApi {
   ServicesApiService(this._apiClient);
@@ -321,9 +321,7 @@ class ServicesApiService implements ServicesApi {
 
   Map<String, dynamic> _parseObject(http.Response response) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HttpException(
-        'API request failed (${response.statusCode}): ${response.body}',
-      );
+      throw ServerErrorException.fromResponse(response);
     }
 
     final decoded = jsonDecode(response.body);
@@ -339,9 +337,7 @@ class ServicesApiService implements ServicesApi {
 
   List<dynamic> _parseList(http.Response response) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HttpException(
-        'API request failed (${response.statusCode}): ${response.body}',
-      );
+      throw ServerErrorException.fromResponse(response);
     }
 
     final decoded = jsonDecode(response.body);
