@@ -104,7 +104,7 @@
 
 ## 7. Inputs and accessibility
 
-- [ ] 7.1 Replace the board timing free-text fields with common-value
+- [x] 7.1 Replace the board timing free-text fields with common-value
       pickers (30 seconds, 1, 2, 5 minutes) plus a validated custom
       option. Verify with widget tests: picking a common value
       dispatches it, a custom value saves when valid, and an invalid

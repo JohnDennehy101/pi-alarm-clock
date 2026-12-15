@@ -205,10 +205,32 @@ class _BoardScreenState extends State<BoardScreen> {
   }
 }
 
-/// The dialog editing one view's timing. It owns its text
-/// controllers so they dispose with the dialog, not while its exit
-/// animation still animates the fields. Invalid input keeps the
-/// dialog open.
+/// The common timing values the view-edit dialog offers, keyed by
+/// the label shown in the dropdown.
+const Map<String, int> _commonTimings = {
+  '30 seconds': 30,
+  '1 minute': 60,
+  '2 minutes': 120,
+  '5 minutes': 300,
+};
+
+/// The dropdown entry that reveals the custom-seconds field.
+const String _customTiming = 'Custom…';
+
+/// The dropdown label for [seconds], or [_customTiming] when no
+/// common value matches.
+String _timingLabel(int seconds) {
+  for (final entry in _commonTimings.entries) {
+    if (entry.value == seconds) return entry.key;
+  }
+  return _customTiming;
+}
+
+/// The dialog editing one view's timing: duration and refresh are
+/// picked from common values, with a validated custom option for
+/// anything else. It owns its text controllers so they dispose with
+/// the dialog, not while its exit animation still animates the
+/// fields. Invalid input keeps the dialog open.
 class _EditViewDialog extends StatefulWidget {
   const _EditViewDialog({required this.view, required this.settings});
 
@@ -232,17 +254,21 @@ class _ViewSettingsValues {
 }
 
 class _EditViewDialogState extends State<_EditViewDialog> {
-  late final TextEditingController _durationController = TextEditingController(
+  final _formKey = GlobalKey<FormState>();
+
+  late String _durationChoice = _timingLabel(widget.settings.durationSeconds);
+  late String _refreshChoice = _timingLabel(widget.settings.refreshSeconds);
+  late final TextEditingController _durationCustom = TextEditingController(
     text: '${widget.settings.durationSeconds}',
   );
-  late final TextEditingController _refreshController = TextEditingController(
+  late final TextEditingController _refreshCustom = TextEditingController(
     text: '${widget.settings.refreshSeconds}',
   );
 
   @override
   void dispose() {
-    _durationController.dispose();
-    _refreshController.dispose();
+    _durationCustom.dispose();
+    _refreshCustom.dispose();
     super.dispose();
   }
 
@@ -250,21 +276,26 @@ class _EditViewDialogState extends State<_EditViewDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text('Edit ${widget.view}'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _durationController,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Duration (seconds)'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _refreshController,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Refresh (seconds)'),
-          ),
-        ],
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildPicker(
+              'Duration',
+              _durationChoice,
+              _durationCustom,
+              (choice) => setState(() => _durationChoice = choice),
+            ),
+            const SizedBox(height: 12),
+            _buildPicker(
+              'Refresh',
+              _refreshChoice,
+              _refreshCustom,
+              (choice) => setState(() => _refreshChoice = choice),
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
@@ -276,20 +307,73 @@ class _EditViewDialogState extends State<_EditViewDialog> {
     );
   }
 
-  void _save() {
-    final durationSeconds = int.tryParse(_durationController.text.trim());
-    final refreshSeconds = int.tryParse(_refreshController.text.trim());
+  /// Builds one timing's dropdown, plus the custom-seconds field it
+  /// reveals when [_customTiming] is selected.
+  Widget _buildPicker(
+    String label,
+    String choice,
+    TextEditingController customController,
+    ValueChanged<String> onChoiceChanged,
+  ) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<String>(
+          initialValue: choice,
+          decoration: InputDecoration(labelText: label),
+          items: [
+            for (final entry in _commonTimings.entries)
+              DropdownMenuItem(value: entry.key, child: Text(entry.key)),
+            const DropdownMenuItem(
+              value: _customTiming,
+              child: Text(_customTiming),
+            ),
+          ],
+          onChanged: (value) {
+            if (value != null) onChoiceChanged(value);
+          },
+        ),
+        if (choice == _customTiming)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: TextFormField(
+              controller: customController,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(labelText: '$label (seconds)'),
+              validator: _validateCustomSeconds,
+            ),
+          ),
+      ],
+    );
+  }
 
-    if (durationSeconds == null || refreshSeconds == null) return;
+  /// The custom field's gate: a whole number of seconds above zero.
+  String? _validateCustomSeconds(String? value) {
+    final seconds = int.tryParse(value?.trim() ?? '');
+    if (seconds == null || seconds <= 0) {
+      return 'Enter a whole number of seconds above 0';
+    }
+    return null;
+  }
+
+  void _save() {
+    if (!_formKey.currentState!.validate()) return;
 
     Navigator.pop(
       context,
       _ViewSettingsValues(
-        durationSeconds: durationSeconds,
-        refreshSeconds: refreshSeconds,
+        durationSeconds: _secondsFor(_durationChoice, _durationCustom.text),
+        refreshSeconds: _secondsFor(_refreshChoice, _refreshCustom.text),
       ),
     );
   }
+
+  /// The seconds [choice] stands for: its common value, or the
+  /// validated custom field's text.
+  int _secondsFor(String choice, String customText) => choice == _customTiming
+      ? int.parse(customText.trim())
+      : _commonTimings[choice]!;
 }
 
 /// The dialog replacing the intro lines, one per entered row.

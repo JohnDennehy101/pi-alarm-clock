@@ -266,6 +266,27 @@ Future<void> _tapInSection(
   await tester.pumpAndSettle();
 }
 
+/// Opens the [index]-th dropdown inside [dialog] and picks the
+/// menu item labeled [item].
+Future<void> _pickDropdown(
+  WidgetTester tester,
+  Finder dialog,
+  int index,
+  String item,
+) async {
+  await tester.tap(
+    find
+        .descendant(
+          of: dialog,
+          matching: find.byType(DropdownButtonFormField<String>),
+        )
+        .at(index),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(item).last);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('the screen renders the acknowledged timeline', (tester) async {
     await _pumpScreen(tester, _FakeBoardApi());
@@ -351,7 +372,7 @@ void main() {
   });
 
   testWidgets(
-    'editing a view dispatches the update and settles on the acknowledged values',
+    'picking a common timing dispatches it and settles on the acknowledged values',
     (tester) async {
       final api = _FakeBoardApi();
       await _pumpScreen(tester, api);
@@ -359,31 +380,82 @@ void main() {
       await tester.tap(find.byTooltip('Edit weather'));
       await tester.pumpAndSettle();
 
+      // weather's 30s/60s timing opens on the matching common
+      // values, so the dialog needs no typing.
       final dialog = find.byType(AlertDialog);
-      final fields = find.descendant(
-        of: dialog,
-        matching: find.byType(TextField),
-      );
+      expect(find.text('30 seconds'), findsOneWidget);
+      expect(find.text('1 minute'), findsOneWidget);
 
-      await tester.enterText(fields.first, '45');
-      await tester.enterText(fields.last, '99');
+      await _pickDropdown(tester, dialog, 0, '5 minutes');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
       expect(api.updateViewCalls, 1);
       expect(api.lastUpdatedView, 'weather');
-      expect(api.lastDurationRequested, 45);
-      expect(api.lastRefreshRequested, 99);
+      expect(api.lastDurationRequested, 300);
+      expect(api.lastRefreshRequested, 60);
 
       // The tile settles on the values the server acknowledged, not
       // the requested ones.
       expect(find.text('weather · 40s every 90s'), findsOneWidget);
-      expect(find.text('weather · 45s every 99s'), findsNothing);
+      expect(find.text('weather · 300s every 60s'), findsNothing);
 
       // The acknowledged edit is confirmed by a transient message.
       expect(find.text('weather updated'), findsOneWidget);
     },
   );
+
+  testWidgets('a custom timing saves when valid', (tester) async {
+    final api = _FakeBoardApi();
+    await _pumpScreen(tester, api);
+
+    await tester.tap(find.byTooltip('Edit weather'));
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(AlertDialog);
+    await _pickDropdown(tester, dialog, 0, 'Custom…');
+    await tester.enterText(
+      find.descendant(of: dialog, matching: find.byType(TextFormField)),
+      '45',
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    // The custom duration dispatches; the refresh keeps its
+    // common value.
+    expect(api.updateViewCalls, 1);
+    expect(api.lastDurationRequested, 45);
+    expect(api.lastRefreshRequested, 60);
+    expect(find.text('weather · 40s every 90s'), findsOneWidget);
+  });
+
+  testWidgets('an invalid custom timing shows a message and sends no request', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi();
+    await _pumpScreen(tester, api);
+
+    await tester.tap(find.byTooltip('Edit weather'));
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(AlertDialog);
+    await _pickDropdown(tester, dialog, 0, 'Custom…');
+    await tester.enterText(
+      find.descendant(of: dialog, matching: find.byType(TextFormField)),
+      'abc',
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    // The field explains the rejection and the dialog stays
+    // open; no update was dispatched.
+    expect(
+      find.text('Enter a whole number of seconds above 0'),
+      findsOneWidget,
+    );
+    expect(api.updateViewCalls, 0);
+    expect(find.byType(AlertDialog), findsOneWidget);
+  });
 
   testWidgets(
     'a failing view edit shows an inline error without breaking the screen',
@@ -398,14 +470,12 @@ void main() {
       await tester.pumpAndSettle();
 
       final dialog = find.byType(AlertDialog);
-      await tester.enterText(
-        find.descendant(of: dialog, matching: find.byType(TextField)).first,
-        '45',
-      );
+      await _pickDropdown(tester, dialog, 0, '2 minutes');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
       expect(api.updateViewCalls, 1);
+      expect(api.lastDurationRequested, 120);
       expect(
         find.text('The alarm clock server returned an error.'),
         findsOneWidget,
