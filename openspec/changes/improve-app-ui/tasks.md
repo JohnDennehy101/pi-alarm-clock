@@ -96,7 +96,7 @@
       an acknowledged edit shows the confirmation message alongside the
       settled state, and the haptic calls fire on toggle, stop, and
       save
-- [ ] 6.4 Replace the bare loading text lines on board, calendar, and
+- [x] 6.4 Replace the bare loading text lines on board, calendar, and
       settings with the shared loading indication, and give every list
       an empty state when it has nothing to display. Verify with widget
       tests: a loading screen shows the shared indicator, and a list

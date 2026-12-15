@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_view_settings.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/board_screen.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/presets_section.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/timeline_views_section.dart';
@@ -67,6 +69,11 @@ BoardTimelineResponse _timeline({
 class _FakeBoardApi implements BoardApi {
   BoardTimelineResponse timelineResponse = _timeline();
 
+  /// When set, the timeline load holds its answer until the
+  /// completer completes, so a test can observe the screen's
+  /// loading state.
+  Completer<void>? hold;
+
   Object? updateViewError;
   Object? setOrderError;
   Object? presetOrderError;
@@ -122,9 +129,10 @@ class _FakeBoardApi implements BoardApi {
   );
 
   @override
-  Future<BoardTimelineResponse> getTimeline() {
+  Future<BoardTimelineResponse> getTimeline() async {
     getTimelineCalls++;
-    return Future.value(timelineResponse);
+    if (hold != null) await hold!.future;
+    return timelineResponse;
   }
 
   @override
@@ -269,6 +277,42 @@ void main() {
     expect(find.text('Good morning'), findsOneWidget);
     expect(find.text('Morning'), findsOneWidget);
     expect(find.text('Evening'), findsOneWidget);
+  });
+
+  testWidgets('a pending load shows the shared loading indicator', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi()..hold = Completer<void>();
+    tester.view.physicalSize = const Size(1000, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<BoardController>.value(
+        value: BoardController(api),
+        child: MaterialApp(home: Scaffold(body: BoardScreen())),
+      ),
+    );
+    await tester.pump();
+
+    // The spinner animates forever, so the test advances with a
+    // plain pump while the screen waits on the load.
+    expect(find.byType(LoadingIndicator), findsOneWidget);
+    expect(find.text('Loading timeline'), findsOneWidget);
+
+    api.hold!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LoadingIndicator), findsNothing);
+    expect(find.text('weather'), findsOneWidget);
+  });
+
+  testWidgets('a board with no presets shows the empty state', (tester) async {
+    final api = _FakeBoardApi()..timelineResponse = _timeline(presets: []);
+    await _pumpScreen(tester, api);
+
+    expect(find.text('No presets saved yet'), findsOneWidget);
+    expect(find.byType(PresetTile), findsNothing);
   });
 
   testWidgets('a failing load shows a friendly error with Retry and dismiss', (

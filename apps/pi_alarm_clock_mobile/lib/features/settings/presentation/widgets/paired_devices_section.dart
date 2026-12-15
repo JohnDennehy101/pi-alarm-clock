@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:pi_alarm_clock_mobile/features/settings/domain/models/paired_device.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
 
 /// The paired devices list with revoke actions. Revoking always
 /// goes through a confirmation dialog; revoking the device the app
@@ -50,12 +51,7 @@ class PairedDevicesSection extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             if (devices.isEmpty)
-              Text(
-                'No paired devices.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              )
+              const EmptyState(message: 'No paired devices')
             else
               for (final device in devices)
                 PairedDeviceTile(

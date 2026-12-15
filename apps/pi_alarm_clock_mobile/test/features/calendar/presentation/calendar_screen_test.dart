@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_v
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/calendar_screen.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/date_field.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 import 'package:provider/provider.dart';
 
@@ -55,6 +57,12 @@ const _otherDay = CalendarDayStatus(
 class _FakeCalendarApi implements CalendarApi {
   CalendarConfigSettings config = _config;
   CalendarDayStatus day = _bareDay;
+
+  /// When set, every endpoint the load awaits holds its answer
+  /// until the completer completes, so a test can observe the
+  /// screen's loading state.
+  Completer<void>? hold;
+
   Map<String, String> assignments = const {
     '2025-12-01': 'door01.png',
     '2025-12-24': 'door24.png',
@@ -82,8 +90,9 @@ class _FakeCalendarApi implements CalendarApi {
   String? lastAssignmentImage;
 
   @override
-  Future<CalendarConfigSettings> getConfig() {
+  Future<CalendarConfigSettings> getConfig() async {
     configCalls++;
+    if (hold != null) await hold!.future;
     if (configError != null) return Future.error(configError!);
     return Future.value(config);
   }
@@ -94,9 +103,10 @@ class _FakeCalendarApi implements CalendarApi {
   }
 
   @override
-  Future<CalendarDayStatus> getDay({String? date}) {
+  Future<CalendarDayStatus> getDay({String? date}) async {
     dayCalls++;
     lastDayDate = date;
+    if (hold != null) await hold!.future;
     // The error targets explicit date browses; the initial load
     // passes no date and must succeed for the screen to render.
     if (dayError != null && date != null) return Future.error(dayError!);
@@ -132,8 +142,9 @@ class _FakeCalendarApi implements CalendarApi {
   }
 
   @override
-  Future<Map<String, String>> listAdventAssignments({String? season}) {
+  Future<Map<String, String>> listAdventAssignments({String? season}) async {
     assignmentCalls++;
+    if (hold != null) await hold!.future;
     if (configError != null) return Future.error(configError!);
     return Future.value(Map.of(assignments));
   }
@@ -259,6 +270,43 @@ void main() {
       expect(_section('Video render'), findsNothing);
     },
   );
+
+  testWidgets('a pending load shows the shared loading indicator', (
+    tester,
+  ) async {
+    final api = _FakeCalendarApi()..hold = Completer<void>();
+    tester.view.physicalSize = const Size(1000, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<CalendarController>.value(
+        value: CalendarController(api),
+        child: MaterialApp(home: Scaffold(body: CalendarScreen())),
+      ),
+    );
+    await tester.pump();
+
+    // The spinner animates forever, so the test advances with a
+    // plain pump while the screen waits on the load.
+    expect(find.byType(LoadingIndicator), findsOneWidget);
+    expect(find.text('Loading calendar'), findsOneWidget);
+
+    api.hold!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LoadingIndicator), findsNothing);
+    expect(find.text('Advent assignments'), findsOneWidget);
+  });
+
+  testWidgets('an assignment ledger with nothing in it shows the empty state', (
+    tester,
+  ) async {
+    final api = _FakeCalendarApi()..assignments = {};
+    await _pumpScreen(tester, api);
+
+    expect(find.text('No advent assignments yet'), findsOneWidget);
+  });
 
   testWidgets('a failing load shows the error without breaking the screen', (
     tester,

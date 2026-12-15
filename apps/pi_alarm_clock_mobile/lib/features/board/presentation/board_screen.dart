@@ -7,7 +7,9 @@ import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/intro_
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/presets_section.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/timeline_views_section.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/confirm_destructive.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/success_snack.dart';
@@ -39,7 +41,6 @@ class _BoardScreenState extends State<BoardScreen> {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<BoardController>();
-    final theme = Theme.of(context);
     final timeline = controller.timeline;
 
     return RefreshIndicator(
@@ -74,15 +75,9 @@ class _BoardScreenState extends State<BoardScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
               child: timeline == null
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 24),
-                      child: Text(
-                        controller.isLoading ? 'Loading timeline' : '',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    )
+                  ? controller.isLoading
+                        ? const LoadingIndicator(message: 'Loading timeline')
+                        : const EmptyState(message: 'Nothing to display yet')
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
 /// The preset list with preset actions — apply a preset's order,
@@ -66,13 +67,16 @@ class _PresetsSectionState extends State<PresetsSection> {
               ),
             ],
           ),
-          for (final preset in widget.presets)
-            PresetTile(
-              preset: preset,
-              onApply: widget.onApply,
-              onUpdate: widget.onUpdate,
-              onDelete: widget.onDelete,
-            ),
+          if (widget.presets.isEmpty)
+            const EmptyState(message: 'No presets saved yet')
+          else
+            for (final preset in widget.presets)
+              PresetTile(
+                preset: preset,
+                onApply: widget.onApply,
+                onUpdate: widget.onUpdate,
+                onDelete: widget.onDelete,
+              ),
         ],
       ),
     );

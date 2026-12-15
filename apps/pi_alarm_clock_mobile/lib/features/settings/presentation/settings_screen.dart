@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/application/paired_devices_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/presentation/widgets/paired_devices_section.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
@@ -34,7 +35,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<PairedDevicesController>();
-    final theme = Theme.of(context);
 
     return Scaffold(
       body: RefreshIndicator(
@@ -75,15 +75,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                 child: controller.isLoading && controller.devices.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 24),
-                        child: Text(
-                          'Loading paired devices',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      )
+                    ? const LoadingIndicator(message: 'Loading paired devices')
                     : PairedDevicesSection(
                         devices: controller.devices,
                         ownDeviceId: controller.ownDeviceId,

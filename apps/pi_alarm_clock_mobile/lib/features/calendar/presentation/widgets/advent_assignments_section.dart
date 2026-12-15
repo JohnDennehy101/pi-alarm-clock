@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:pi_alarm_clock_mobile/widgets/shared/date_field.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
 /// The advent season's date-to-image ledger plus a per-date
@@ -72,15 +73,7 @@ class _AdventAssignmentsSectionState extends State<AdventAssignmentsSection> {
             ],
           ),
           if (widget.assignments.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(
-                'No advent assignments yet',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            )
+            const EmptyState(message: 'No advent assignments yet')
           else
             for (final entry in _sortedAssignments)
               Padding(

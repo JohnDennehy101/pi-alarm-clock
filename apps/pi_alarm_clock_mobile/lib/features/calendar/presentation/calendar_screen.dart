@@ -7,7 +7,9 @@ import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/adv
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/day_section.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/entry_section.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/confirm_destructive.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/success_snack.dart';
@@ -73,7 +75,6 @@ class _CalendarScreenState extends State<CalendarScreen>
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<CalendarController>();
-    final theme = Theme.of(context);
     final day = controller.day;
 
     return RefreshIndicator(
@@ -117,15 +118,9 @@ class _CalendarScreenState extends State<CalendarScreen>
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
               child: day == null
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 24),
-                      child: Text(
-                        controller.isLoading ? 'Loading calendar' : '',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    )
+                  ? controller.isLoading
+                        ? const LoadingIndicator(message: 'Loading calendar')
+                        : const EmptyState(message: 'Nothing to display yet')
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [

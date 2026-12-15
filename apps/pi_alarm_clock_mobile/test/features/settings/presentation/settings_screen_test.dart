@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:pi_alarm_clock_mobile/features/settings/domain/interfaces/paired
 import 'package:pi_alarm_clock_mobile/features/settings/domain/models/paired_device.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/presentation/settings_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/presentation/widgets/paired_devices_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:provider/provider.dart';
 
 const _phone = PairedDevice(id: 'phone-id', name: 'Pixel phone');
@@ -21,6 +23,11 @@ const _ownDeviceId = 'phone-id';
 class _FakePairedDevicesApi implements PairedDevicesApi {
   List<PairedDevice> devicesResponse = const [_phone, _tablet];
 
+  /// When set, the list load holds its answer until the
+  /// completer completes, so a test can observe the screen's
+  /// loading state.
+  Completer<void>? hold;
+
   Object? listError;
   Object? revokeError;
 
@@ -33,8 +40,9 @@ class _FakePairedDevicesApi implements PairedDevicesApi {
   String? lastRevokedId;
 
   @override
-  Future<List<PairedDevice>> listDevices() {
+  Future<List<PairedDevice>> listDevices() async {
     listDevicesCalls++;
+    if (hold != null) await hold!.future;
     if (listError != null) return Future.error(listError!);
     return Future.value(devicesResponse);
   }
@@ -96,6 +104,44 @@ Future<void> _confirmRevoke(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('a pending load shows the shared loading indicator', (
+    tester,
+  ) async {
+    final api = _FakePairedDevicesApi()..hold = Completer<void>();
+    tester.view.physicalSize = const Size(1000, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<PairedDevicesController>.value(
+        value: PairedDevicesController(api, () async => _ownDeviceId),
+        child: const MaterialApp(home: SettingsScreen()),
+      ),
+    );
+    await tester.pump();
+
+    // The spinner animates forever, so the test advances with a
+    // plain pump while the screen waits on the load.
+    expect(find.byType(LoadingIndicator), findsOneWidget);
+    expect(find.text('Loading paired devices'), findsOneWidget);
+
+    api.hold!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LoadingIndicator), findsNothing);
+    expect(find.text('Pixel phone'), findsOneWidget);
+  });
+
+  testWidgets('a device list with nothing in it shows the empty state', (
+    tester,
+  ) async {
+    final api = _FakePairedDevicesApi()..devicesResponse = [];
+    await _pumpScreen(tester, api);
+
+    expect(find.text('No paired devices'), findsOneWidget);
+    expect(find.byType(PairedDeviceTile), findsNothing);
+  });
+
   testWidgets('the screen renders the paired devices', (tester) async {
     await _pumpScreen(tester, _FakePairedDevicesApi());
 

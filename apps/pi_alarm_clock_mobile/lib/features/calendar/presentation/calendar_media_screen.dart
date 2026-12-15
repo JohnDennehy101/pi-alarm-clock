@@ -5,7 +5,9 @@ import 'package:provider/provider.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/image_config_section.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/video_render_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/success_snack.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
@@ -23,7 +25,6 @@ class CalendarMediaScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<CalendarController>();
-    final theme = Theme.of(context);
     final config = controller.config;
 
     return Scaffold(
@@ -62,15 +63,9 @@ class CalendarMediaScreen extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
               child: config == null
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 24),
-                      child: Text(
-                        controller.isLoading ? 'Loading calendar' : '',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    )
+                  ? controller.isLoading
+                        ? const LoadingIndicator(message: 'Loading calendar')
+                        : const EmptyState(message: 'Nothing to display yet')
                   : ImageConfigSection(
                       adventImages: config.adventImages,
                       onEdit: () => _editImages(context, controller),
