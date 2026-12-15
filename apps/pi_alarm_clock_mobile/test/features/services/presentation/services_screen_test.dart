@@ -138,8 +138,9 @@ class _FakeServicesApi implements ServicesApi {
   Object? getVolumeError;
 
   /// The discovered plugs; the fake flips a plug's state when the
-  /// on/off call succeeds, so the reload reflects the server's
-  /// acknowledged state.
+  /// on/off call succeeds, mirroring the fixed server that updates
+  /// the cached plug after a switch, so the settle refetch returns
+  /// the acknowledged state instead of snapping back.
   List<KasaPlug> kasaPlugs = const [
     KasaPlug(
       id: 'plug-1',
@@ -159,6 +160,7 @@ class _FakeServicesApi implements ServicesApi {
 
   int turnKasaPlugOnCalls = 0;
   int turnKasaPlugOffCalls = 0;
+  int getKasaPlugsCalls = 0;
   String? lastKasaPlugId;
 
   /// The volume the fake acknowledges for a group volume PUT.
@@ -353,6 +355,7 @@ class _FakeServicesApi implements ServicesApi {
 
   @override
   Future<KasaPlugsResponse> getKasaPlugs() {
+    getKasaPlugsCalls++;
     if (kasaPlugsError != null) return Future.error(kasaPlugsError!);
     return Future.value(KasaPlugsResponse(plugs: kasaPlugs));
   }
@@ -883,13 +886,16 @@ void main() {
       // Both discovered plugs render with their discovered state.
       expect(tester.widget<Switch>(_plugSwitch('Desk lamp')).value, isFalse);
       expect(tester.widget<Switch>(_plugSwitch('Floor fan')).value, isTrue);
+      expect(api.getKasaPlugsCalls, 1);
 
       await tester.tap(_plugSwitch('Desk lamp'));
       await tester.pumpAndSettle();
 
       expect(api.turnKasaPlugOnCalls, 1);
       expect(api.lastKasaPlugId, 'plug-1');
-      // The switch settles on the state the server acknowledged.
+      // The switch response carries no state, so the settle comes
+      // from a plug-list refetch that reports the acknowledged on.
+      expect(api.getKasaPlugsCalls, 2);
       expect(tester.widget<Switch>(_plugSwitch('Desk lamp')).value, isTrue);
 
       await tester.tap(_plugSwitch('Floor fan'));
@@ -897,6 +903,7 @@ void main() {
 
       expect(api.turnKasaPlugOffCalls, 1);
       expect(api.lastKasaPlugId, 'plug-2');
+      expect(api.getKasaPlugsCalls, 3);
       expect(tester.widget<Switch>(_plugSwitch('Floor fan')).value, isFalse);
     },
   );

@@ -59,7 +59,7 @@
       comments about where playback runs (fixes bug 6's feedback gap).
       Verify with widget tests: a successful play shows the station,
       stop clears it, and a failing play shows the server's message
-- [ ] 3.4 Cover the Kasa settle against the fixed server contract
+- [x] 3.4 Cover the Kasa settle against the fixed server contract
       (completes bug 4). Verify with widget tests: toggling a plug
       settles the switch on the acknowledged on and off states
 
