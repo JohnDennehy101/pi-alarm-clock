@@ -82,16 +82,10 @@ class _FakeAlarmApi implements AlarmApi {
   }
 }
 
-/// Taps an alarm item's delete action and settles the confirmation
-/// dialog, scoped to the item so the dialog's own Delete button is
-/// not matched.
+/// Taps an alarm item's delete icon and settles the confirmation
+/// dialog.
 Future<void> _tapAlarmDelete(WidgetTester tester) async {
-  await tester.tap(
-    find.descendant(
-      of: find.byType(AlarmListItem),
-      matching: find.widgetWithText(TextButton, 'Delete'),
-    ),
-  );
+  await tester.tap(find.byIcon(Icons.delete));
   await tester.pumpAndSettle();
 }
 

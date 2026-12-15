@@ -59,7 +59,11 @@ class AlarmListItem extends StatelessWidget {
                   ],
                 ),
               ),
-              TextButton(onPressed: onDelete, child: const Text('Delete')),
+              IconButton(
+                onPressed: onDelete,
+                icon: const Icon(Icons.delete),
+                tooltip: 'Delete alarm',
+              ),
               Switch(value: alarm.enabled, onChanged: onEnabledChanged),
             ],
           ),

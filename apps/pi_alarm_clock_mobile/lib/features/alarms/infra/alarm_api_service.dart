@@ -54,7 +54,12 @@ class AlarmApiService implements AlarmApi {
   @override
   Future<void> deleteAlarm(String id) async {
     final response = await _apiClient.delete('/api/v1/alarms/$id');
-    _parseResponse(response);
+
+    // A successful delete answers 204 with no body, so there is
+    // nothing to parse.
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ServerErrorException.fromResponse(response);
+    }
   }
 
   Map<String, dynamic> _parseAlarmResponse(http.Response response) {
