@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
@@ -196,6 +198,77 @@ void main() {
     );
   });
 
+  testWidgets(
+    'first entry shows the load in flight with no error state, then the '
+    'alarms once the load completes',
+    (tester) async {
+      // The startup gate triggers the load once the server is
+      // configured, so the view can appear while the request is
+      // still in flight.
+      final api = _FirstEntryAlarmApi()..gate = Completer();
+      final controller = AlarmController(AlarmRepository(api: api));
+      controller.load();
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AlarmController>.value(
+          value: controller,
+          child: const MaterialApp(home: AlarmsScreen()),
+        ),
+      );
+
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Could not load alarms.'), findsNothing);
+
+      api.gate!.complete([_alarm]);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(AlarmListItem),
+          matching: find.text('Wake up'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Could not load alarms.'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'a genuinely failing load shows the error state whose retry loads '
+    'the alarms',
+    (tester) async {
+      final api = _FirstEntryAlarmApi()..failFirstLoad = true;
+      final controller = AlarmController(AlarmRepository(api: api));
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AlarmController>.value(
+          value: controller,
+          child: const MaterialApp(home: AlarmsScreen()),
+        ),
+      );
+
+      controller.load();
+      await tester.pumpAndSettle();
+
+      expect(api.getAlarmsCalls, 1);
+      expect(find.text('Could not load alarms.'), findsOneWidget);
+      expect(find.byType(AlarmListItem), findsNothing);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
+      await tester.pumpAndSettle();
+
+      expect(api.getAlarmsCalls, 2);
+      expect(
+        find.descendant(
+          of: find.byType(AlarmListItem),
+          matching: find.text('Wake up'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Could not load alarms.'), findsNothing);
+    },
+  );
+
   testWidgets('a failing toggle shows the error as a snackbar', (tester) async {
     final controller = AlarmController(
       AlarmRepository(api: _FailingAlarmApi()),
@@ -221,6 +294,36 @@ void main() {
       findsOneWidget,
     );
   });
+}
+
+/// Fake [AlarmApi] for the first-entry tests. A [gate] future holds
+/// [getAlarms] pending until the test completes it, so a load can be
+/// observed mid-flight; [failFirstLoad] makes the first load fail and
+/// later loads (a retry) succeed.
+class _FirstEntryAlarmApi implements AlarmApi {
+  Completer<List<Alarm>>? gate;
+  bool failFirstLoad = false;
+
+  int getAlarmsCalls = 0;
+
+  @override
+  Future<List<Alarm>> getAlarms() {
+    getAlarmsCalls++;
+    if (gate != null) return gate!.future;
+    if (failFirstLoad && getAlarmsCalls == 1) {
+      return Future.error('server unreachable');
+    }
+    return Future.value([_alarm]);
+  }
+
+  @override
+  Future<Alarm> updateAlarm(Alarm alarm) => throw UnimplementedError();
+
+  @override
+  Future<Alarm> createAlarm(Alarm alarm) => throw UnimplementedError();
+
+  @override
+  Future<void> deleteAlarm(String id) => throw UnimplementedError();
 }
 
 /// Fake [AlarmApi] whose only exercised call — the update — fails,
