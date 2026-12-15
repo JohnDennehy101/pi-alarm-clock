@@ -93,17 +93,26 @@ class PairedDevicesController extends ChangeNotifier {
   }
 
   /// Revoke a device and settle on the refreshed device list.
-  Future<void> revoke(String id) async {
+  /// Returns true when the caller should confirm the revoke: the
+  /// server acknowledged it, or a 401 ended the session and the app
+  /// is on its way to pairing — the caller explains the sign-out.
+  /// Any other failure returns false with the error left inline.
+  Future<bool> revoke(String id) async {
     try {
       await _api.revokeDevice(id);
       _devices = await _api.listDevices();
       _actionError = null;
-    } catch (error) {
-      if (await _handleUnauthorized(error)) return;
-      _actionError = error;
-    }
 
-    notifyListeners();
+      notifyListeners();
+      return true;
+    } catch (error) {
+      if (await _handleUnauthorized(error)) return true;
+
+      _actionError = error;
+
+      notifyListeners();
+      return false;
+    }
   }
 
   /// Routes a 401 to [onUnauthorized] and reports whether the call

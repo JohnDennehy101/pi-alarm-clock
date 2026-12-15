@@ -159,5 +159,8 @@ void main() {
 
     expect(apiClient.deleteAuthTokenCalls, 1);
     expect(find.text('Pairing gate'), findsOneWidget);
+
+    // The sign-out is explained on the way to pairing, not silent.
+    expect(find.textContaining('the app is signed out'), findsOneWidget);
   });
 }

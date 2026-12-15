@@ -221,6 +221,9 @@ void main() {
     expect(api.listDevicesCalls, 2);
     expect(find.text('Kitchen tablet'), findsNothing);
     expect(find.text('Pixel phone'), findsOneWidget);
+
+    // The acknowledged revoke is confirmed by a transient message.
+    expect(find.text('Device revoked'), findsOneWidget);
   });
 
   testWidgets(
@@ -240,6 +243,9 @@ void main() {
         find.text('The alarm clock server returned an error.'),
         findsOneWidget,
       );
+
+      // The failure is not confirmed as a success.
+      expect(find.text('Device revoked'), findsNothing);
 
       // The screen still renders the last acknowledged list.
       expect(find.text('Pixel phone'), findsOneWidget);

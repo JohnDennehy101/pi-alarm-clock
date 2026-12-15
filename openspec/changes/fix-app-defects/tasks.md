@@ -101,7 +101,7 @@
 
 ## 6. Settings and calendar
 
-- [ ] 6.1 Make `PairedDevicesController.revoke` report its outcome and
+- [x] 6.1 Make `PairedDevicesController.revoke` report its outcome and
       show feedback: a success snackbar on acknowledgment, the inline
       error on failure, and a sign-out explanation when the revoked
       device is the one in use (fixes bug 8). Verify with widget
