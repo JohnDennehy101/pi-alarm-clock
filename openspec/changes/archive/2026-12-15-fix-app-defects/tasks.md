@@ -128,7 +128,7 @@
       (`cd server && go build ./... && go test ./...` and
       `cd apps/pi_alarm_clock_mobile && flutter test && flutter
       analyze && flutter build apk --debug`) and confirm green
-- [ ] 7.2 Manual pass on a device against a freshly restarted server:
+- [x] 7.2 Manual pass on a device against a freshly restarted server:
       stop-all and board display with no selected Chromecast, volume
       and brightness sliders showing real values, Hue on/off state,
       Kasa toggle settling, audio play/stop feedback and its error
