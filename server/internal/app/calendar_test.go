@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -71,6 +72,50 @@ func writeCalendarConfig(t *testing.T, dataDir, content string) {
 		0o644,
 	); err != nil {
 		t.Fatalf("writing calendar config: %v", err)
+	}
+}
+
+// The app's first load races the day call that warms the config cache,
+// so ConfigSettings must resolve the file itself and always project an
+// entries list, never null.
+func TestCalendarConfigSettingsColdCache(t *testing.T) {
+	dataDir := t.TempDir()
+	imagesDir := filepath.Join(dataDir, "images", "advent_calendar")
+
+	writeCalendarConfig(t, dataDir, "images:\n  advent: "+imagesDir+"\n")
+
+	configured := NewCalendarService(dataDir)
+
+	settings, err := configured.ConfigSettings()
+	if err != nil {
+		t.Fatalf("ConfigSettings: %v", err)
+	}
+
+	if settings.Advent != imagesDir {
+		t.Errorf("adventImages = %q, want the configured %q", settings.Advent, imagesDir)
+	}
+
+	fresh := NewCalendarService(t.TempDir())
+
+	freshSettings, err := fresh.ConfigSettings()
+	if err != nil {
+		t.Fatalf("ConfigSettings on a fresh service: %v", err)
+	}
+
+	data, err := json.Marshal(freshSettings)
+	if err != nil {
+		t.Fatalf("marshaling settings: %v", err)
+	}
+
+	var decoded struct {
+		Entries *[]CalendarEntry `json:"entries"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshaling settings: %v", err)
+	}
+
+	if decoded.Entries == nil {
+		t.Errorf("entries = null, want an empty list: %s", data)
 	}
 }
 

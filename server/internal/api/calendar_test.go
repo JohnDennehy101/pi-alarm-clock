@@ -87,8 +87,9 @@ func TestCalendarConfigAPI(t *testing.T) {
 	}
 
 	var config struct {
-		Grid   string `json:"grid"`
-		Advent string `json:"adventImages"`
+		Grid    string               `json:"grid"`
+		Advent  string               `json:"adventImages"`
+		Entries *[]app.CalendarEntry `json:"entries"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &config); err != nil {
 		t.Fatalf("config parse: %v", err)
@@ -96,6 +97,10 @@ func TestCalendarConfigAPI(t *testing.T) {
 
 	if config.Grid != "doors" {
 		t.Errorf("grid = %q, want doors", config.Grid)
+	}
+
+	if config.Entries == nil {
+		t.Error("entries = null, want an empty list")
 	}
 }
 

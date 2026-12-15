@@ -14,7 +14,7 @@
       4). Verify with server tests: the existing switch test extended
       to assert the cache's `On` changed for on and off, plus a plugs
       list read reflecting the new state
-- [ ] 1.3 Make `ConfigSettings` in `server/internal/app/calendar_api.go`
+- [x] 1.3 Make `ConfigSettings` in `server/internal/app/calendar_api.go`
       resolve the config and always project a non-nil `Entries` slice
       (fixes bug 7). Verify with server tests: a fresh service's config
       response decodes with a non-null `entries`, and

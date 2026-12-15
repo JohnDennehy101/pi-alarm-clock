@@ -65,16 +65,24 @@ func (s *CalendarService) assignmentFor(date string) (string, bool) {
 	return name, ok
 }
 
-// ConfigSettings returns the current calendar config projection.
+// ConfigSettings returns the current calendar config projection. It
+// resolves the config file first so a cold cache still reports the
+// configured values, and Entries is always a list, never null: the
+// app's first load races the call that would warm the cache.
 func (s *CalendarService) ConfigSettings() (*CalendarConfigSettings, error) {
+	if _, err := s.resolve(); err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	config := s.config
 	s.mu.Unlock()
 
 	settings := &CalendarConfigSettings{
-		Themes: map[string]CalendarThemeSettings{},
-		Grid:   "doors",
-		Advent: "media/images/advent_calendar",
+		Themes:  map[string]CalendarThemeSettings{},
+		Grid:    "doors",
+		Advent:  "media/images/advent_calendar",
+		Entries: []CalendarEntry{},
 	}
 
 	if config == nil {
