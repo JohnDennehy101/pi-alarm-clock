@@ -40,7 +40,9 @@ class InlineError extends StatelessWidget {
             onPressed: onDismiss,
             icon: const Icon(Icons.close, size: 18),
             tooltip: 'Dismiss',
-            visualDensity: VisualDensity.compact,
+            // The explicit constraint keeps the small icon's tap
+            // target at the 48dp minimum.
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           ),
       ],
     );

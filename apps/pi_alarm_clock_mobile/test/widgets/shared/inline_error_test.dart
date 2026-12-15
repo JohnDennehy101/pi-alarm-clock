@@ -56,6 +56,19 @@ void main() {
 
       expect(find.byTooltip('Dismiss'), findsNothing);
     });
+
+    testWidgets('the dismiss affordance meets the 48dp minimum', (
+      tester,
+    ) async {
+      await _pumpError(
+        tester,
+        InlineError(message: 'Load failed', onDismiss: () {}),
+      );
+
+      final size = tester.getSize(find.byTooltip('Dismiss'));
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+    });
   });
 
   testWidgets('shows both actions together', (tester) async {

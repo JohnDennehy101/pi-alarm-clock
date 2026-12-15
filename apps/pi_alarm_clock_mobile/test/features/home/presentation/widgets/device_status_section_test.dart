@@ -60,11 +60,7 @@ void main() {
         of: find.text(title),
         matching: find.byType(Card),
       );
-      expect(
-        tester.widget<Card>(tile).child is Padding,
-        isTrue,
-        reason: '$title renders inside a status tile',
-      );
+      expect(tile, findsOneWidget, reason: '$title renders in a tile');
     }
   });
 
@@ -99,6 +95,58 @@ void main() {
     expect(find.text('Connected'), findsNWidgets(3));
     expect(find.text('Unavailable'), findsOneWidget);
     expect(find.text('Not connected'), findsOneWidget);
+  });
+
+  testWidgets('each tile states its status in text, not color alone', (
+    tester,
+  ) async {
+    // The tile's merged semantics node names the device and its
+    // status as one sentence, so a screen reader never depends on
+    // the icon's color to tell the states apart.
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      wrap(
+        DeviceStatusSection(
+          isLoading: false,
+          healthStatus: const HealthStatus(status: 'ok'),
+          sonosResponse: const SonosResponse(
+            status: SonosStatus(available: false, connected: false),
+            speakers: [],
+          ),
+          hueStatus: const HueStatus(available: true, connected: true),
+          kasaStatus: const KasaStatus(available: true, connected: true),
+          chromecastResponse: const ChromecastStatusResponse(
+            status: ChromecastStatus(available: false, connected: false),
+            devices: [],
+          ),
+          healthError: null,
+          sonosError: null,
+          hueError: null,
+          kasaError: null,
+          chromecastError: null,
+          onTileTap: (_) {},
+        ),
+      ),
+    );
+
+    expect(
+      find.bySemanticsLabel(RegExp(r'^Raspberry Pi\nConnected$')),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp(r'^Sonos\nNot connected$')),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp(r'^Philips Hue\nConnected$')),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel(RegExp(r'^Kasa\nConnected$')), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp(r'^Chromecast\nNot connected$')),
+      findsOneWidget,
+    );
+    semantics.dispose();
   });
 
   testWidgets(

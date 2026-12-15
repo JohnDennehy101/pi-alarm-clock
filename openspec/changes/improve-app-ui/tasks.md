@@ -109,7 +109,7 @@
       option. Verify with widget tests: picking a common value
       dispatches it, a custom value saves when valid, and an invalid
       custom value shows a message with no request sent
-- [ ] 7.2 Raise touch targets to the 48dp minimum, add tooltips and
+- [x] 7.2 Raise touch targets to the 48dp minimum, add tooltips and
       semantics labels to icon-only actions, and make device status
       tiles state their status in text, not color alone. Verify with
       widget tests for the labels and text status, plus a manual pass

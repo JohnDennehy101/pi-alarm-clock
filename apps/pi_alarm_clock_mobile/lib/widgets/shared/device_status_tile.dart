@@ -47,9 +47,19 @@ class DeviceStatusTile extends StatelessWidget {
     );
 
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
-        child: onTap == null ? content : InkWell(onTap: onTap, child: content),
+      // The tile states its status in text as well as color, and the
+      // merged semantics node presents one sentence — "Sonos,
+      // Connected" — to a screen reader instead of fragments.
+      child: MergeSemantics(
+        child: Semantics(
+          button: onTap != null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
+            child: onTap == null
+                ? content
+                : InkWell(onTap: onTap, child: content),
+          ),
+        ),
       ),
     );
   }
