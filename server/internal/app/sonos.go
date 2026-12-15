@@ -16,11 +16,28 @@ import (
 
 const sonosDiscoveryAttempts = 2
 
+// sonosClient is the speaker-control surface the Sonos service needs
+// from the internal/sonos adapter: playback control and volume read
+// and write. The service depends on this interface instead of the
+// concrete adapter so service tests run without hardware; in
+// production the real *sonos.Client satisfies it (asserted below).
+type sonosClient interface {
+	PlayURI(ctx context.Context, uri string, metadata string) error
+	PlayRadioStation(ctx context.Context, name string) error
+	GetRadioStations(ctx context.Context) ([]sonos.RadioStation, error)
+	SetVolume(ctx context.Context, volume int) error
+	GetVolume(ctx context.Context) (int, error)
+	Stop(ctx context.Context) error
+}
+
+// Compile-time check that the real adapter satisfies the interface.
+var _ sonosClient = (*sonos.Client)(nil)
+
 type SonosService struct {
 	mu sync.Mutex
 
 	speakers          []sonos.Speaker
-	client            *sonos.Client
+	client            sonosClient
 	selectedSpeakerID string
 	available         bool
 	lastError         string
@@ -46,7 +63,21 @@ func NewSonosService(persistPath string) *SonosService {
 	}
 }
 
-func (s *SonosService) withClient(fn func(c *sonos.Client) error) error {
+// NewSonosServiceWithClient returns a service whose speaker client is
+// already set, mirroring NewKasaService's injected client so tests can
+// run without hardware. Production code uses NewSonosService and
+// connects through discovery.
+func NewSonosServiceWithClient(
+	persistPath string,
+	client sonosClient,
+) *SonosService {
+	return &SonosService{
+		persistPath: persistPath,
+		client:      client,
+	}
+}
+
+func (s *SonosService) withClient(fn func(c sonosClient) error) error {
 	s.mu.Lock()
 	client := s.client
 	s.mu.Unlock()
@@ -241,7 +272,7 @@ func (s *SonosService) PlayURI(
 	uri string,
 	metadata string,
 ) error {
-	return s.withClient(func(c *sonos.Client) error {
+	return s.withClient(func(c sonosClient) error {
 		return c.PlayURI(ctx, uri, metadata)
 	})
 }
@@ -250,7 +281,7 @@ func (s *SonosService) PlayRadioStation(
 	ctx context.Context,
 	name string,
 ) error {
-	return s.withClient(func(c *sonos.Client) error {
+	return s.withClient(func(c sonosClient) error {
 		return c.PlayRadioStation(ctx, name)
 	})
 }
@@ -259,7 +290,7 @@ func (s *SonosService) GetRadioStations(
 	ctx context.Context,
 ) ([]sonos.RadioStation, error) {
 	var stations []sonos.RadioStation
-	err := s.withClient(func(c *sonos.Client) error {
+	err := s.withClient(func(c sonosClient) error {
 		var err error
 		stations, err = c.GetRadioStations(ctx)
 		return err
@@ -271,13 +302,25 @@ func (s *SonosService) SetVolume(
 	ctx context.Context,
 	volume int,
 ) error {
-	return s.withClient(func(c *sonos.Client) error {
+	return s.withClient(func(c sonosClient) error {
 		return c.SetVolume(ctx, volume)
 	})
 }
 
+func (s *SonosService) GetVolume(ctx context.Context) (int, error) {
+	var volume int
+
+	err := s.withClient(func(c sonosClient) error {
+		var err error
+		volume, err = c.GetVolume(ctx)
+		return err
+	})
+
+	return volume, err
+}
+
 func (s *SonosService) Stop(ctx context.Context) error {
-	return s.withClient(func(c *sonos.Client) error {
+	return s.withClient(func(c sonosClient) error {
 		return c.Stop(ctx)
 	})
 }

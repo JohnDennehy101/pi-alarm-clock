@@ -81,6 +81,18 @@ func (a *API) stopAudio(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (a *API) getVolume(w http.ResponseWriter, r *http.Request) {
+	volume, err := a.services.Sonos.GetVolume(r.Context())
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]int{
+		"volume": volume,
+	})
+}
+
 func (a *API) setVolume(w http.ResponseWriter, r *http.Request) {
 	var request volumeRequest
 

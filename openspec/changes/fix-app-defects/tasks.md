@@ -19,7 +19,7 @@
       (fixes bug 7). Verify with server tests: a fresh service's config
       response decodes with a non-null `entries`, and
       `TestCalendarConfigAPI` asserts `entries`
-- [ ] 1.4 Add `GET /api/v1/audio/volume` returning the current volume,
+- [x] 1.4 Add `GET /api/v1/audio/volume` returning the current volume,
       with the existing no-speaker error when unavailable (serves bug
       2). Verify with server tests: the handler returns the speaker's
       volume and 503 with its message when no speaker is connected;

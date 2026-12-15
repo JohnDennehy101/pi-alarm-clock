@@ -85,6 +85,7 @@ func (a *API) registerAudioRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/audio/play", a.playAudio)
 	mux.HandleFunc("POST /api/v1/audio/stop", a.stopAudio)
 	mux.HandleFunc("PUT /api/v1/audio/volume", a.setVolume)
+	mux.HandleFunc("GET /api/v1/audio/volume", a.getVolume)
 	mux.HandleFunc("GET /api/v1/audio/radio-stations", a.getRadioStations)
 }
 
