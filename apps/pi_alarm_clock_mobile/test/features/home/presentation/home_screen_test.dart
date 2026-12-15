@@ -13,7 +13,7 @@ import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_status.d
 import 'package:pi_alarm_clock_mobile/features/home/presentation/home_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/clock_text.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/device_status_section.dart';
-import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/firing_alarm_takeover.dart';
+import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/firing_alarm_panel.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/interfaces/services_api.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status_response.dart';
@@ -46,7 +46,7 @@ class _FakeHomeApi implements HomeApi {
 }
 
 /// Fake [ServicesApi] serving only the Kasa and Chromecast statuses
-/// the home screen loads, plus the stop calls the firing takeover
+/// the home screen loads, plus the stop calls the firing panel
 /// dispatches; every other method is unimplemented.
 class _FakeServicesApi implements ServicesApi {
   int stopAudioCalls = 0;
@@ -273,7 +273,7 @@ void main() {
   });
 
   // 2025-06-09 is a Monday; 07:45 fires inside the 08:00 window.
-  group('the firing alarm takeover', () {
+  group('the firing alarm panel', () {
     Future<_Harness> pumpFiring(WidgetTester tester) => _pumpHome(
       tester,
       alarms: [_firingAlarm()],
@@ -295,18 +295,49 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('the takeover replaces the dashboard while the alarm '
-        'fires, showing the alarm name and time', (tester) async {
+    testWidgets('the panel renders above the dashboard while the alarm '
+        'fires, showing the alarm name and time with the dashboard '
+        'still visible beneath it', (tester) async {
       await pumpFiring(tester);
 
-      expect(find.byType(FiringAlarmTakeover), findsOneWidget);
+      expect(find.byType(FiringAlarmPanel), findsOneWidget);
       expect(find.text('Wake up'), findsOneWidget);
       expect(find.text('ALARM FIRING — 07:45'), findsOneWidget);
 
-      // The dashboard content is gone, not pushed down.
-      expect(find.byType(ClockText), findsNothing);
-      expect(find.byType(NextAlarmCard), findsNothing);
-      expect(find.text('Device status'), findsNothing);
+      // The dashboard stays visible beneath the panel, not replaced.
+      expect(find.byType(ClockText), findsOneWidget);
+      expect(find.byType(NextAlarmCard), findsOneWidget);
+      expect(find.text('Device status'), findsOneWidget);
+
+      final panelY = tester.getTopLeft(find.byType(FiringAlarmPanel)).dy;
+      final clockY = tester.getTopLeft(find.byType(ClockText)).dy;
+      expect(panelY, lessThan(clockY));
+    });
+
+    testWidgets('the panel uses theme colors, not error colors', (
+      tester,
+    ) async {
+      await pumpFiring(tester);
+
+      final context = tester.element(find.byType(FiringAlarmPanel));
+      final colors = Theme.of(context).colorScheme;
+
+      // The panel's own surface is the primaryContainer role.
+      final panel = find.descendant(
+        of: find.byType(FiringAlarmPanel),
+        matching: find.byType(Container),
+      );
+      // The root Container is the outermost match, painted with the
+      // panel's background; no container inside it uses error colors.
+      final containers = tester.widgetList<Container>(panel).toList();
+      expect(containers.first.color, colors.primaryContainer);
+      for (final container in containers.skip(1)) {
+        expect(container.color, isNot(colors.errorContainer));
+      }
+
+      // The header text carries the onPrimaryContainer role.
+      final header = tester.widget<Text>(find.text('ALARM FIRING — 07:45'));
+      expect(header.style?.color, colors.onPrimaryContainer);
     });
 
     testWidgets('one tap dispatches every stop call the alarm controls', (
@@ -329,16 +360,17 @@ void main() {
       expect(services.stoppedChromecastDeviceIds, ['cast-1']);
     });
 
-    testWidgets('stopping everything restores the dashboard within the '
-        'fire window', (tester) async {
+    testWidgets('stopping everything dismisses the panel within the '
+        'fire window, leaving the dashboard', (tester) async {
       await pumpFiring(tester);
 
       await tester.tap(find.widgetWithText(FilledButton, 'Stop alarm'));
       await tester.pumpAndSettle();
 
       // The clock is still 08:00 — inside the fire window — but the
-      // takeover is gone because nothing is running anymore.
-      expect(find.byType(FiringAlarmTakeover), findsNothing);
+      // panel is gone because nothing is running anymore, and the
+      // dashboard it sat above is still there.
+      expect(find.byType(FiringAlarmPanel), findsNothing);
       expect(find.byType(ClockText), findsOneWidget);
       expect(find.text('Device status'), findsOneWidget);
     });
@@ -364,7 +396,9 @@ void main() {
       expect(find.text('Stop'), findsNWidgets(5));
     });
 
-    testWidgets('a partial stop keeps the takeover up', (tester) async {
+    testWidgets('a partial stop keeps the panel up and the dashboard up', (
+      tester,
+    ) async {
       final harness = await pumpFiring(tester);
 
       await tester.tap(find.text('Stop individual services'));
@@ -374,8 +408,9 @@ void main() {
       expect(harness.servicesApi.stopAudioCalls, 1);
       expect(harness.servicesApi.turnHueOffCalls, 0);
 
-      expect(find.byType(FiringAlarmTakeover), findsOneWidget);
-      expect(find.byType(ClockText), findsNothing);
+      // The panel stays up with the dashboard still beneath it.
+      expect(find.byType(FiringAlarmPanel), findsOneWidget);
+      expect(find.byType(ClockText), findsOneWidget);
     });
   });
 
@@ -394,7 +429,7 @@ void main() {
           clock: () => now,
         );
 
-        expect(find.byType(FiringAlarmTakeover), findsNothing);
+        expect(find.byType(FiringAlarmPanel), findsNothing);
 
         // Both the home and alarm controllers read the list on the
         // first load; the tick must add no reads of its own.
@@ -406,7 +441,7 @@ void main() {
         await tester.pump(const Duration(seconds: 15));
         await tester.pumpAndSettle();
 
-        expect(find.byType(FiringAlarmTakeover), findsOneWidget);
+        expect(find.byType(FiringAlarmPanel), findsOneWidget);
         expect(find.text('Wake up'), findsOneWidget);
 
         // Re-evaluating the cached list is not a reload.

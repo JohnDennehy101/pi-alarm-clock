@@ -3,13 +3,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
-import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/firing_alarm_takeover.dart';
+import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/firing_alarm_panel.dart';
 
 import '../../../../helpers/haptic_feedback.dart';
 
-/// Hosts [FiringAlarmTakeover] with mutable per-target state so the
+/// Hosts [FiringAlarmPanel] with mutable per-target state so the
 /// tests can drive a stop, a failure, or a success and see the
-/// takeover update.
+/// panel update.
 class _Harness extends StatefulWidget {
   const _Harness({required this.stopTargets, this.onDispatch, this.onMainStop});
 
@@ -38,7 +38,7 @@ class _HarnessState extends State<_Harness> {
   Widget build(BuildContext context) {
     return MaterialApp(
       home: Scaffold(
-        body: FiringAlarmTakeover(
+        body: FiringAlarmPanel(
           onStop: () => widget.onMainStop?.call(),
           stopTargets: widget.stopTargets,
           onStopTarget: _stop,
@@ -59,6 +59,12 @@ Future<_HarnessState> _pumpHarness(
   void Function(AlarmStopTarget target)? onDispatch,
   VoidCallback? onMainStop,
 }) async {
+  // A tall viewport: the panel renders above a scrolling dashboard
+  // in the app, so its content is never height-constrained.
+  tester.view.physicalSize = const Size(1000, 2200);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
   await tester.pumpWidget(
     _Harness(
       stopTargets: stopTargets,

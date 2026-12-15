@@ -90,7 +90,7 @@
       dispose (fixes bug 12). Verify with controller and widget tests:
       an alarm's window beginning between ticks makes the firing state
       appear without any load or user action
-- [ ] 5.2 Turn the takeover into a panel: render it above the
+- [x] 5.2 Turn the takeover into a panel: render it above the
       dashboard instead of replacing it, restyle from error colors to
       `primaryContainer` roles, keep the dominant stop control and
       per-service rows with their outcomes (fixes bug 13). Verify with

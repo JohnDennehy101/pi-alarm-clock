@@ -9,7 +9,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/clock_text.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/device_status_section.dart';
-import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/firing_alarm_takeover.dart';
+import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/firing_alarm_panel.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -19,24 +19,6 @@ class HomeScreen extends StatelessWidget {
     final homeController = context.watch<HomeController>();
     final alarmController = context.watch<AlarmController>();
     final theme = Theme.of(context);
-
-    // While an alarm fires, the takeover is the whole screen: the
-    // dashboard is replaced, not pushed down, and comes back once
-    // every service the alarm controls has stopped.
-    if (homeController.isAlarmFiring) {
-      return FiringAlarmTakeover(
-        onStop: homeController.stopFiringAlarm,
-        stopTargets: homeController.alarmStopTargets,
-        onStopTarget: homeController.stopAlarmService,
-        isTargetStopping: homeController.isStoppingAlarmService,
-        isTargetStopped: homeController.isAlarmServiceStopped,
-        targetError: homeController.alarmServiceError,
-        alarmName: homeController.firingAlarm?.name,
-        alarmTime: homeController.firingAlarm?.time,
-        isStopping: homeController.isStopping,
-        stopErrors: homeController.stopErrors,
-      );
-    }
 
     final nextAlarm = _findNextAlarm(alarmController.alarms, DateTime.now());
 
@@ -49,6 +31,22 @@ class HomeScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // While an alarm fires, the panel renders above the
+            // dashboard: everything stays visible and usable beneath
+            // it until every service the alarm controls has stopped.
+            if (homeController.isAlarmFiring)
+              FiringAlarmPanel(
+                onStop: homeController.stopFiringAlarm,
+                stopTargets: homeController.alarmStopTargets,
+                onStopTarget: homeController.stopAlarmService,
+                isTargetStopping: homeController.isStoppingAlarmService,
+                isTargetStopped: homeController.isAlarmServiceStopped,
+                targetError: homeController.alarmServiceError,
+                alarmName: homeController.firingAlarm?.name,
+                alarmTime: homeController.firingAlarm?.time,
+                isStopping: homeController.isStopping,
+                stopErrors: homeController.stopErrors,
+              ),
             // The clock is the title: the largest element on the
             // screen, with the settings action kept out of its way.
             Padding(
