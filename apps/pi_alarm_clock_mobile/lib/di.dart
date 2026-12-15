@@ -104,7 +104,8 @@ void setupDependencies() {
   );
 
   _container.registerFactory<DeviceOptionsController>(
-    (c) => DeviceOptionsController(c.resolve<DevicesApi>()),
+    (c) =>
+        DeviceOptionsController(c.resolve<DevicesApi>(), c.resolve<BoardApi>()),
   );
 
   _container.registerFactory<DevicesApi>(

@@ -18,6 +18,8 @@ import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_stati
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_groups_response.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../helpers/stub_board_api.dart';
+
 class _FakeAlarmApi implements AlarmApi {
   @override
   Future<List<Alarm>> getAlarms() => Future.value([]);
@@ -89,6 +91,7 @@ Future<AlarmEditorController> _pumpSheet(
 
   final devices = DeviceOptionsController(
     _FakeDevicesApi()..kasaResponse = kasaResponse,
+    StubBoardApi(),
   );
 
   await tester.pumpWidget(
@@ -177,7 +180,10 @@ void main() {
   });
 
   testWidgets('a failed load shows an inline retry', (tester) async {
-    final devices = DeviceOptionsController(_FailingDevicesApi());
+    final devices = DeviceOptionsController(
+      _FailingDevicesApi(),
+      StubBoardApi(),
+    );
     final editor =
         AlarmEditorController(
             AlarmController(AlarmRepository(api: _FakeAlarmApi())),

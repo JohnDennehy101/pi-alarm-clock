@@ -22,6 +22,7 @@ import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_groups_r
 import 'package:provider/provider.dart';
 
 import '../../../helpers/haptic_feedback.dart';
+import '../../../helpers/stub_board_api.dart';
 
 class _FakeAlarmApi implements AlarmApi {
   _FakeAlarmApi(this.saveError);
@@ -99,7 +100,7 @@ Future<void> _pumpFormWithEditor(
       providers: [
         ChangeNotifierProvider<AlarmController>.value(value: alarmController),
         ChangeNotifierProvider<DeviceOptionsController>.value(
-          value: DeviceOptionsController(_FakeDevicesApi()),
+          value: DeviceOptionsController(_FakeDevicesApi(), StubBoardApi()),
         ),
         ChangeNotifierProvider<AlarmEditorController>.value(value: editor),
       ],
@@ -131,7 +132,7 @@ Future<AlarmEditorController> _pumpForm(
       providers: [
         ChangeNotifierProvider<AlarmController>.value(value: alarmController),
         ChangeNotifierProvider<DeviceOptionsController>.value(
-          value: DeviceOptionsController(_FakeDevicesApi()),
+          value: DeviceOptionsController(_FakeDevicesApi(), StubBoardApi()),
         ),
         ChangeNotifierProvider<AlarmEditorController>.value(value: editor),
       ],

@@ -47,7 +47,7 @@
 
 ## 4. Per-alarm presets visible at both ends
 
-- [ ] 4.1 Add a preset list read to `DeviceOptionsController` through
+- [x] 4.1 Add a preset list read to `DeviceOptionsController` through
       the board feature's existing list-presets endpoint and model,
       with loading, error, and empty states. Verify with controller
       tests (`test/features/alarms/application/

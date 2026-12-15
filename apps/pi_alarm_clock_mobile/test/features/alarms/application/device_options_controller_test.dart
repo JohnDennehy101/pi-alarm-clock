@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/device_options_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_device.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_devices_response.dart';
@@ -10,6 +12,8 @@ import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plug.d
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_stations_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_groups_response.dart';
+
+import '../../../helpers/stub_board_api.dart';
 
 /// Fake [DevicesApi] whose Kasa/Chromecast loads can be made to fail or
 /// return empty lists; the Sonos/Hue methods are never exercised here.
@@ -54,6 +58,28 @@ class _FakeDevicesApi implements DevicesApi {
       throw UnimplementedError();
 }
 
+/// Fake board API exercising only the preset-list endpoint, so the
+/// preset load can be made to fail or return an empty list while any
+/// other board call fails loudly.
+class _FakeBoardApi extends StubBoardApi {
+  BoardPresetListResponse presetResponse = const BoardPresetListResponse(
+    presets: [],
+  );
+
+  Object? listPresetsError;
+
+  int listPresetsCalls = 0;
+
+  @override
+  Future<BoardPresetListResponse> listPresets() {
+    listPresetsCalls++;
+    if (listPresetsError != null) {
+      return Future.error(listPresetsError!);
+    }
+    return Future.value(presetResponse);
+  }
+}
+
 void main() {
   group('DeviceOptionsController.loadKasaPlugs', () {
     test('loads discovered plugs', () async {
@@ -76,7 +102,7 @@ void main() {
             ),
           ],
         );
-      final controller = DeviceOptionsController(api);
+      final controller = DeviceOptionsController(api, _FakeBoardApi());
 
       await controller.loadKasaPlugs();
 
@@ -87,7 +113,7 @@ void main() {
 
     test('an empty discovery clears the options without an error', () async {
       final api = _FakeDevicesApi();
-      final controller = DeviceOptionsController(api);
+      final controller = DeviceOptionsController(api, _FakeBoardApi());
 
       await controller.loadKasaPlugs();
 
@@ -97,7 +123,7 @@ void main() {
 
     test('a failed load keeps options empty and records the error', () async {
       final api = _FakeDevicesApi()..kasaError = const HttpException('503');
-      final controller = DeviceOptionsController(api);
+      final controller = DeviceOptionsController(api, _FakeBoardApi());
 
       await controller.loadKasaPlugs();
 
@@ -108,7 +134,7 @@ void main() {
 
     test('a retry after failure reloads the plugs', () async {
       final api = _FakeDevicesApi()..kasaError = const HttpException('503');
-      final controller = DeviceOptionsController(api);
+      final controller = DeviceOptionsController(api, _FakeBoardApi());
 
       await controller.loadKasaPlugs();
       expect(controller.kasaError, isNotNull);
@@ -136,7 +162,7 @@ void main() {
 
     test('a successful load is not repeated without force', () async {
       final api = _FakeDevicesApi();
-      final controller = DeviceOptionsController(api);
+      final controller = DeviceOptionsController(api, _FakeBoardApi());
 
       await controller.loadKasaPlugs();
       await controller.loadKasaPlugs();
@@ -162,7 +188,7 @@ void main() {
             ),
           ],
         );
-      final controller = DeviceOptionsController(api);
+      final controller = DeviceOptionsController(api, _FakeBoardApi());
 
       await controller.loadChromecastDevices();
 
@@ -174,7 +200,7 @@ void main() {
 
     test('an empty discovery clears the options without an error', () async {
       final api = _FakeDevicesApi();
-      final controller = DeviceOptionsController(api);
+      final controller = DeviceOptionsController(api, _FakeBoardApi());
 
       await controller.loadChromecastDevices();
 
@@ -185,7 +211,7 @@ void main() {
     test('a failed load keeps options empty and records the error', () async {
       final api = _FakeDevicesApi()
         ..chromecastError = const HttpException('503');
-      final controller = DeviceOptionsController(api);
+      final controller = DeviceOptionsController(api, _FakeBoardApi());
 
       await controller.loadChromecastDevices();
 
@@ -196,7 +222,7 @@ void main() {
 
     test('a successful load is not repeated without force', () async {
       final api = _FakeDevicesApi();
-      final controller = DeviceOptionsController(api);
+      final controller = DeviceOptionsController(api, _FakeBoardApi());
 
       await controller.loadChromecastDevices();
       await controller.loadChromecastDevices();
@@ -222,7 +248,7 @@ void main() {
           ),
         ],
       );
-    final controller = DeviceOptionsController(api);
+    final controller = DeviceOptionsController(api, _FakeBoardApi());
 
     await controller.loadKasaPlugs();
     await controller.loadChromecastDevices();
@@ -230,5 +256,87 @@ void main() {
     expect(controller.kasaError, isNotNull);
     expect(controller.chromecastDevices.single.id, 'cast-1');
     expect(controller.chromecastError, isNull);
+  });
+
+  group('DeviceOptionsController.loadBoardPresets', () {
+    test('loads the preset list', () async {
+      final api = _FakeBoardApi()
+        ..presetResponse = const BoardPresetListResponse(
+          presets: [
+            BoardPreset(
+              name: 'interleaved',
+              order: ['weather', 'bus.map'],
+              builtIn: true,
+            ),
+            BoardPreset(name: 'commute', order: ['bus.map'], builtIn: false),
+          ],
+        );
+      final controller = DeviceOptionsController(_FakeDevicesApi(), api);
+
+      await controller.loadBoardPresets();
+
+      expect(controller.boardPresets.map((preset) => preset.name), [
+        'interleaved',
+        'commute',
+      ]);
+      expect(controller.boardPresetsError, isNull);
+      expect(controller.isLoadingBoardPresets, isFalse);
+    });
+
+    test('a failed load reports the error without throwing', () async {
+      final api = _FakeBoardApi()
+        ..listPresetsError = const HttpException('503');
+      final controller = DeviceOptionsController(_FakeDevicesApi(), api);
+
+      await controller.loadBoardPresets();
+
+      expect(controller.boardPresets, isEmpty);
+      expect(controller.boardPresetsError, contains('503'));
+      expect(controller.isLoadingBoardPresets, isFalse);
+    });
+
+    test('an empty preset list is surfaced as empty, not an error', () async {
+      final controller = DeviceOptionsController(
+        _FakeDevicesApi(),
+        _FakeBoardApi(),
+      );
+
+      await controller.loadBoardPresets();
+
+      expect(controller.boardPresets, isEmpty);
+      expect(controller.boardPresetsError, isNull);
+      expect(controller.isLoadingBoardPresets, isFalse);
+    });
+
+    test('a successful load is not repeated without force', () async {
+      final api = _FakeBoardApi();
+      final controller = DeviceOptionsController(_FakeDevicesApi(), api);
+
+      await controller.loadBoardPresets();
+      await controller.loadBoardPresets();
+
+      expect(api.listPresetsCalls, 1);
+
+      await controller.loadBoardPresets(force: true);
+
+      expect(api.listPresetsCalls, 2);
+    });
+
+    test('a retry after failure reloads the presets', () async {
+      final api = _FakeBoardApi()
+        ..listPresetsError = const HttpException('503');
+      final controller = DeviceOptionsController(_FakeDevicesApi(), api);
+
+      await controller.loadBoardPresets();
+      expect(controller.boardPresetsError, isNotNull);
+
+      api.listPresetsError = null;
+
+      await controller.loadBoardPresets();
+
+      expect(api.listPresetsCalls, 2);
+      expect(controller.boardPresetsError, isNull);
+      expect(controller.boardPresets, isEmpty);
+    });
   });
 }
