@@ -26,6 +26,13 @@ class ServicesApiService implements ServicesApi {
 
   final ApiClient _apiClient;
 
+  // The display-board handler runs synchronously through cast connect
+  // retries and a cold video encode, work that can outlast the client's
+  // default request timeout. Waiting it out keeps the app from reporting
+  // failure for a board that still displays; a timed-out server keeps
+  // working and caches its result, so an immediate retry succeeds.
+  static const _displayBoardTimeout = Duration(seconds: 60);
+
   // Sonos
 
   @override
@@ -246,6 +253,7 @@ class ServicesApiService implements ServicesApi {
         'boardIntro': boardIntro,
         'sessionStart': sessionStart,
       },
+      timeout: _displayBoardTimeout,
     );
 
     return ChromecastDisplayResponse.fromJson(_parseObject(response));

@@ -7,23 +7,29 @@ import 'package:pi_alarm_clock_mobile/features/services/infra/services_api_servi
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
 
 class _RecordedRequest {
-  const _RecordedRequest(this.method, this.endpoint, this.body);
+  const _RecordedRequest(this.method, this.endpoint, this.body, {this.timeout});
 
   final String method;
   final String endpoint;
   final Map<String, dynamic>? body;
+  final Duration? timeout;
 
   @override
   bool operator ==(Object other) {
     return other is _RecordedRequest &&
         other.method == method &&
         other.endpoint == endpoint &&
+        other.timeout == timeout &&
         _bodiesEqual(other.body, body);
   }
 
   @override
-  int get hashCode =>
-      Object.hash(method, endpoint, Object.hashAll(body?.entries ?? []));
+  int get hashCode => Object.hash(
+    method,
+    endpoint,
+    timeout,
+    Object.hashAll(body?.entries ?? []),
+  );
 
   static bool _bodiesEqual(
     Map<String, dynamic>? left,
@@ -51,7 +57,7 @@ class _RecordingApiClient extends ApiClient {
 
   @override
   Future<http.Response> get(String endpoint, {Duration? timeout}) async {
-    requests.add(_RecordedRequest('GET', endpoint, null));
+    requests.add(_RecordedRequest('GET', endpoint, null, timeout: timeout));
     return response;
   }
 
@@ -61,7 +67,7 @@ class _RecordingApiClient extends ApiClient {
     Map<String, dynamic> body, {
     Duration? timeout,
   }) async {
-    requests.add(_RecordedRequest('POST', endpoint, body));
+    requests.add(_RecordedRequest('POST', endpoint, body, timeout: timeout));
     return response;
   }
 
@@ -71,7 +77,7 @@ class _RecordingApiClient extends ApiClient {
     Map<String, dynamic> body, {
     Duration? timeout,
   }) async {
-    requests.add(_RecordedRequest('PUT', endpoint, body));
+    requests.add(_RecordedRequest('PUT', endpoint, body, timeout: timeout));
     return response;
   }
 }
@@ -462,14 +468,14 @@ void main() {
       );
 
       expect(api.requests, [
-        const _RecordedRequest('POST', '/api/v1/devices/chromecast/display', {
+        _RecordedRequest('POST', '/api/v1/devices/chromecast/display', {
           'deviceId': 'cc-1',
           'windowMinutes': 30,
           'stopNumber': '12',
           'boardTimeline': 'timeline json',
           'boardIntro': 'intro',
           'sessionStart': '07:00',
-        }),
+        }, timeout: const Duration(seconds: 60)),
       ]);
       expect(result.deviceId, 'cc-1');
       expect(result.windowMinutes, 30);
@@ -502,6 +508,22 @@ void main() {
         expect(result.sessionStart, '');
       },
     );
+
+    test('displayChromecast outlives the default request timeout', () async {
+      final api = _RecordingApiClient(
+        body: {
+          'message': 'Board displayed on Chromecast',
+          'deviceId': 'cc-1',
+          'windowMinutes': 1,
+          'sessionStart': '',
+        },
+      );
+      final service = ServicesApiService(api);
+
+      await service.displayChromecast();
+
+      expect(api.requests.single.timeout, const Duration(seconds: 60));
+    });
 
     test('stopChromecast POSTs the device id', () async {
       final api = _RecordingApiClient(
