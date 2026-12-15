@@ -405,6 +405,67 @@ void main() {
     },
   );
 
+  testWidgets(
+    'editing a grouped view opens the dialog per full view name and dispatches the acknowledged timing',
+    (tester) async {
+      final api = _FakeBoardApi()
+        ..timelineResponse = _timeline(
+          views: const {
+            'bus.map': BoardViewSettings(
+              durationSeconds: 60,
+              refreshSeconds: 120,
+              kind: 'bus',
+            ),
+            'weather': _weather,
+          },
+          order: const ['bus.map', 'weather'],
+        )
+        ..acknowledgedViewUpdate = _timeline(
+          views: const {
+            'bus.map': BoardViewSettings(
+              durationSeconds: 45,
+              refreshSeconds: 150,
+              kind: 'bus',
+            ),
+            'weather': _weather,
+          },
+          order: const ['bus.map', 'weather'],
+        );
+      await _pumpScreen(tester, api);
+
+      // The grouped list shows the short tile name, but the edit
+      // action is still per full view.
+      expect(find.text('Map'), findsOneWidget);
+      expect(find.text('Bus'), findsOneWidget);
+      await tester.tap(find.byTooltip('Edit bus.map'));
+      await tester.pumpAndSettle();
+
+      // The dialog names the full view, not the tile's short name.
+      expect(find.text('Edit bus.map'), findsOneWidget);
+      expect(find.text('Edit Map'), findsNothing);
+
+      // The 60s/120s timing opens on the matching common values;
+      // changing only the duration dispatches the dialog's
+      // acknowledged timing under the full view name.
+      final dialog = find.byType(AlertDialog);
+      expect(find.text('1 minute'), findsOneWidget);
+      expect(find.text('2 minutes'), findsOneWidget);
+      await _pickDropdown(tester, dialog, 0, '5 minutes');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(api.updateViewCalls, 1);
+      expect(api.lastUpdatedView, 'bus.map');
+      expect(api.lastDurationRequested, 300);
+      expect(api.lastRefreshRequested, 120);
+
+      // The tile settles on the values the server acknowledged, and
+      // the acknowledged edit is confirmed by a transient message.
+      expect(find.text('bus · 45s every 150s'), findsOneWidget);
+      expect(find.text('bus.map updated'), findsOneWidget);
+    },
+  );
+
   testWidgets('a custom timing saves when valid', (tester) async {
     final api = _FakeBoardApi();
     await _pumpScreen(tester, api);

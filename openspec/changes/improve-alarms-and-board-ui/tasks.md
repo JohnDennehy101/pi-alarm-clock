@@ -41,7 +41,7 @@
       titles), header rows cannot be dragged, and dragging an item
       across a header boundary still dispatches the correct flat
       order through `onReorder`
-- [ ] 3.2 Keep the edit dialog consistent with the grouped list.
+- [x] 3.2 Keep the edit dialog consistent with the grouped list.
       Verify with widget tests: the edit dialog still opens per view
       and saving dispatches the acknowledged timing as before
 
