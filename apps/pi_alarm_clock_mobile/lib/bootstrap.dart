@@ -19,8 +19,12 @@ Widget bootstrap() {
   final startupService = resolve<StartupService>();
   final pairingService = resolve<PairingService>();
 
-  final homeController = resolve<HomeController>()..load();
-  final alarmController = resolve<AlarmController>()..load();
+  // The initial loads do not start here: the ApiClient has no server
+  // base URL until the startup gate runs StartupService.initialise().
+  // The gate triggers both loads once initialise() returns the
+  // overview destination.
+  final homeController = resolve<HomeController>();
+  final alarmController = resolve<AlarmController>();
 
   // The firing tick re-evaluates HomeController's cached alarm list;
   // without this push, alarms saved on the alarms tab would never
