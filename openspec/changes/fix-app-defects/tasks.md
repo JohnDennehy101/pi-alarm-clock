@@ -108,7 +108,7 @@
       tests: a successful revoke shows the confirmation and refreshes
       the list, a failed revoke shows the error, and revoking the
       device in use explains the sign-out on the way to pairing
-- [ ] 6.2 Make the calendar config parse treat a missing `entries` list
+- [x] 6.2 Make the calendar config parse treat a missing `entries` list
       as empty (hardens bug 7 against older servers). Verify with unit
       tests: a config payload without `entries` parses to an empty
       list

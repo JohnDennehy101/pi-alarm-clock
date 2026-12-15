@@ -36,7 +36,8 @@ class CalendarConfigSettings {
       ),
       grid: json['grid'] as String,
       adventImages: json['adventImages'] as String,
-      entries: (json['entries'] as List<dynamic>)
+      // Older servers omit `entries` entirely; treat that as empty.
+      entries: (json['entries'] as List<dynamic>? ?? const <dynamic>[])
           .map((entry) => CalendarEntry.fromJson(entry as Map<String, dynamic>))
           .toList(),
       adventActive: (json['adventActive'] as List<dynamic>?)?.cast<String>(),
