@@ -2,7 +2,7 @@
 
 ## 1. Server contract fixes
 
-- [ ] 1.1 Make `chromecastDeviceID` in `server/internal/api/chromecast.go`
+- [x] 1.1 Make `chromecastDeviceID` in `server/internal/api/chromecast.go`
       fall back to the first discovered device before rejecting with
       "deviceId is required", rejecting only when no device is
       discovered (fixes bugs 1 and 5). Verify with server tests: a stop
