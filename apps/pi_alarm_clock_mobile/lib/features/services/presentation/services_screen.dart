@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/services/application/services_controller.dart';
@@ -12,6 +13,7 @@ import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/sto
 import 'package:pi_alarm_clock_mobile/widgets/shared/confirm_destructive.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/success_snack.dart';
 
 /// The services screen: one collapsible section per connected
 /// service, each rendering its own status, last error, and
@@ -66,7 +68,8 @@ class _ServicesScreenState extends State<ServicesScreen> {
       ServiceSectionIds.all.contains(sectionId) ? sectionId : null;
 
   /// Confirms the composed stop and dispatches only when the
-  /// confirmation is given.
+  /// confirmation is given; the haptic fires as the stop calls
+  /// dispatch.
   Future<void> _confirmStopAll() async {
     final controller = context.read<ServicesController>();
 
@@ -77,7 +80,74 @@ class _ServicesScreenState extends State<ServicesScreen> {
       message: 'Every connected service will be stopped.',
       confirmLabel: 'Stop all',
     );
-    if (confirmed) await controller.stopAll();
+    if (!confirmed) return;
+
+    HapticFeedback.mediumImpact();
+    await controller.stopAll();
+  }
+
+  /// Re-runs the composed stop without the confirmation; the haptic
+  /// fires as the stop calls dispatch.
+  void _retryStopAll() {
+    HapticFeedback.mediumImpact();
+    context.read<ServicesController>().stopAll();
+  }
+
+  /// Stops the selected Sonos group; the haptic fires as the stop
+  /// call dispatches.
+  void _stopSonos() {
+    HapticFeedback.mediumImpact();
+    context.read<ServicesController>().stopSonosGroup();
+  }
+
+  /// Stops the board on the Chromecast; the haptic fires as the stop
+  /// call dispatches.
+  void _stopChromecastBoard() {
+    HapticFeedback.mediumImpact();
+    context.read<ServicesController>().stopChromecastBoard();
+  }
+
+  /// Stops the server audio service; the haptic fires as the stop
+  /// call dispatches.
+  void _stopAudio() {
+    HapticFeedback.mediumImpact();
+    context.read<ServicesController>().stopAudio();
+  }
+
+  /// Sets the selected group's volume and confirms the volume the
+  /// server acknowledged.
+  Future<void> _setSonosGroupVolume(int volume) async {
+    final controller = context.read<ServicesController>();
+
+    final set = await controller.setSonosGroupVolume(volume);
+
+    if (set && mounted) {
+      showSuccessSnack(context, 'Volume updated');
+    }
+  }
+
+  /// Sets the lights' brightness and confirms the brightness the
+  /// server acknowledged.
+  Future<void> _setHueBrightness(int brightness) async {
+    final controller = context.read<ServicesController>();
+
+    final set = await controller.setHueBrightness(brightness);
+
+    if (set && mounted) {
+      showSuccessSnack(context, 'Brightness updated');
+    }
+  }
+
+  /// Sets the audio volume and confirms the volume the server
+  /// acknowledged.
+  Future<void> _setAudioVolume(int volume) async {
+    final controller = context.read<ServicesController>();
+
+    final set = await controller.setAudioVolume(volume);
+
+    if (set && mounted) {
+      showSuccessSnack(context, 'Volume updated');
+    }
   }
 
   void _toggleSection(String sectionId) {
@@ -113,7 +183,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
                   // same calls, independent of any fire window.
                   StopAllControl(
                     onStopAll: _confirmStopAll,
-                    onRetry: controller.stopAll,
+                    onRetry: _retryStopAll,
                     isStopping: controller.isStoppingAll,
                     errors: controller.stopAllErrors,
                     onDismissError: controller.dismissStopAllError,
@@ -136,8 +206,8 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     onSelectGroup: controller.selectSonosGroup,
                     onPlayRadio: controller.playSonosRadio,
                     onPlayStream: controller.playSonosStream,
-                    onStop: controller.stopSonosGroup,
-                    onVolumeChanged: controller.setSonosGroupVolume,
+                    onStop: _stopSonos,
+                    onVolumeChanged: _setSonosGroupVolume,
                     isExpanded: _expandedSection == ServiceSectionIds.sonos,
                     onHeaderTap: () => _toggleSection(ServiceSectionIds.sonos),
                   ),
@@ -154,7 +224,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     controlError: controller.hueControlError,
                     onLightsOn: controller.turnHueLightsOn,
                     onLightsOff: controller.turnHueLightsOff,
-                    onBrightnessChanged: controller.setHueBrightness,
+                    onBrightnessChanged: _setHueBrightness,
                     isExpanded: _expandedSection == ServiceSectionIds.hue,
                     onHeaderTap: () => _toggleSection(ServiceSectionIds.hue),
                   ),
@@ -185,7 +255,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     onRediscover: controller.rediscoverChromecast,
                     controlError: controller.chromecastControlError,
                     onDisplayBoard: controller.displayChromecastBoard,
-                    onStopBoard: controller.stopChromecastBoard,
+                    onStopBoard: _stopChromecastBoard,
                     isExpanded:
                         _expandedSection == ServiceSectionIds.chromecast,
                     onHeaderTap: () =>
@@ -201,8 +271,8 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     volume: controller.audioVolume,
                     controlError: controller.audioControlError,
                     onPlayStation: controller.playAudioRadio,
-                    onStop: controller.stopAudio,
-                    onVolumeChanged: controller.setAudioVolume,
+                    onStop: _stopAudio,
+                    onVolumeChanged: _setAudioVolume,
                     isExpanded: _expandedSection == ServiceSectionIds.audio,
                     onHeaderTap: () => _toggleSection(ServiceSectionIds.audio),
                   ),

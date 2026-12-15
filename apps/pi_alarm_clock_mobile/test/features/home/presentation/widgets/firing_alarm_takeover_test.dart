@@ -5,14 +5,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/firing_alarm_takeover.dart';
 
+import '../../../../helpers/haptic_feedback.dart';
+
 /// Hosts [FiringAlarmTakeover] with mutable per-target state so the
 /// tests can drive a stop, a failure, or a success and see the
 /// takeover update.
 class _Harness extends StatefulWidget {
-  const _Harness({required this.stopTargets, this.onDispatch});
+  const _Harness({required this.stopTargets, this.onDispatch, this.onMainStop});
 
   final List<AlarmStopTarget> stopTargets;
   final void Function(AlarmStopTarget target)? onDispatch;
+  final VoidCallback? onMainStop;
 
   @override
   State<_Harness> createState() => _HarnessState();
@@ -36,7 +39,7 @@ class _HarnessState extends State<_Harness> {
     return MaterialApp(
       home: Scaffold(
         body: FiringAlarmTakeover(
-          onStop: () {},
+          onStop: () => widget.onMainStop?.call(),
           stopTargets: widget.stopTargets,
           onStopTarget: _stop,
           isTargetStopping: (target) => false,
@@ -54,9 +57,14 @@ Future<_HarnessState> _pumpHarness(
   WidgetTester tester, {
   required List<AlarmStopTarget> stopTargets,
   void Function(AlarmStopTarget target)? onDispatch,
+  VoidCallback? onMainStop,
 }) async {
   await tester.pumpWidget(
-    _Harness(stopTargets: stopTargets, onDispatch: onDispatch),
+    _Harness(
+      stopTargets: stopTargets,
+      onDispatch: onDispatch,
+      onMainStop: onMainStop,
+    ),
   );
   await tester.pump();
 
@@ -191,4 +199,38 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'the stop controls give haptic feedback as the stop calls dispatch',
+    (tester) async {
+      final haptics = recordHapticFeedback(tester);
+
+      var mainStops = 0;
+      final dispatched = <AlarmStopTarget>[];
+      await _pumpHarness(
+        tester,
+        stopTargets: allTargets,
+        onDispatch: dispatched.add,
+        onMainStop: () => mainStops++,
+      );
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Stop alarm'));
+      await tester.pump();
+
+      expect(mainStops, 1);
+      expect(haptics, ['HapticFeedbackType.mediumImpact']);
+
+      await tester.tap(find.text('Stop individual services'));
+      await tester.pump();
+
+      await tapRowStop(tester, 'Audio');
+
+      // Every stop control gives the feedback as it dispatches.
+      expect(haptics, [
+        'HapticFeedbackType.mediumImpact',
+        'HapticFeedbackType.mediumImpact',
+      ]);
+      expect(dispatched, [audio]);
+    },
+  );
 }

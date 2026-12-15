@@ -10,6 +10,7 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/confirm_destructive.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/success_snack.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
 /// The board screen: the timeline's views with content editing and
@@ -88,7 +89,7 @@ class _BoardScreenState extends State<BoardScreen> {
                         TimelineViewsSection(
                           order: timeline.order,
                           views: timeline.views,
-                          onReorder: controller.setOrder,
+                          onReorder: _reorderViews,
                           onEditView: (view, settings) =>
                               _editView(view, settings),
                         ),
@@ -97,10 +98,10 @@ class _BoardScreenState extends State<BoardScreen> {
                         const SizedBox(height: 12),
                         PresetsSection(
                           presets: timeline.presets,
-                          onApply: controller.applyPreset,
-                          onUpdate: controller.updatePreset,
+                          onApply: _applyPreset,
+                          onUpdate: _updatePreset,
                           onDelete: (name) => _confirmDeletePreset(name),
-                          onSaveAs: controller.savePreset,
+                          onSaveAs: _savePreset,
                         ),
                       ],
                     ),
@@ -112,16 +113,61 @@ class _BoardScreenState extends State<BoardScreen> {
   }
 
   /// Confirms deleting the [name] preset and dispatches only when
-  /// the confirmation is given.
+  /// the confirmation is given; the acknowledged delete is confirmed
+  /// by a transient message.
   Future<void> _confirmDeletePreset(String name) async {
     final controller = context.read<BoardController>();
 
     final confirmed = await confirmDestructive(context, 'preset "$name"');
-    if (confirmed) await controller.deletePreset(name);
+    if (!confirmed) return;
+
+    if (await controller.deletePreset(name) && mounted) {
+      showSuccessSnack(context, 'Preset deleted');
+    }
+  }
+
+  /// Applies [name]'s order and confirms the acknowledged result.
+  Future<void> _applyPreset(String name) async {
+    final controller = context.read<BoardController>();
+
+    if (await controller.applyPreset(name) && mounted) {
+      showSuccessSnack(context, 'Preset applied');
+    }
+  }
+
+  /// Saves the current order into [name] and confirms the
+  /// acknowledged result.
+  Future<void> _updatePreset(String name) async {
+    final controller = context.read<BoardController>();
+
+    if (await controller.updatePreset(name) && mounted) {
+      showSuccessSnack(context, 'Preset updated');
+    }
+  }
+
+  /// Saves the current order as a new preset named [name] and
+  /// confirms the acknowledged result.
+  Future<void> _savePreset(String name) async {
+    final controller = context.read<BoardController>();
+
+    if (await controller.savePreset(name) && mounted) {
+      showSuccessSnack(context, 'Preset saved');
+    }
+  }
+
+  /// Dispatches the dragged order and confirms the order the server
+  /// acknowledged.
+  Future<void> _reorderViews(List<String> order) async {
+    final controller = context.read<BoardController>();
+
+    if (await controller.setOrder(order) && mounted) {
+      showSuccessSnack(context, 'Order updated');
+    }
   }
 
   /// Edits one view's timing through a dialog and dispatches the
-  /// values the dialog acknowledged.
+  /// values the dialog acknowledged; the acknowledged edit is
+  /// confirmed by a transient message.
   Future<void> _editView(String view, BoardViewSettings settings) async {
     final controller = context.read<BoardController>();
 
@@ -133,15 +179,20 @@ class _BoardScreenState extends State<BoardScreen> {
 
     if (values == null) return;
 
-    await controller.updateView(
+    final updated = await controller.updateView(
       view,
       durationSeconds: values.durationSeconds,
       refreshSeconds: values.refreshSeconds,
     );
+
+    if (updated && mounted) {
+      showSuccessSnack(context, '$view updated');
+    }
   }
 
   /// Replaces the intro through a dialog: one line per entered row,
-  /// an empty field clears the intro.
+  /// an empty field clears the intro. The acknowledged edit is
+  /// confirmed by a transient message.
   Future<void> _editIntro() async {
     final controller = context.read<BoardController>();
 
@@ -153,7 +204,9 @@ class _BoardScreenState extends State<BoardScreen> {
 
     if (lines == null) return;
 
-    await controller.setIntro(lines);
+    if (await controller.setIntro(lines) && mounted) {
+      showSuccessSnack(context, 'Intro updated');
+    }
   }
 }
 

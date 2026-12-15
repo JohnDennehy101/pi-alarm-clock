@@ -70,7 +70,8 @@ class BoardController extends ChangeNotifier {
   }
 
   /// Update one view's timing and settle on the acknowledged timeline.
-  Future<void> updateView(
+  /// Returns true when the server acknowledged the edit.
+  Future<bool> updateView(
     String view, {
     int? durationSeconds,
     int? refreshSeconds,
@@ -85,68 +86,84 @@ class BoardController extends ChangeNotifier {
   }
 
   /// Set the view order and settle on the order the server
-  /// acknowledged, not the dragged one.
-  Future<void> setOrder(List<String> views) {
+  /// acknowledged, not the dragged one. Returns true when the server
+  /// acknowledged the edit.
+  Future<bool> setOrder(List<String> views) {
     return _runTimelineEdit(() => _boardApi.setTimelineOrder(views));
   }
 
-  /// Set the timeline order to a named preset.
-  Future<void> applyPreset(String presetName) {
+  /// Set the timeline order to a named preset. Returns true when the
+  /// server acknowledged the edit.
+  Future<bool> applyPreset(String presetName) {
     return _runTimelineEdit(() => _boardApi.setTimelinePresetOrder(presetName));
   }
 
-  /// Replace the intro lines; an empty list clears them.
-  Future<void> setIntro(List<String> intro) {
+  /// Replace the intro lines; an empty list clears them. Returns true
+  /// when the server acknowledged the edit.
+  Future<bool> setIntro(List<String> intro) {
     return _runTimelineEdit(() => _boardApi.setTimelineIntro(intro));
   }
 
-  /// Save the current view order as a named preset.
-  Future<void> savePreset(String name) async {
+  /// Save the current view order as a named preset. Returns true when
+  /// the server acknowledged the save.
+  Future<bool> savePreset(String name) async {
     final order = _timeline?.order;
-    if (order == null) return;
+    if (order == null) return false;
 
-    await _runPresetChange(() => _boardApi.createPreset(name, order));
+    return _runPresetChange(() => _boardApi.createPreset(name, order));
   }
 
-  /// Save the current view order into an existing preset.
-  Future<void> updatePreset(String name) async {
+  /// Save the current view order into an existing preset. Returns true
+  /// when the server acknowledged the update.
+  Future<bool> updatePreset(String name) async {
     final order = _timeline?.order;
-    if (order == null) return;
+    if (order == null) return false;
 
-    await _runPresetChange(() => _boardApi.updatePreset(name, order));
+    return _runPresetChange(() => _boardApi.updatePreset(name, order));
   }
 
-  Future<void> deletePreset(String name) {
+  /// Delete a preset. Returns true when the server acknowledged the
+  /// delete.
+  Future<bool> deletePreset(String name) {
     return _runPresetChange(() => _boardApi.deletePreset(name));
   }
 
   /// Runs a timeline mutation and adopts the acknowledged timeline
-  /// it answers with.
-  Future<void> _runTimelineEdit(
+  /// it answers with. Returns true when the server acknowledged it.
+  Future<bool> _runTimelineEdit(
     Future<BoardTimelineResponse> Function() edit,
   ) async {
+    var acknowledged = true;
+
     try {
       _timeline = await edit();
       _actionError = null;
     } catch (error) {
       _actionError = error;
+      acknowledged = false;
     }
 
     notifyListeners();
+    return acknowledged;
   }
 
   /// Runs a preset mutation and reloads the timeline so the preset
   /// list reflects the server's acknowledged state — create and
   /// update answer with the preset alone, and delete with nothing.
-  Future<void> _runPresetChange(Future<void> Function() change) async {
+  /// Returns true when the server acknowledged the change.
+  Future<bool> _runPresetChange(Future<void> Function() change) async {
+    var acknowledged = true;
+
     try {
       await change();
       _timeline = await _boardApi.getTimeline();
       _actionError = null;
     } catch (error) {
       _actionError = error;
+      acknowledged = false;
     }
 
     notifyListeners();
+    return acknowledged;
   }
 }

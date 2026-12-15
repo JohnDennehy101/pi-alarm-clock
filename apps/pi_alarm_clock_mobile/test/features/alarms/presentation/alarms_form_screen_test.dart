@@ -19,6 +19,8 @@ import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_stati
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_groups_response.dart';
 import 'package:provider/provider.dart';
 
+import '../../../helpers/haptic_feedback.dart';
+
 class _FakeAlarmApi implements AlarmApi {
   _FakeAlarmApi(this.saveError);
 
@@ -57,10 +59,10 @@ class _FakeDevicesApi implements DevicesApi {
   Future<SonosGroupsResponse> getSonosGroups() => throw UnimplementedError();
 }
 
-/// Pumps the new-alarm form with every provider the screen reads and a
-/// valid editor state, then saves and returns the editor so tests can
-/// assert on the mapped error.
-Future<AlarmEditorController> _pumpFormAndSave(
+/// Pumps the new-alarm form with every provider the screen reads and
+/// a valid editor state, returning the editor so tests can assert on
+/// the mapped save error.
+Future<AlarmEditorController> _pumpForm(
   WidgetTester tester, {
   required Object saveError,
 }) async {
@@ -87,6 +89,17 @@ Future<AlarmEditorController> _pumpFormAndSave(
     ),
   );
   await tester.pumpAndSettle();
+
+  return editor;
+}
+
+/// Pumps the form, saves it, and returns the editor so tests can
+/// assert on the mapped error.
+Future<AlarmEditorController> _pumpFormAndSave(
+  WidgetTester tester, {
+  required Object saveError,
+}) async {
+  final editor = await _pumpForm(tester, saveError: saveError);
 
   await tester.tap(find.text('Create alarm'));
   await tester.pumpAndSettle();
@@ -122,5 +135,23 @@ void main() {
 
     expect(editor.saveError?.section, AlarmEditorSection.form);
     expect(find.text('alarm volume must be between 0 and 100'), findsOneWidget);
+  });
+
+  testWidgets('saving gives haptic feedback as the save dispatches', (
+    tester,
+  ) async {
+    final haptics = recordHapticFeedback(tester);
+    await _pumpForm(
+      tester,
+      saveError: HttpException(
+        'API request failed (500): server rejected the save',
+      ),
+    );
+
+    await tester.tap(find.text('Create alarm'));
+    await tester.pumpAndSettle();
+
+    // The haptic fires as the save dispatches.
+    expect(haptics, ['HapticFeedbackType.mediumImpact']);
   });
 }

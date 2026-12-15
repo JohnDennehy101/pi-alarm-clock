@@ -199,7 +199,8 @@ class _FakeBoardApi implements BoardApi {
 }
 
 /// Pumps the board screen on a tall viewport so every section is
-/// visible without scrolling.
+/// visible without scrolling, inside a Scaffold like the app shell
+/// hosts it in.
 Future<void> _pumpScreen(WidgetTester tester, BoardApi api) async {
   tester.view.physicalSize = const Size(1000, 2400);
   tester.view.devicePixelRatio = 1.0;
@@ -208,7 +209,7 @@ Future<void> _pumpScreen(WidgetTester tester, BoardApi api) async {
   await tester.pumpWidget(
     ChangeNotifierProvider<BoardController>.value(
       value: BoardController(api),
-      child: const MaterialApp(home: BoardScreen()),
+      child: MaterialApp(home: Scaffold(body: BoardScreen())),
     ),
   );
   await tester.pumpAndSettle();
@@ -334,6 +335,9 @@ void main() {
       // the requested ones.
       expect(find.text('weather · 40s every 90s'), findsOneWidget);
       expect(find.text('weather · 45s every 99s'), findsNothing);
+
+      // The acknowledged edit is confirmed by a transient message.
+      expect(find.text('weather updated'), findsOneWidget);
     },
   );
 
@@ -403,8 +407,10 @@ void main() {
       expect(api.setOrderCalls, 1);
       expect(api.lastOrder, ['clock', 'news', 'weather']);
 
-      // The list settles on the order the server acknowledged.
+      // The list settles on the order the server acknowledged, and
+      // the acknowledged edit is confirmed by a transient message.
       expect(_renderedOrder(tester), ['news', 'clock', 'weather']);
+      expect(find.text('Order updated'), findsOneWidget);
     },
   );
 
@@ -429,10 +435,12 @@ void main() {
       expect(api.introCalls, 1);
       expect(api.lastIntro, ['please', 'and thanks']);
 
-      // The section settles on the lines the server acknowledged.
+      // The section settles on the lines the server acknowledged, and
+      // the acknowledged edit is confirmed by a transient message.
       expect(find.text('hello'), findsOneWidget);
       expect(find.text('world'), findsOneWidget);
       expect(find.text('Good morning'), findsNothing);
+      expect(find.text('Intro updated'), findsOneWidget);
     },
   );
 
@@ -454,6 +462,9 @@ void main() {
       expect(api.createPresetCalls, 1);
       expect(api.lastCreateName, 'Evening vibes');
       expect(api.lastCreateOrder, ['weather', 'clock', 'news']);
+
+      // The acknowledged save is confirmed by a transient message.
+      expect(find.text('Preset saved'), findsOneWidget);
     },
   );
 
@@ -465,6 +476,9 @@ void main() {
 
     expect(api.presetOrderCalls, 1);
     expect(api.lastPresetOrderName, 'Morning');
+
+    // The acknowledged order is confirmed by a transient message.
+    expect(find.text('Preset applied'), findsOneWidget);
   });
 
   testWidgets('updating a preset dispatches the current order', (tester) async {
@@ -477,6 +491,9 @@ void main() {
     expect(api.updatePresetCalls, 1);
     expect(api.lastUpdateName, 'Evening');
     expect(api.lastUpdateOrder, ['weather', 'clock', 'news']);
+
+    // The acknowledged update is confirmed by a transient message.
+    expect(find.text('Preset updated'), findsOneWidget);
   });
 
   testWidgets('deleting a preset asks confirmation naming the preset; '
@@ -500,6 +517,9 @@ void main() {
 
     expect(api.deletePresetCalls, 1);
     expect(api.lastDeleteName, 'Evening');
+
+    // The acknowledged delete is confirmed by a transient message.
+    expect(find.text('Preset deleted'), findsOneWidget);
   });
 
   testWidgets('cancelling the preset delete confirmation sends no request', (

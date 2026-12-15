@@ -351,10 +351,13 @@ class ServicesController extends ChangeNotifier {
 
   /// Set the selected group's volume and settle on the volume the
   /// server acknowledged, not the requested value — the speakers are
-  /// shared with other household users.
-  Future<void> setSonosGroupVolume(int volume) async {
+  /// shared with other household users. Returns true when the server
+  /// acknowledged the edit.
+  Future<bool> setSonosGroupVolume(int volume) async {
     final groupId = _selectedSonosGroupId;
-    if (groupId == null) return;
+    if (groupId == null) return false;
+
+    var acknowledged = true;
 
     try {
       final response = await _servicesApi.setSonosGroupVolume(groupId, volume);
@@ -362,9 +365,11 @@ class ServicesController extends ChangeNotifier {
       _sonosControlError = null;
     } catch (error) {
       _sonosControlError = error;
+      acknowledged = false;
     }
 
     notifyListeners();
+    return acknowledged;
   }
 
   Future<void> _runSonosControl(
@@ -395,17 +400,22 @@ class ServicesController extends ChangeNotifier {
 
   /// Set the lights' brightness and settle on the brightness the
   /// server acknowledged, not the requested value — the lights are
-  /// shared with other household users.
-  Future<void> setHueBrightness(int brightness) async {
+  /// shared with other household users. Returns true when the server
+  /// acknowledged the edit.
+  Future<bool> setHueBrightness(int brightness) async {
+    var acknowledged = true;
+
     try {
       final response = await _servicesApi.setHueBrightness(brightness);
       _hueBrightness = response.brightness;
       _hueControlError = null;
     } catch (error) {
       _hueControlError = error;
+      acknowledged = false;
     }
 
     notifyListeners();
+    return acknowledged;
   }
 
   Future<void> _runHueControl(
@@ -492,17 +502,22 @@ class ServicesController extends ChangeNotifier {
 
   /// Set the audio volume and settle on the volume the server
   /// acknowledged, not the requested value — the audio is shared
-  /// with other household users.
-  Future<void> setAudioVolume(int volume) async {
+  /// with other household users. Returns true when the server
+  /// acknowledged the edit.
+  Future<bool> setAudioVolume(int volume) async {
+    var acknowledged = true;
+
     try {
       final response = await _servicesApi.setVolume(volume);
       _audioVolume = response.volume;
       _audioControlError = null;
     } catch (error) {
       _audioControlError = error;
+      acknowledged = false;
     }
 
     notifyListeners();
+    return acknowledged;
   }
 
   Future<void> _runAudioControl(Future<Object?> Function() action) async {

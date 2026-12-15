@@ -167,7 +167,8 @@ class _FakeCalendarApi implements CalendarApi {
 }
 
 /// Pumps the calendar screen on a tall viewport so every section is
-/// visible without scrolling.
+/// visible without scrolling, inside a Scaffold like the app shell
+/// hosts it in.
 Future<void> _pumpScreen(WidgetTester tester, CalendarApi api) async {
   tester.view.physicalSize = const Size(1000, 2400);
   tester.view.devicePixelRatio = 1.0;
@@ -176,7 +177,7 @@ Future<void> _pumpScreen(WidgetTester tester, CalendarApi api) async {
   await tester.pumpWidget(
     ChangeNotifierProvider<CalendarController>.value(
       value: CalendarController(api),
-      child: const MaterialApp(home: CalendarScreen()),
+      child: MaterialApp(home: Scaffold(body: CalendarScreen())),
     ),
   );
   await tester.pumpAndSettle();
@@ -402,6 +403,9 @@ void main() {
       expect(find.text('server acknowledged message'), findsOneWidget);
       expect(find.text('my-door.png'), findsNothing);
       expect(find.text('Re-pin entry'), findsOneWidget);
+
+      // The acknowledged edit is confirmed by a transient message.
+      expect(find.text('Entry saved'), findsOneWidget);
     },
   );
 
@@ -461,6 +465,9 @@ void main() {
       expect(find.text('No entry pinned for 2025-12-01'), findsOneWidget);
       expect(find.text('server-door.png'), findsNothing);
       expect(find.text('Delete entry'), findsNothing);
+
+      // The acknowledged delete is confirmed by a transient message.
+      expect(find.text('Entry deleted'), findsOneWidget);
     },
   );
 
@@ -504,6 +511,10 @@ void main() {
       expect(api.assignmentCalls, 2);
       expect(find.text('2025-12-25'), findsOneWidget);
       expect(find.text('door25.png'), findsOneWidget);
+
+      // The acknowledged assignment is confirmed by a transient
+      // message.
+      expect(find.text('Assignment updated'), findsOneWidget);
     },
   );
 

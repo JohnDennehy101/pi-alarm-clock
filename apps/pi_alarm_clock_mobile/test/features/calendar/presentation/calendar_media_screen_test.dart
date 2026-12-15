@@ -203,6 +203,9 @@ void main() {
       // acknowledged, not the requested one.
       expect(find.text(_acknowledgedDirectory), findsOneWidget);
       expect(find.text('media/images/new_directory'), findsNothing);
+
+      // The acknowledged edit is confirmed by a transient message.
+      expect(find.text('Image directory updated'), findsOneWidget);
     },
   );
 

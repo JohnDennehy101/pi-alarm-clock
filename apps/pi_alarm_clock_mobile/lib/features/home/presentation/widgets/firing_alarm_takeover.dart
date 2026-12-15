@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
@@ -7,8 +8,9 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 /// full-width stop control, and expandable per-service rows so a
 /// single service can be stopped on its own. The controller decides
 /// when the takeover ends (every controlled service stopped); this
-/// widget only presents. One tap stops everything, and each failed
-/// service's stop is reported without hiding the others.
+/// widget only presents and gives the haptic feedback. One tap stops
+/// everything, and each failed service's stop is reported without
+/// hiding the others.
 class FiringAlarmTakeover extends StatefulWidget {
   const FiringAlarmTakeover({
     super.key,
@@ -98,7 +100,7 @@ class _FiringAlarmTakeoverState extends State<FiringAlarmTakeover> {
               // The stop control is the dominant element: full-width
               // and tall enough to hit mid-scroll, half asleep.
               FilledButton.icon(
-                onPressed: widget.isStopping ? null : widget.onStop,
+                onPressed: widget.isStopping ? null : _stop,
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(64),
                 ),
@@ -149,6 +151,14 @@ class _FiringAlarmTakeoverState extends State<FiringAlarmTakeover> {
         ),
       ),
     );
+  }
+
+  /// Stops every controlled service; the haptic fires as the stop
+  /// calls dispatch, so the stop registers without looking at the
+  /// screen.
+  void _stop() {
+    HapticFeedback.mediumImpact();
+    widget.onStop();
   }
 }
 
@@ -212,7 +222,14 @@ class _ServiceStopRow extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               else
-                TextButton(onPressed: onStop, child: const Text('Stop')),
+                TextButton(
+                  // The haptic fires as the stop call dispatches.
+                  onPressed: () {
+                    HapticFeedback.mediumImpact();
+                    onStop();
+                  },
+                  child: const Text('Stop'),
+                ),
             ],
           ),
           if (error != null)

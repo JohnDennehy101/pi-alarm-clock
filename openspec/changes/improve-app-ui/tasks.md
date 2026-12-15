@@ -90,7 +90,7 @@
       confirmation naming the target, cancelling sends no request,
       confirming dispatches, and the alarm stop dispatches without any
       confirmation
-- [ ] 6.3 Show a snackbar when an acknowledged mutation succeeds
+- [x] 6.3 Show a snackbar when an acknowledged mutation succeeds
       (board, calendar, services edits), and give haptic feedback on
       alarm toggle, stop controls, and save. Verify with widget tests:
       an acknowledged edit shows the confirmation message alongside the

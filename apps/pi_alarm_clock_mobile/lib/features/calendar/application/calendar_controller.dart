@@ -144,8 +144,9 @@ class CalendarController extends ChangeNotifier {
   }
 
   /// Point the advent content at a new image directory and settle
-  /// on the acknowledged config.
-  Future<void> updateImages(String adventImages) {
+  /// on the acknowledged config. Returns true when the server
+  /// acknowledged the edit.
+  Future<bool> updateImages(String adventImages) {
     return _runEdit(() async {
       _config = await _calendarApi.updateImages(adventImages);
     });
@@ -164,16 +165,18 @@ class CalendarController extends ChangeNotifier {
   }
 
   /// Pin or re-pin the entry for a date and settle on the day the
-  /// server acknowledged.
-  Future<void> setEntry(String date, String image, String message) {
+  /// server acknowledged. Returns true when the server acknowledged
+  /// the edit.
+  Future<bool> setEntry(String date, String image, String message) {
     return _runEdit(() async {
       _day = await _calendarApi.putEntry(date, image, message);
     });
   }
 
   /// Unpin the entry for a date and reload its day view, since the
-  /// delete answers with nothing.
-  Future<void> deleteEntry(String date) {
+  /// delete answers with nothing. Returns true when the server
+  /// acknowledged the delete.
+  Future<bool> deleteEntry(String date) {
     return _runEdit(() async {
       await _calendarApi.deleteEntry(date);
       _day = await _calendarApi.getDay(date: date);
@@ -181,8 +184,9 @@ class CalendarController extends ChangeNotifier {
   }
 
   /// Swap the image assigned to a date and reload the assignment
-  /// ledger so it reflects the server's acknowledged state.
-  Future<void> reassignAdventImage(String date, String image) {
+  /// ledger so it reflects the server's acknowledged state. Returns
+  /// true when the server acknowledged the edit.
+  Future<bool> reassignAdventImage(String date, String image) {
     return _runEdit(() async {
       await _calendarApi.putAdventAssignment(date, image);
       _assignments = await _calendarApi.listAdventAssignments();
@@ -317,14 +321,20 @@ class CalendarController extends ChangeNotifier {
   static const _videoStateEncoding = 'encoding';
   static const _videoStateReady = 'ready';
 
-  Future<void> _runEdit(Future<void> Function() edit) async {
+  /// Runs an edit and settles on the server's acknowledged state.
+  /// Returns true when the server acknowledged it.
+  Future<bool> _runEdit(Future<void> Function() edit) async {
+    var acknowledged = true;
+
     try {
       await edit();
       _actionError = null;
     } catch (error) {
       _actionError = error;
+      acknowledged = false;
     }
 
     notifyListeners();
+    return acknowledged;
   }
 }

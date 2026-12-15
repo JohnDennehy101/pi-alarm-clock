@@ -10,6 +10,7 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/confirm_destructive.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/success_snack.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
 /// The calendar screen: the day view for the selected date with a
@@ -138,7 +139,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                         const SizedBox(height: 12),
                         AdventAssignmentsSection(
                           assignments: controller.assignments,
-                          onAssign: controller.reassignAdventImage,
+                          onAssign: _assignAdventImage,
                         ),
                       ],
                     ),
@@ -150,16 +151,22 @@ class _CalendarScreenState extends State<CalendarScreen>
   }
 
   /// Confirms deleting the entry pinned for [date] and dispatches
-  /// only when the confirmation is given.
+  /// only when the confirmation is given; the acknowledged delete is
+  /// confirmed by a transient message.
   Future<void> _confirmDeleteEntry(String date) async {
     final controller = context.read<CalendarController>();
 
     final confirmed = await confirmDestructive(context, 'the entry for $date');
-    if (confirmed) await controller.deleteEntry(date);
+    if (!confirmed) return;
+
+    if (await controller.deleteEntry(date) && mounted) {
+      showSuccessSnack(context, 'Entry deleted');
+    }
   }
 
   /// Edits the selected date's entry through a dialog and dispatches
-  /// the values the dialog acknowledged.
+  /// the values the dialog acknowledged; the acknowledged edit is
+  /// confirmed by a transient message.
   Future<void> _editEntry(String date) async {
     final controller = context.read<CalendarController>();
 
@@ -170,7 +177,23 @@ class _CalendarScreenState extends State<CalendarScreen>
 
     if (values == null) return;
 
-    await controller.setEntry(date, values.image, values.message);
+    final saved = await controller.setEntry(date, values.image, values.message);
+
+    if (saved && mounted) {
+      showSuccessSnack(context, 'Entry saved');
+    }
+  }
+
+  /// Swaps the image assigned to [date] and confirms the
+  /// acknowledged assignment.
+  Future<void> _assignAdventImage(String date, String image) async {
+    final controller = context.read<CalendarController>();
+
+    final assigned = await controller.reassignAdventImage(date, image);
+
+    if (assigned && mounted) {
+      showSuccessSnack(context, 'Assignment updated');
+    }
   }
 }
 

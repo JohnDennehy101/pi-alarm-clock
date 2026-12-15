@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/device_options_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_device_section.dart';
@@ -178,6 +179,10 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
     }
 
     editor.setSaveError(null);
+
+    // The haptic fires as the save dispatches, so it registers
+    // without looking at the screen.
+    HapticFeedback.mediumImpact();
 
     final alarm = editor.buildAlarm();
 

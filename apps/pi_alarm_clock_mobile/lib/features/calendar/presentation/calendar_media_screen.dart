@@ -7,6 +7,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/ima
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/video_render_section.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/success_snack.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
 /// The calendar's media subpage: the advent image directory and the
@@ -90,7 +91,8 @@ class CalendarMediaScreen extends StatelessWidget {
     );
   }
 
-  /// Replaces the advent image directory through a dialog.
+  /// Replaces the advent image directory through a dialog; the
+  /// acknowledged edit is confirmed by a transient message.
   Future<void> _editImages(
     BuildContext context,
     CalendarController controller,
@@ -104,7 +106,11 @@ class CalendarMediaScreen extends StatelessWidget {
 
     if (directory == null) return;
 
-    await controller.updateImages(directory);
+    final updated = await controller.updateImages(directory);
+
+    if (updated && context.mounted) {
+      showSuccessSnack(context, 'Image directory updated');
+    }
   }
 }
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_empty_state.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_error_state.dart';
@@ -120,6 +121,10 @@ class AlarmsScreen extends StatelessWidget {
     bool enabled,
   ) async {
     final controller = context.read<AlarmController>();
+
+    // The haptic fires as the toggle dispatches, so it registers
+    // without looking at the screen.
+    HapticFeedback.selectionClick();
 
     final success = await controller.update(alarm.copyWith(enabled: enabled));
 

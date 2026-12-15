@@ -450,7 +450,8 @@ class _FakeServicesApi implements ServicesApi {
 }
 
 /// Pumps the services screen on a tall viewport so every section is
-/// visible without scrolling.
+/// visible without scrolling, inside a Scaffold like the app shell
+/// hosts it in.
 Future<void> _pumpScreen(WidgetTester tester, _FakeServicesApi api) async {
   tester.view.physicalSize = const Size(1000, 4400);
   tester.view.devicePixelRatio = 1.0;
@@ -459,7 +460,7 @@ Future<void> _pumpScreen(WidgetTester tester, _FakeServicesApi api) async {
   await tester.pumpWidget(
     ChangeNotifierProvider<ServicesController>.value(
       value: ServicesController(api),
-      child: const MaterialApp(home: ServicesScreen()),
+      child: MaterialApp(home: Scaffold(body: ServicesScreen())),
     ),
   );
   await tester.pumpAndSettle();
@@ -672,6 +673,9 @@ void main() {
     // The slider settles to the volume the server acknowledged, not
     // the requested value.
     expect(tester.widget<Slider>(slider).value, 33);
+
+    // The acknowledged edit is confirmed by a transient message.
+    expect(find.text('Volume updated'), findsOneWidget);
   });
 
   testWidgets(
@@ -738,6 +742,9 @@ void main() {
     // The slider settles to the brightness the server acknowledged,
     // not the requested value.
     expect(tester.widget<Slider>(slider).value, api.acknowledgedHueBrightness);
+
+    // The acknowledged edit is confirmed by a transient message.
+    expect(find.text('Brightness updated'), findsOneWidget);
   });
 
   testWidgets('a failing Hue control shows an inline error', (tester) async {
@@ -915,6 +922,9 @@ void main() {
     // The slider settles to the volume the server acknowledged, not
     // the requested value.
     expect(tester.widget<Slider>(slider).value, api.acknowledgedAudioVolume);
+
+    // The acknowledged edit is confirmed by a transient message.
+    expect(find.text('Volume updated'), findsOneWidget);
   });
 
   testWidgets('a failing audio control shows an inline error', (tester) async {
