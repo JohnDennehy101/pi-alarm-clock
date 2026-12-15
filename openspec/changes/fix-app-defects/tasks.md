@@ -54,7 +54,7 @@
       lights with an unknown fallback of 1 (fixes bugs 2 and 3). Verify
       with widget tests: lights on shows the on state and a successful
       off changes it, and brightness reflects the loaded value
-- [ ] 3.3 Show a now-playing line in the audio section on a successful
+- [x] 3.3 Show a now-playing line in the audio section on a successful
       station play and clear it on stop, and correct the section's doc
       comments about where playback runs (fixes bug 6's feedback gap).
       Verify with widget tests: a successful play shows the station,

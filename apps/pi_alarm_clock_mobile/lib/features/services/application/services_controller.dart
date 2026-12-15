@@ -69,8 +69,13 @@ class ServicesController extends ChangeNotifier {
   /// playback, stop, volume), shown against the audio section.
   Object? _audioControlError;
 
-  /// The last volume the server acknowledged for the Pi audio.
+  /// The last volume the server acknowledged for the server audio
+  /// service. Null while unknown.
   int? _audioVolume;
+
+  /// The station the server acknowledged playing on the audio
+  /// service; null when nothing is playing or unknown.
+  String? _nowPlayingStation;
 
   bool _isLoading = false;
 
@@ -135,8 +140,13 @@ class ServicesController extends ChangeNotifier {
   /// The last error from an audio control action, if any.
   Object? get audioControlError => _audioControlError;
 
-  /// The last volume the server acknowledged for the Pi audio.
+  /// The last volume the server acknowledged for the server audio
+  /// service.
   int? get audioVolume => _audioVolume;
+
+  /// The station the server acknowledged playing on the audio
+  /// service; null when nothing is playing or unknown.
+  String? get nowPlayingStation => _nowPlayingStation;
 
   bool get isLoading => _isLoading;
 
@@ -506,14 +516,23 @@ class ServicesController extends ChangeNotifier {
   }
 
   /// Play [stationName] on the server audio service through the
-  /// radio catalogue, the same path a radio alarm takes.
+  /// radio catalogue, the same path a radio alarm takes. A
+  /// successful play shows [stationName] as the station now
+  /// playing.
   Future<void> playAudioRadio(String stationName) {
-    return _runAudioControl(() => _servicesApi.playAudioRadio(stationName));
+    return _runAudioControl(
+      () => _servicesApi.playAudioRadio(stationName),
+      onSuccess: () => _nowPlayingStation = stationName,
+    );
   }
 
-  /// Stop playback on the server audio service.
+  /// Stop playback on the server audio service. A successful stop
+  /// clears the now-playing indication.
   Future<void> stopAudio() {
-    return _runAudioControl(_servicesApi.stopAudio);
+    return _runAudioControl(
+      _servicesApi.stopAudio,
+      onSuccess: () => _nowPlayingStation = null,
+    );
   }
 
   /// Set the audio volume and settle on the volume the server
@@ -536,10 +555,14 @@ class ServicesController extends ChangeNotifier {
     return acknowledged;
   }
 
-  Future<void> _runAudioControl(Future<Object?> Function() action) async {
+  Future<void> _runAudioControl(
+    Future<Object?> Function() action, {
+    void Function()? onSuccess,
+  }) async {
     try {
       await action();
       _audioControlError = null;
+      onSuccess?.call();
     } catch (error) {
       _audioControlError = error;
     }
@@ -673,7 +696,9 @@ class ServicesController extends ChangeNotifier {
 
   /// Seed the audio volume from the server's current volume. When
   /// the read fails (no speaker connected), the volume stays unknown
-  /// and the slider presents its minimum.
+  /// and the slider presents its minimum. The now-playing state is
+  /// untouched: the server has no playback read, so only the
+  /// acknowledged play and stop calls move it.
   Future<void> _loadAudioVolume() async {
     try {
       _audioVolume = (await _servicesApi.getVolume()).volume;

@@ -1073,6 +1073,52 @@ void main() {
     expect(find.text('Volume updated'), findsOneWidget);
   });
 
+  testWidgets('a successful station play shows the station as playing, and '
+      'stop clears it', (tester) async {
+    final api = _FakeServicesApi();
+    await _pumpScreen(tester, api);
+    await _toggleSection(tester, 'Audio');
+
+    await tester.tap(find.text('BBC'));
+    await tester.pumpAndSettle();
+
+    expect(api.playAudioCalls, 1);
+    expect(api.lastAudioStation, 'BBC');
+    expect(find.text('Now playing: BBC'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(of: _section('Audio'), matching: find.text('Stop')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.stopAudioCalls, 1);
+    expect(find.text('Now playing: BBC'), findsNothing);
+  });
+
+  testWidgets('a failing station play shows the server\'s message and no '
+      'now-playing line', (tester) async {
+    final api = _FakeServicesApi()
+      ..audioControlError = ServerErrorException.fromResponse(
+        http.Response('{"error":"no Sonos speaker connected"}', 503),
+      );
+    await _pumpScreen(tester, api);
+    await _toggleSection(tester, 'Audio');
+
+    await tester.tap(find.text('BBC'));
+    await tester.pumpAndSettle();
+
+    expect(api.playAudioCalls, 1);
+    expect(api.lastAudioStation, 'BBC');
+    expect(
+      find.descendant(
+        of: _section('Audio'),
+        matching: find.text('no Sonos speaker connected'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Now playing:'), findsNothing);
+  });
+
   testWidgets('a failing audio control shows an inline error', (tester) async {
     final api = _FakeServicesApi()
       ..audioControlError = const HttpException(

@@ -5,8 +5,9 @@ import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/ser
 
 /// The audio section: the server audio service's availability from
 /// its radio-station endpoint, plus manual controls — station
-/// playback, stop, and an acknowledge-based volume slider. Audio
-/// runs on the Pi itself, so it has no connect action.
+/// playback, stop, and an acknowledge-based volume slider. Playback
+/// runs on the server's audio service (through its Sonos speakers),
+/// not on the Pi, so there is no connect action.
 class AudioServiceSection extends StatefulWidget {
   const AudioServiceSection({
     super.key,
@@ -14,6 +15,7 @@ class AudioServiceSection extends StatefulWidget {
     required this.error,
     required this.isLoading,
     required this.volume,
+    required this.nowPlaying,
     required this.controlError,
     required this.onPlayStation,
     required this.onStop,
@@ -30,8 +32,13 @@ class AudioServiceSection extends StatefulWidget {
   final Object? error;
   final bool isLoading;
 
-  /// The last volume the server acknowledged for the Pi audio.
+  /// The last volume the server acknowledged for the server audio
+  /// service.
   final int? volume;
+
+  /// The station the server acknowledged playing; null when
+  /// nothing is playing or unknown.
+  final String? nowPlaying;
 
   /// The last error from an audio control action, shown inline.
   final Object? controlError;
@@ -97,6 +104,14 @@ class _AudioServiceSectionState extends State<AudioServiceSection> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 8),
+        if (widget.nowPlaying != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Now playing: ${widget.nowPlaying}',
+              style: theme.textTheme.bodyMedium,
+            ),
+          ),
         Row(
           children: [
             Text('Volume', style: theme.textTheme.bodyMedium),

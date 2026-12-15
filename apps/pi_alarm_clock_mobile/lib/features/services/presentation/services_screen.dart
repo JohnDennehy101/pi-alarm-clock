@@ -270,6 +270,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     onDismissError: controller.dismissAudioError,
                     isLoading: controller.isLoading,
                     volume: controller.audioVolume,
+                    nowPlaying: controller.nowPlayingStation,
                     controlError: controller.audioControlError,
                     onPlayStation: controller.playAudioRadio,
                     onStop: _stopAudio,
