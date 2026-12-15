@@ -19,6 +19,16 @@ Widget bootstrap() {
   final startupService = resolve<StartupService>();
   final pairingService = resolve<PairingService>();
 
+  final homeController = resolve<HomeController>()..load();
+  final alarmController = resolve<AlarmController>()..load();
+
+  // The firing tick re-evaluates HomeController's cached alarm list;
+  // without this push, alarms saved on the alarms tab would never
+  // fire the panel until a pull-to-refresh reloaded the cache.
+  alarmController.addListener(
+    () => homeController.replaceAlarms(alarmController.alarms),
+  );
+
   return MultiProvider(
     providers: [
       Provider<StartupService>.value(value: startupService),
@@ -26,8 +36,8 @@ Widget bootstrap() {
       ChangeNotifierProvider<PairingController>(
         create: (_) => PairingController(pairingService),
       ),
-      ChangeNotifierProvider(create: (_) => resolve<HomeController>()..load()),
-      ChangeNotifierProvider(create: (_) => resolve<AlarmController>()..load()),
+      ChangeNotifierProvider<HomeController>.value(value: homeController),
+      ChangeNotifierProvider<AlarmController>.value(value: alarmController),
       ChangeNotifierProvider(create: (_) => resolve<DeviceOptionsController>()),
       ChangeNotifierProvider(create: (_) => resolve<BoardController>()),
       ChangeNotifierProvider(create: (_) => resolve<CalendarController>()),

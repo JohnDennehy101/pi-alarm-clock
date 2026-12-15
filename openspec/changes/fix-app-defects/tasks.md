@@ -98,6 +98,15 @@
       the panel, the panel uses theme colors not error colors, stop-all
       still dispatches, and stopping everything dismisses the panel
       while a partial stop keeps it
+- [x] 5.3 Keep the home firing cache fresh (manual-testing follow-up:
+      the panel never appeared without pull-to-refresh): add
+      `HomeController.replaceAlarms` that swaps the cached alarm list
+      and re-evaluates the firing state, and wire
+      `AlarmController`'s listener to it in `bootstrap.dart` so
+      alarms saved or deleted on the alarms tab refresh the home
+      cache immediately. Verify with controller tests: an alarm
+      pushed after load fires without any reload, removing a firing
+      alarm ends the firing state, and the push notifies listeners
 
 ## 6. Settings and calendar
 

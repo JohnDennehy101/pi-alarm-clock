@@ -483,6 +483,99 @@ void main() {
     });
   });
 
+  group('HomeController alarm list updates', () {
+    // 2025-06-09 is a Monday; 07:45 opens a 30-minute fire window.
+    test('an alarm pushed after load starts firing without a reload', () {
+      fakeAsync((async) {
+        var now = DateTime(2025, 6, 9, 7, 30);
+        final loaded = _controller([], now: () => now);
+        loaded.controller.load();
+        async.flushMicrotasks();
+
+        expect(loaded.controller.isAlarmFiring, isFalse);
+
+        // The alarm is saved on the alarms tab; the bootstrap
+        // listener pushes the fresh list into the home cache.
+        loaded.api.alarms = [_alarm(time: '07:45')];
+        now = DateTime(2025, 6, 9, 7, 45);
+        loaded.controller.replaceAlarms(loaded.api.alarms);
+
+        expect(loaded.controller.isAlarmFiring, isTrue);
+        expect(loaded.controller.firingAlarm?.id, 'alarm-1');
+
+        // The push replaced the cache; no fetch happened.
+        expect(loaded.api.getAlarmsCalls, 1);
+
+        loaded.controller.dispose();
+      });
+    });
+
+    test('a pushed alarm outside its window fires on a later tick', () {
+      fakeAsync((async) {
+        var now = DateTime(2025, 6, 9, 7, 30);
+        final loaded = _controller([], now: () => now);
+        loaded.controller.load();
+        async.flushMicrotasks();
+
+        loaded.controller.replaceAlarms([_alarm(time: '07:45')]);
+        expect(loaded.controller.isAlarmFiring, isFalse);
+
+        now = DateTime(2025, 6, 9, 7, 45);
+        async.elapse(const Duration(seconds: 15));
+        expect(loaded.controller.isAlarmFiring, isTrue);
+
+        loaded.controller.dispose();
+      });
+    });
+
+    test('removing a firing alarm ends the firing state', () {
+      fakeAsync((async) {
+        var now = DateTime(2025, 6, 9, 8, 0);
+        final loaded = _controller([fullAlarm], now: () => now);
+        loaded.controller.load();
+        async.flushMicrotasks();
+
+        expect(loaded.controller.isAlarmFiring, isTrue);
+
+        loaded.controller.replaceAlarms([]);
+
+        expect(loaded.controller.isAlarmFiring, isFalse);
+        expect(loaded.controller.firingAlarm, isNull);
+
+        loaded.controller.dispose();
+      });
+    });
+
+    test('a push notifies listeners only when the firing state changes', () {
+      fakeAsync((async) {
+        var now = DateTime(2025, 6, 9, 7, 45);
+        final loaded = _controller([], now: () => now);
+        loaded.controller.load();
+        async.flushMicrotasks();
+
+        var notifications = 0;
+        loaded.controller.addListener(() => notifications++);
+
+        final alarm = _alarm(time: '07:45');
+        loaded.controller.replaceAlarms([alarm]);
+        expect(notifications, 1);
+
+        // A push carrying the same instance and no firing change
+        // rebuilds nothing.
+        loaded.controller.replaceAlarms([alarm]);
+        expect(notifications, 1);
+
+        // An edited alarm arrives as a new instance while firing:
+        // the panel must rebuild to show its new name and time.
+        loaded.controller.replaceAlarms([alarm.copyWith(name: 'Renamed')]);
+        expect(notifications, 2);
+        expect(loaded.controller.firingAlarm?.name, 'Renamed');
+
+        loaded.controller.dispose();
+      });
+    });
+  });
+
   group('HomeController stop firing alarm', () {
     // 2025-06-09 is a Monday; 07:45 fires inside the 08:00 window.
     final mondayMorning = DateTime(2025, 6, 9, 8, 0);

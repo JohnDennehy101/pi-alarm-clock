@@ -140,11 +140,19 @@ Two defects, both in the home feature:
   already-injected `Clock` — no network traffic per tick. The timer
   starts with the controller and is cancelled on dispose. Pull-to-
   refresh keeps refreshing the list; the tick only re-evaluates the
-  window. Newly created alarms are in the cache at creation time, so
-  the panel appears for them without a reload. Limitation accepted:
-  alarms created from another client appear only after the next
-  refresh — an authoritative server-side firing endpoint is a larger
-  contract change and stays out of scope.
+  window. The cache has one freshness gap: `HomeController` holds its
+  own copy of the alarm list and `AlarmController` — a separate
+  provider — never refreshes it, so a tick alone would re-evaluate
+  the startup-time list forever and an alarm saved in the app would
+  never fire its panel until a manual refresh (found in manual
+  testing). So `HomeController` gains `replaceAlarms`, and the
+  bootstrap wires `AlarmController`'s listener to it: every load,
+  save, and delete on the alarms tab refreshes the home cache at
+  once. The panel then appears for app-created alarms without a
+  reload, and a delete clears a firing presentation. Limitation
+  accepted: alarms created from another client appear only after the
+  next refresh — an authoritative server-side firing endpoint is a
+  larger contract change and stays out of scope.
 - Panel, not takeover: `FiringAlarmTakeover` becomes a panel that
   renders above the dashboard instead of replacing it
   (`home_screen.dart` no longer early-returns; the dashboard stays

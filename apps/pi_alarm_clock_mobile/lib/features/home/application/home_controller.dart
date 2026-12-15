@@ -190,6 +190,21 @@ class HomeController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Replaces the cached alarm list with [alarms] and re-evaluates
+  /// the firing state against it. The bootstrap pushes
+  /// [AlarmController]'s list through here on every mutation: the
+  /// firing tick only sees this cache, so without the push an alarm
+  /// saved after launch would never fire its panel until a manual
+  /// refresh.
+  void replaceAlarms(List<Alarm> alarms) {
+    _alarms = List.of(alarms);
+
+    final wasFiring = _firingAlarm;
+    _updateFiringAlarm();
+
+    if (!identical(wasFiring, _firingAlarm)) notifyListeners();
+  }
+
   @override
   void dispose() {
     _firingTick?.cancel();
