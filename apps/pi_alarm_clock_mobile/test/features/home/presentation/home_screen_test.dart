@@ -314,6 +314,10 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Stop alarm'));
       await tester.pumpAndSettle();
 
+      // The firing-alarm stop is exempt from confirmation: the stop
+      // calls dispatch on the tap itself, with no dialog in between.
+      expect(find.byType(AlertDialog), findsNothing);
+
       final services = harness.servicesApi;
       expect(services.stopAudioCalls, 1);
       expect(services.stoppedGroupIds, ['group-1']);

@@ -436,12 +436,20 @@ void main() {
   );
 
   testWidgets(
-    'deleting an entry dispatches the date and reloads the day view',
+    'deleting an entry asks confirmation naming the date, then dispatches '
+    'the date and reloads the day view',
     (tester) async {
       final api = _FakeCalendarApi()..day = _acknowledgedEntryDay;
       await _pumpScreen(tester, api);
 
       await _tapInSection(tester, 'Entry', 'Delete entry');
+
+      // The dialog names the entry's date before any delete call.
+      expect(find.text('Delete the entry for 2025-12-01?'), findsOneWidget);
+      expect(api.deleteEntryCalls, 0);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
 
       expect(api.deleteEntryCalls, 1);
       expect(api.lastDeletedEntryDate, '2025-12-01');
@@ -455,6 +463,22 @@ void main() {
       expect(find.text('Delete entry'), findsNothing);
     },
   );
+
+  testWidgets('cancelling the entry delete confirmation sends no request', (
+    tester,
+  ) async {
+    final api = _FakeCalendarApi()..day = _acknowledgedEntryDay;
+    await _pumpScreen(tester, api);
+
+    await _tapInSection(tester, 'Entry', 'Delete entry');
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(api.deleteEntryCalls, 0);
+    expect(api.dayCalls, 1);
+    expect(find.text('Delete entry'), findsOneWidget);
+  });
 
   testWidgets(
     'assigning an advent image dispatches date and image and refreshes the ledger',

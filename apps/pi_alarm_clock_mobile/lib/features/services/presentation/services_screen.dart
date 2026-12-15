@@ -9,6 +9,7 @@ import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/hue
 import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/kasa_service_section.dart';
 import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/sonos_service_section.dart';
 import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/stop_all_control.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/confirm_destructive.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 
@@ -64,6 +65,21 @@ class _ServicesScreenState extends State<ServicesScreen> {
   static String? _expandedFor(String? sectionId) =>
       ServiceSectionIds.all.contains(sectionId) ? sectionId : null;
 
+  /// Confirms the composed stop and dispatches only when the
+  /// confirmation is given.
+  Future<void> _confirmStopAll() async {
+    final controller = context.read<ServicesController>();
+
+    final confirmed = await confirmDestructive(
+      context,
+      'all services',
+      title: 'Stop all services?',
+      message: 'Every connected service will be stopped.',
+      confirmLabel: 'Stop all',
+    );
+    if (confirmed) await controller.stopAll();
+  }
+
   void _toggleSection(String sectionId) {
     setState(() {
       // Expanding a section collapses the previously expanded one.
@@ -96,7 +112,8 @@ class _ServicesScreenState extends State<ServicesScreen> {
                   // always visible: it stops everything through the
                   // same calls, independent of any fire window.
                   StopAllControl(
-                    onStopAll: controller.stopAll,
+                    onStopAll: _confirmStopAll,
+                    onRetry: controller.stopAll,
                     isStopping: controller.isStoppingAll,
                     errors: controller.stopAllErrors,
                     onDismissError: controller.dismissStopAllError,

@@ -944,27 +944,52 @@ void main() {
     expect(find.text('Connected'), findsNWidgets(4));
   });
 
-  testWidgets(
-    'the stop-all control dispatches the same stop calls the alarm stop uses',
-    (tester) async {
-      final api = _FakeServicesApi();
-      await _pumpScreen(tester, api);
+  testWidgets('the stop-all control asks confirmation naming the target, then '
+      'dispatches the same stop calls the alarm stop uses', (tester) async {
+    final api = _FakeServicesApi();
+    await _pumpScreen(tester, api);
 
-      await tester.tap(find.text('Stop all services'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('Stop all services'));
+    await tester.pumpAndSettle();
 
-      expect(api.stopAudioCalls, 1);
-      // The selected group is stopped through the group stop call.
-      expect(api.stopSonosCalls, 1);
-      expect(api.lastStopGroupId, 'group-1');
-      expect(api.turnHueOffCalls, 1);
-      // Only the plug that is on is switched off.
-      expect(api.turnKasaPlugOffCalls, 1);
-      expect(api.lastKasaPlugId, 'plug-2');
-      expect(api.stopChromecastCalls, 1);
-      expect(api.lastStopDeviceId, 'cast-1');
-    },
-  );
+    // The dialog names the target before any stop call is made.
+    expect(find.text('Stop all services?'), findsOneWidget);
+    expect(api.stopAudioCalls, 0);
+    expect(api.stopSonosCalls, 0);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Stop all'));
+    await tester.pumpAndSettle();
+
+    expect(api.stopAudioCalls, 1);
+    // The selected group is stopped through the group stop call.
+    expect(api.stopSonosCalls, 1);
+    expect(api.lastStopGroupId, 'group-1');
+    expect(api.turnHueOffCalls, 1);
+    // Only the plug that is on is switched off.
+    expect(api.turnKasaPlugOffCalls, 1);
+    expect(api.lastKasaPlugId, 'plug-2');
+    expect(api.stopChromecastCalls, 1);
+    expect(api.lastStopDeviceId, 'cast-1');
+  });
+
+  testWidgets('cancelling the stop-all confirmation sends no stop calls', (
+    tester,
+  ) async {
+    final api = _FakeServicesApi();
+    await _pumpScreen(tester, api);
+
+    await tester.tap(find.text('Stop all services'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(api.stopAudioCalls, 0);
+    expect(api.stopSonosCalls, 0);
+    expect(api.turnHueOffCalls, 0);
+    expect(api.turnKasaPlugOffCalls, 0);
+    expect(api.stopChromecastCalls, 0);
+  });
 
   testWidgets(
     'one failing service in the stop-all control does not block the others',
@@ -977,6 +1002,8 @@ void main() {
 
       await tester.tap(find.text('Stop all services'));
       await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Stop all'));
+      await tester.pumpAndSettle();
 
       // The failure is reported against the stop control...
       expect(find.textContaining('Audio:'), findsOneWidget);
@@ -986,6 +1013,13 @@ void main() {
       expect(api.turnHueOffCalls, 1);
       expect(api.turnKasaPlugOffCalls, 1);
       expect(api.stopChromecastCalls, 1);
+
+      // Retry re-runs the composed stop directly, without asking
+      // for the confirmation again.
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(api.stopSonosCalls, 2);
+      expect(find.byType(AlertDialog), findsNothing);
     },
   );
 }

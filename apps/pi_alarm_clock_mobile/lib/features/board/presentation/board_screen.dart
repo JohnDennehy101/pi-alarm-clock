@@ -6,6 +6,7 @@ import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_view_se
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/intro_section.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/presets_section.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/timeline_views_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/confirm_destructive.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
@@ -98,7 +99,7 @@ class _BoardScreenState extends State<BoardScreen> {
                           presets: timeline.presets,
                           onApply: controller.applyPreset,
                           onUpdate: controller.updatePreset,
-                          onDelete: controller.deletePreset,
+                          onDelete: (name) => _confirmDeletePreset(name),
                           onSaveAs: controller.savePreset,
                         ),
                       ],
@@ -108,6 +109,15 @@ class _BoardScreenState extends State<BoardScreen> {
         ),
       ),
     );
+  }
+
+  /// Confirms deleting the [name] preset and dispatches only when
+  /// the confirmation is given.
+  Future<void> _confirmDeletePreset(String name) async {
+    final controller = context.read<BoardController>();
+
+    final confirmed = await confirmDestructive(context, 'preset "$name"');
+    if (confirmed) await controller.deletePreset(name);
   }
 
   /// Edits one view's timing through a dialog and dispatches the

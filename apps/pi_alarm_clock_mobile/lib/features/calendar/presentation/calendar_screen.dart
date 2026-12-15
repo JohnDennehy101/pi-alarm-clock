@@ -6,6 +6,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_con
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/advent_assignments_section.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/day_section.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/entry_section.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/confirm_destructive.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
@@ -132,7 +133,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                         EntrySection(
                           day: day,
                           onSubmitEntry: () => _editEntry(day.date),
-                          onDeleteEntry: () => controller.deleteEntry(day.date),
+                          onDeleteEntry: () => _confirmDeleteEntry(day.date),
                         ),
                         const SizedBox(height: 12),
                         AdventAssignmentsSection(
@@ -146,6 +147,15 @@ class _CalendarScreenState extends State<CalendarScreen>
         ),
       ),
     );
+  }
+
+  /// Confirms deleting the entry pinned for [date] and dispatches
+  /// only when the confirmation is given.
+  Future<void> _confirmDeleteEntry(String date) async {
+    final controller = context.read<CalendarController>();
+
+    final confirmed = await confirmDestructive(context, 'the entry for $date');
+    if (confirmed) await controller.deleteEntry(date);
   }
 
   /// Edits the selected date's entry through a dialog and dispatches

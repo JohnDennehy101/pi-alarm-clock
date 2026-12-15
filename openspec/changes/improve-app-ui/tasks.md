@@ -83,7 +83,7 @@
       status). Verify with widget tests: a failing load shows the
       friendly message with Retry, retry dispatches the reload, and
       dismiss clears the error
-- [ ] 6.2 Add the `confirmDestructive` helper and wire it to preset
+- [x] 6.2 Add the `confirmDestructive` helper and wire it to preset
       delete, calendar entry delete, and the services screen's stop-all
       (the home firing-alarm stop stays one tap; device revoke keeps
       its existing dialog). Verify with widget tests: each action asks

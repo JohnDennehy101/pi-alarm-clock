@@ -479,23 +479,43 @@ void main() {
     expect(api.lastUpdateOrder, ['weather', 'clock', 'news']);
   });
 
-  testWidgets(
-    'deleting a preset dispatches its name; built-ins have no delete',
-    (tester) async {
-      final api = _FakeBoardApi();
-      await _pumpScreen(tester, api);
+  testWidgets('deleting a preset asks confirmation naming the preset; '
+      'built-ins have no delete', (tester) async {
+    final api = _FakeBoardApi();
+    await _pumpScreen(tester, api);
 
-      expect(
-        find.descendant(of: _section('Presets'), matching: find.text('Delete')),
-        findsOneWidget,
-      );
+    expect(
+      find.descendant(of: _section('Presets'), matching: find.text('Delete')),
+      findsOneWidget,
+    );
 
-      await _tapPresetAction(tester, 'Evening', 'Delete');
+    await _tapPresetAction(tester, 'Evening', 'Delete');
 
-      expect(api.deletePresetCalls, 1);
-      expect(api.lastDeleteName, 'Evening');
-    },
-  );
+    // The dialog names the preset before any delete call is made.
+    expect(find.text('Delete preset "Evening"?'), findsOneWidget);
+    expect(api.deletePresetCalls, 0);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(api.deletePresetCalls, 1);
+    expect(api.lastDeleteName, 'Evening');
+  });
+
+  testWidgets('cancelling the preset delete confirmation sends no request', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi();
+    await _pumpScreen(tester, api);
+
+    await _tapPresetAction(tester, 'Evening', 'Delete');
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(api.deletePresetCalls, 0);
+    expect(find.text('Evening'), findsOneWidget);
+  });
 
   testWidgets(
     'a failing preset action shows an inline error without breaking the screen',
@@ -507,6 +527,8 @@ void main() {
       await _pumpScreen(tester, api);
 
       await _tapPresetAction(tester, 'Evening', 'Delete');
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
 
       expect(api.deletePresetCalls, 1);
       expect(

@@ -11,6 +11,7 @@ class StopAllControl extends StatelessWidget {
   const StopAllControl({
     super.key,
     required this.onStopAll,
+    this.onRetry,
     this.isStopping = false,
     this.errors = const [],
     this.onDismissError,
@@ -18,6 +19,11 @@ class StopAllControl extends StatelessWidget {
 
   final VoidCallback onStopAll;
   final bool isStopping;
+
+  /// Re-runs the composed stop from the error's Retry action;
+  /// defaults to [onStopAll]. The services screen passes the bare
+  /// controller call so a retry does not re-ask the confirmation.
+  final VoidCallback? onRetry;
 
   /// One entry per service whose stop call failed during the last
   /// composed stop-all: the service's label and the caught error.
@@ -55,7 +61,7 @@ class StopAllControl extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: 4),
                   child: InlineError(
                     message: '${failure.label}: ${userMessage(failure.error)}',
-                    onRetry: onStopAll,
+                    onRetry: onRetry ?? onStopAll,
                     onDismiss: onDismissError == null
                         ? null
                         : () => onDismissError!(index),
