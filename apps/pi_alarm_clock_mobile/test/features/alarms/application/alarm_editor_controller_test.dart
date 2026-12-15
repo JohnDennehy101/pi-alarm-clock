@@ -212,6 +212,24 @@ void main() {
       expect(api.updatedAlarm!.sonos.source.uri, isNull);
     });
 
+    test('the one-off save payload carries the RFC3339 date', () async {
+      final api = _FakeAlarmApi();
+      final controller = AlarmController(AlarmRepository(api: api));
+      final editor = AlarmEditorController(controller)
+        ..setName('One-off')
+        ..setTime(6, 45)
+        ..setOneOff(true)
+        ..setDate(DateTime(2026, 3, 1))
+        ..setSonosEnabled(false);
+
+      expect(editor.validate(), isNull);
+
+      final success = await controller.create(editor.buildAlarm());
+      expect(success, isTrue);
+
+      expect(api.createdAlarm!.toJson()['date'], '2026-03-01T00:00:00Z');
+    });
+
     test('an enabled Sonos still requires a group and station', () {
       final api = _FakeAlarmApi();
       final controller = AlarmController(AlarmRepository(api: api));

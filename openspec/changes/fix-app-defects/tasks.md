@@ -76,7 +76,7 @@
       requiring a group or station when disabled. Verify with widget
       and controller tests: an alarm saves with Sonos disabled and
       round-trips, and enabling still requires the group and station
-- [ ] 4.3 Send the one-off alarm date as RFC3339 UTC
+- [x] 4.3 Send the one-off alarm date as RFC3339 UTC
       (`<date>T00:00:00Z`) in `alarm.dart`'s `toJson` (fixes bug 11).
       Verify with model and controller tests: a one-off alarm's save
       payload carries the RFC3339 date, and a one-off alarm round-trips

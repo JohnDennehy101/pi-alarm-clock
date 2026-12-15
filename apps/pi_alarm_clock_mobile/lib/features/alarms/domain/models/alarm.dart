@@ -90,11 +90,13 @@ class Alarm {
       'time': time,
       'enabled': enabled,
       'days': days,
+      // The server's date is a time.Time, which decodes only from
+      // RFC3339; a bare YYYY-MM-DD date fails to parse.
       'date': date == null
           ? null
           : '${date!.year.toString().padLeft(4, '0')}-'
                 '${date!.month.toString().padLeft(2, '0')}-'
-                '${date!.day.toString().padLeft(2, '0')}',
+                '${date!.day.toString().padLeft(2, '0')}T00:00:00Z',
       'sonos': sonos.toJson(),
       'hue': hue.toJson(),
       'kasa': kasa.toJson(),

@@ -151,6 +151,24 @@ void main() {
       }
     });
 
+    test('encodes a one-off alarm date as RFC3339 UTC', () {
+      // The server's date field is a time.Time, which rejects a bare
+      // YYYY-MM-DD; the save must carry a full RFC3339 timestamp.
+      final alarm = Alarm.fromJson(capturedAlarmJson)
+          .copyWith(date: DateTime.utc(2026, 3, 1));
+
+      expect(alarm.toJson()['date'], '2026-03-01T00:00:00Z');
+    });
+
+    test('round trips a one-off alarm with its date intact', () {
+      final alarm = Alarm.fromJson(capturedAlarmJson)
+          .copyWith(date: DateTime.utc(2026, 3, 1));
+
+      final reopened = Alarm.fromJson(alarm.toJson());
+      expect(reopened.date, DateTime.utc(2026, 3, 1));
+      expect(reopened.toJson()['date'], '2026-03-01T00:00:00Z');
+    });
+
     test('always emits the sonos enabled flag', () {
       // The server reads an absent flag as enabled, so a save must
       // never drop the flag the app holds.
