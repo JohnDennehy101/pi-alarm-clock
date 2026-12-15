@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 
 import '../../application/alarm_editor_controller.dart';
 import '../../application/alarm_save_error.dart';
 import '../../application/device_options_controller.dart';
+import 'device_settings_sheet_shell.dart';
 
 class ChromecastSettingsSheet extends StatelessWidget {
   const ChromecastSettingsSheet({super.key});
@@ -14,40 +18,9 @@ class ChromecastSettingsSheet extends StatelessWidget {
     final editor = context.watch<AlarmEditorController>();
     final controller = context.watch<DeviceOptionsController>();
 
-    return SizedBox(
-      height: MediaQuery.of(context).size.height * 0.85,
-      child: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 8, 24, 16),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Chromecast settings',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: _buildOptions(context, editor, controller),
-            ),
-          ),
-          const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Done'),
-              ),
-            ),
-          ),
-        ],
-      ),
+    return DeviceSettingsSheetShell(
+      title: 'Chromecast settings',
+      child: _buildOptions(context, editor, controller),
     );
   }
 
@@ -62,10 +35,7 @@ class ChromecastSettingsSheet extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (saveError?.section == AlarmEditorSection.chromecast) ...[
-          Text(
-            saveError!.message,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
+          InlineError(message: saveError!.message),
           const SizedBox(height: 16),
         ],
 
@@ -86,26 +56,14 @@ class ChromecastSettingsSheet extends StatelessWidget {
           const SizedBox(height: 16),
 
           if (controller.isLoadingChromecastDevices)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(16),
-                child: CircularProgressIndicator(),
-              ),
-            )
+            const LoadingIndicator()
           else if (controller.chromecastError != null)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(controller.chromecastError!),
-                TextButton(
-                  onPressed: () =>
-                      controller.loadChromecastDevices(force: true),
-                  child: const Text('Retry'),
-                ),
-              ],
+            InlineError(
+              message: controller.chromecastError!,
+              onRetry: () => controller.loadChromecastDevices(force: true),
             )
           else if (controller.chromecastDevices.isEmpty)
-            const Text('No Chromecast devices found.')
+            const EmptyState(message: 'No Chromecast devices found.')
           else ...[
             DropdownButtonFormField<String>(
               initialValue:

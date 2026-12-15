@@ -116,7 +116,7 @@
 
 ## 8. Alarm form cleanup
 
-- [ ] 8.1 Remove the redundant EDITING badge from the alarm form app
+- [x] 8.1 Remove the redundant EDITING badge from the alarm form app
       bar and unify the four device settings sheets onto the shared
       component style. Verify with the existing alarm form widget
       tests, adapted and green

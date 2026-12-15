@@ -262,25 +262,7 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_isEditing ? 'Edit alarm' : 'New alarm'),
-        actions: [
-          if (_isEditing)
-            Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: Center(
-                child: Text(
-                  'EDITING',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    letterSpacing: 1.2,
-                    color: Theme.of(context).colorScheme.primary,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+      appBar: AppBar(title: Text(_isEditing ? 'Edit alarm' : 'New alarm')),
       body: Form(
         key: _formKey,
         child: ListView(
