@@ -1,3 +1,4 @@
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
@@ -35,9 +36,13 @@ class _FakeHomeApi implements HomeApi {
 
 class _FakeAlarmApi implements AlarmApi {
   List<Alarm> alarms = [];
+  int getAlarmsCalls = 0;
 
   @override
-  Future<List<Alarm>> getAlarms() => Future.value(alarms);
+  Future<List<Alarm>> getAlarms() {
+    getAlarmsCalls++;
+    return Future.value(alarms);
+  }
 
   @override
   Future<Alarm> createAlarm(Alarm alarm) => Future.error(UnimplementedError());
@@ -184,18 +189,30 @@ Future<HomeController> _load({
   required List<Alarm> alarms,
   required DateTime now,
 }) async {
+  final loaded = _controller(alarms, now: () => now);
+
+  await loaded.controller.load();
+
+  return loaded.controller;
+}
+
+/// A controller over [alarms] whose "now" is whatever [now] holds at
+/// the moment it is read. The caller loads it.
+({HomeController controller, _FakeAlarmApi api}) _controller(
+  List<Alarm> alarms, {
+  required DateTime Function() now,
+}) {
   final api = _FakeAlarmApi()..alarms = alarms;
 
-  final controller = HomeController(
-    _FakeHomeApi(),
-    api,
-    _FakeServicesApi(),
-    clock: () => now,
+  return (
+    controller: HomeController(
+      _FakeHomeApi(),
+      api,
+      _FakeServicesApi(),
+      clock: now,
+    ),
+    api: api,
   );
-
-  await controller.load();
-
-  return controller;
 }
 
 const fullAlarm = Alarm(
@@ -346,6 +363,123 @@ void main() {
 
       expect(controller.isAlarmFiring, isFalse);
       expect(controller.firingAlarm, isNull);
+    });
+  });
+
+  group('HomeController firing tick', () {
+    // 2025-06-09 is a Monday; 07:45 opens a 30-minute fire window,
+    // so the controller runs from 07:30, before the window opens.
+    test('a fire window opening between ticks starts firing', () {
+      fakeAsync((async) {
+        var now = DateTime(2025, 6, 9, 7, 30);
+        final loaded = _controller([_alarm(time: '07:45')], now: () => now);
+        loaded.controller.load();
+        async.flushMicrotasks();
+
+        expect(loaded.controller.isAlarmFiring, isFalse);
+        expect(loaded.api.getAlarmsCalls, 1);
+
+        now = DateTime(2025, 6, 9, 7, 45);
+        async.elapse(const Duration(seconds: 15));
+
+        expect(loaded.controller.isAlarmFiring, isTrue);
+        expect(loaded.controller.firingAlarm?.id, 'alarm-1');
+
+        // The tick re-evaluates the cached list; it is not a reload.
+        expect(loaded.api.getAlarmsCalls, 1);
+
+        loaded.controller.dispose();
+      });
+    });
+
+    test('a fire window passing between ticks ends the firing state', () {
+      fakeAsync((async) {
+        var now = DateTime(2025, 6, 9, 7, 30);
+        final loaded = _controller([_alarm(time: '07:45')], now: () => now);
+        loaded.controller.load();
+        async.flushMicrotasks();
+
+        now = DateTime(2025, 6, 9, 7, 45);
+        async.elapse(const Duration(seconds: 15));
+        expect(loaded.controller.isAlarmFiring, isTrue);
+
+        now = DateTime(2025, 6, 9, 8, 30);
+        async.elapse(const Duration(seconds: 15));
+
+        expect(loaded.controller.isAlarmFiring, isFalse);
+        expect(loaded.controller.firingAlarm, isNull);
+
+        loaded.controller.dispose();
+      });
+    });
+
+    test('a tick that changes nothing notifies no one', () {
+      fakeAsync((async) {
+        var now = DateTime(2025, 6, 9, 7, 30);
+        final loaded = _controller([_alarm(time: '07:45')], now: () => now);
+        loaded.controller.load();
+        async.flushMicrotasks();
+
+        var notifications = 0;
+        loaded.controller.addListener(() => notifications++);
+
+        async.elapse(const Duration(seconds: 30));
+
+        expect(notifications, 0);
+
+        loaded.controller.dispose();
+      });
+    });
+
+    test('a tick does not bring back a window the user stopped', () {
+      fakeAsync((async) {
+        var now = DateTime(2025, 6, 9, 8, 0);
+        final loaded = _controller([fullAlarm], now: () => now);
+        loaded.controller.load();
+        async.flushMicrotasks();
+
+        expect(loaded.controller.isAlarmFiring, isTrue);
+
+        loaded.controller.stopFiringAlarm();
+        async.flushMicrotasks();
+
+        expect(loaded.controller.isAlarmFiring, isFalse);
+
+        // Still inside the fire window: only a reload or a tick could
+        // put the presentation back.
+        now = DateTime(2025, 6, 9, 8, 10);
+        async.elapse(const Duration(minutes: 10));
+
+        expect(loaded.controller.isAlarmFiring, isFalse);
+
+        loaded.controller.dispose();
+      });
+    });
+
+    test('dispose stops the tick', () {
+      fakeAsync((async) {
+        var now = DateTime(2025, 6, 9, 7, 30);
+        final loaded = _controller([_alarm(time: '07:45')], now: () => now);
+        loaded.controller.load();
+        async.flushMicrotasks();
+
+        var notifications = 0;
+        loaded.controller.addListener(() => notifications++);
+
+        // The window opens: the live tick reports it.
+        now = DateTime(2025, 6, 9, 7, 45);
+        async.elapse(const Duration(seconds: 15));
+        expect(loaded.controller.isAlarmFiring, isTrue);
+
+        loaded.controller.dispose();
+        final notificationsAfterDispose = notifications;
+
+        // The window passes: a live tick would report the change.
+        now = DateTime(2025, 6, 9, 8, 30);
+        async.elapse(const Duration(minutes: 1));
+
+        expect(notifications, notificationsAfterDispose);
+      });
     });
   });
 

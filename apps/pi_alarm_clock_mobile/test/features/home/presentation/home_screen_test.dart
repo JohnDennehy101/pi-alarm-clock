@@ -140,6 +140,7 @@ Future<_Harness> _pumpHome(
   WidgetTester tester, {
   List<Alarm> alarms = const [],
   DateTime? now,
+  DateTime Function()? clock,
   _FakeServicesApi? servicesApi,
 }) async {
   tester.view.physicalSize = const Size(1000, 2200);
@@ -154,7 +155,7 @@ Future<_Harness> _pumpHome(
     homeApi,
     alarmApi,
     services,
-    clock: now == null ? null : () => now,
+    clock: clock ?? (now == null ? null : () => now),
   )..load();
   final alarmController = AlarmController(AlarmRepository(api: alarmApi))
     ..load();
@@ -162,8 +163,10 @@ Future<_Harness> _pumpHome(
   await tester.pumpWidget(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider<HomeController>.value(value: homeController),
-        ChangeNotifierProvider<AlarmController>.value(value: alarmController),
+        // Created through the providers so the tree's teardown disposes
+        // them: HomeController's firing tick must not outlive the test.
+        ChangeNotifierProvider<HomeController>(create: (_) => homeController),
+        ChangeNotifierProvider<AlarmController>(create: (_) => alarmController),
       ],
       child: const MaterialApp(home: HomeScreen()),
     ),
@@ -374,6 +377,42 @@ void main() {
       expect(find.byType(FiringAlarmTakeover), findsOneWidget);
       expect(find.byType(ClockText), findsNothing);
     });
+  });
+
+  group('the firing alarm appearing on its own', () {
+    testWidgets(
+      'a fire window opening while the screen is showing brings up the '
+      'firing alarm with no load and no user action',
+      (tester) async {
+        // 2025-06-09 is a Monday; the alarm fires 07:45 and the screen
+        // is showing at 07:30, before the window opens.
+        var now = DateTime(2025, 6, 9, 7, 30);
+
+        final harness = await _pumpHome(
+          tester,
+          alarms: [_firingAlarm()],
+          clock: () => now,
+        );
+
+        expect(find.byType(FiringAlarmTakeover), findsNothing);
+
+        // Both the home and alarm controllers read the list on the
+        // first load; the tick must add no reads of its own.
+        final readsAtFirstLoad = harness.alarmApi.getAlarmsCalls;
+        expect(readsAtFirstLoad, 2);
+
+        now = DateTime(2025, 6, 9, 7, 45);
+
+        await tester.pump(const Duration(seconds: 15));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(FiringAlarmTakeover), findsOneWidget);
+        expect(find.text('Wake up'), findsOneWidget);
+
+        // Re-evaluating the cached list is not a reload.
+        expect(harness.alarmApi.getAlarmsCalls, readsAtFirstLoad);
+      },
+    );
   });
 }
 

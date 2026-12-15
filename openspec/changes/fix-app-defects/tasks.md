@@ -84,7 +84,7 @@
 
 ## 5. Home firing alarm
 
-- [ ] 5.1 Give `HomeController` a 15-second periodic tick that re-runs
+- [x] 5.1 Give `HomeController` a 15-second periodic tick that re-runs
       the firing evaluation from the cached alarm list using the
       injected clock, starting with the controller and cancelled on
       dispose (fixes bug 12). Verify with controller and widget tests:

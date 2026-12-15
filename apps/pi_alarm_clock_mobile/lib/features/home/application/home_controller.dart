@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
@@ -15,6 +17,11 @@ import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_statu
 /// display-only heuristics; erring toward showing the stop control
 /// longer is safer than hiding it while the alarm is still live.
 const _minimumFireWindow = Duration(minutes: 30);
+
+/// How often the controller re-evaluates the firing window, so an
+/// alarm's window opening while the app is open shows the firing
+/// presentation without a refresh.
+const _firingEvaluationInterval = Duration(seconds: 15);
 
 const _weekdayNames = [
   'monday',
@@ -35,12 +42,16 @@ class HomeController extends ChangeNotifier {
     this._alarmApi,
     this._servicesApi, {
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now {
+    _firingTick = Timer.periodic(_firingEvaluationInterval, (_) => _tick());
+  }
 
   final HomeApi _homeApi;
   final AlarmApi _alarmApi;
   final ServicesApi _servicesApi;
   final DateTime Function() _clock;
+
+  Timer? _firingTick;
 
   HealthStatus? _healthStatus;
   SonosResponse? _sonosResponse;
@@ -177,6 +188,13 @@ class HomeController extends ChangeNotifier {
     _isLoading = false;
 
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _firingTick?.cancel();
+    _firingTick = null;
+    super.dispose();
   }
 
   /// Stop everything the firing alarm controls: the server audio
@@ -355,6 +373,17 @@ class HomeController extends ChangeNotifier {
     } catch (error) {
       _alarmsError = error;
     }
+  }
+
+  /// Re-runs the firing evaluation against the cached alarm list.
+  /// Listeners hear about it only when the firing state itself
+  /// changes, so a tick that finds nothing new rebuilds nothing.
+  void _tick() {
+    final wasFiring = _firingAlarm;
+
+    _updateFiringAlarm();
+
+    if (!identical(wasFiring, _firingAlarm)) notifyListeners();
   }
 
   void _updateFiringAlarm() {
