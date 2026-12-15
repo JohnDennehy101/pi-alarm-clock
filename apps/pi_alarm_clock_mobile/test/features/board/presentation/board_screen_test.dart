@@ -495,23 +495,23 @@ void main() {
 
       expect(_renderedOrder(tester), ['weather', 'clock', 'news']);
 
-      // Drag the first tile's handle past the third tile's slot.
-      // The drag needs pumped steps between the moves so the list
-      // tracks the gesture and commits the reorder on release.
-      final tileHeight = tester.getSize(_viewTile('weather')).height;
-      final gesture = await tester.startGesture(
-        tester.getCenter(
-          find.descendant(
-            of: _viewTile('weather'),
-            matching: find.byIcon(Icons.drag_handle),
-          ),
+      // Drag the first tile's handle past the last tile, across the
+      // group header rows the list interleaves. The drag needs
+      // pumped steps between the moves so the list tracks the
+      // gesture and commits the reorder on release.
+      final start = tester.getCenter(
+        find.descendant(
+          of: _viewTile('weather'),
+          matching: find.byIcon(Icons.drag_handle),
         ),
       );
+      final endY = tester.getBottomLeft(_viewTile('news')).dy + 40;
+      final gesture = await tester.startGesture(start);
       await tester.pump();
       // Move in small pumped steps so the list tracks the drag and
       // settles the proxy before the release commits the reorder.
-      for (var step = 0; step < 6; step++) {
-        await gesture.moveBy(Offset(0, tileHeight / 2));
+      for (var step = 0; step < 8; step++) {
+        await gesture.moveBy(Offset(0, (endY - start.dy) / 8));
         await tester.pump(const Duration(milliseconds: 50));
       }
       await tester.pumpAndSettle();

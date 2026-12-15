@@ -32,7 +32,7 @@
 
 ## 3. Board timeline groups views by source
 
-- [ ] 3.1 Group the timeline list in `timeline_views_section.dart`:
+- [x] 3.1 Group the timeline list in `timeline_views_section.dart`:
       insert non-draggable group header rows where a view's source
       (the `.`-prefix; undotted views are their own group) differs
       from the previous view's, and show each item's short name with
