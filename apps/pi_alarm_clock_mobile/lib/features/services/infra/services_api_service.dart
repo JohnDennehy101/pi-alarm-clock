@@ -298,6 +298,13 @@ class ServicesApiService implements ServicesApi {
   }
 
   @override
+  Future<AudioVolumeResponse> getVolume() async {
+    final response = await _apiClient.get('/api/v1/audio/volume');
+
+    return AudioVolumeResponse.fromJson(_parseObject(response));
+  }
+
+  @override
   Future<AudioVolumeResponse> setVolume(int volume) async {
     final response = await _apiClient.put('/api/v1/audio/volume', {
       'volume': volume,

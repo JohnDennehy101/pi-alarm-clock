@@ -45,7 +45,7 @@
 
 ## 3. Services screen state truth
 
-- [ ] 3.1 Seed the audio volume from the new volume read on load and
+- [x] 3.1 Seed the audio volume from the new volume read on load and
       change the slider's unknown fallback from 100 to 0 (fixes bug 2,
       audio half). Verify with widget tests: the slider shows the loaded
       volume after load, and an unavailable read leaves it at 0

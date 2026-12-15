@@ -1,4 +1,5 @@
-/// Acknowledged response of `PUT /api/v1/audio/volume`.
+/// Acknowledged response of the audio volume read and update
+/// (`GET`/`PUT /api/v1/audio/volume`).
 class AudioVolumeResponse {
   const AudioVolumeResponse({required this.volume});
 

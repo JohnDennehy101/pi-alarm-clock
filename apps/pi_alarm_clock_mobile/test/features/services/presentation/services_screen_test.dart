@@ -110,6 +110,12 @@ class _FakeServicesApi implements ServicesApi {
   /// Error shared by the audio play/stop/volume control calls.
   Object? audioControlError;
 
+  /// The current volume the fake reports on the volume read.
+  AudioVolumeResponse audioVolumeResponse = const AudioVolumeResponse(
+    volume: 42,
+  );
+  Object? getVolumeError;
+
   /// The discovered plugs; the fake flips a plug's state when the
   /// on/off call succeeds, so the reload reflects the server's
   /// acknowledged state.
@@ -158,6 +164,7 @@ class _FakeServicesApi implements ServicesApi {
   int stopChromecastCalls = 0;
   int playAudioCalls = 0;
   int stopAudioCalls = 0;
+  int getVolumeCalls = 0;
   int setAudioVolumeCalls = 0;
 
   String? lastDisplayDeviceId;
@@ -434,6 +441,13 @@ class _FakeServicesApi implements ServicesApi {
     return Future.value(
       const ServiceMessageResponse(message: 'Playback stopped'),
     );
+  }
+
+  @override
+  Future<AudioVolumeResponse> getVolume() {
+    getVolumeCalls++;
+    if (getVolumeError != null) return Future.error(getVolumeError!);
+    return Future.value(audioVolumeResponse);
   }
 
   @override
@@ -888,6 +902,53 @@ void main() {
     // and the other sections are untouched.
     expect(find.text('Connected'), findsNWidgets(4));
   });
+
+  testWidgets('the audio slider seeds from the server\'s current volume', (
+    tester,
+  ) async {
+    final api = _FakeServicesApi();
+    await _pumpScreen(tester, api);
+    await _toggleSection(tester, 'Audio');
+
+    final slider = find.descendant(
+      of: _section('Audio'),
+      matching: find.byType(Slider),
+    );
+
+    // The load seeds the slider from the volume read, dispatching
+    // nothing on its own.
+    expect(tester.widget<Slider>(slider).value, 42);
+    expect(api.getVolumeCalls, 1);
+    expect(api.setAudioVolumeCalls, 0);
+  });
+
+  testWidgets(
+    'an unavailable volume read leaves the audio slider at its minimum',
+    (tester) async {
+      final api = _FakeServicesApi()
+        ..getVolumeError = ServerErrorException.fromResponse(
+          http.Response('{"error":"no Sonos speaker connected"}', 503),
+        );
+      await _pumpScreen(tester, api);
+      await _toggleSection(tester, 'Audio');
+
+      final slider = find.descendant(
+        of: _section('Audio'),
+        matching: find.byType(Slider),
+      );
+
+      // The unknown volume presents the minimum, not the maximum.
+      expect(tester.widget<Slider>(slider).value, 0);
+      expect(api.setAudioVolumeCalls, 0);
+      expect(
+        find.descendant(
+          of: _section('Audio'),
+          matching: find.text('no Sonos speaker connected'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('the audio controls dispatch station play, stop, and volume', (
     tester,

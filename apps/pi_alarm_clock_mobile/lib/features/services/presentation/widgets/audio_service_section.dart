@@ -85,7 +85,9 @@ class _AudioServiceSectionState extends State<AudioServiceSection> {
 
   Widget _buildControls() {
     final theme = Theme.of(context);
-    final volume = (_dragVolume ?? widget.volume?.toDouble() ?? 100).clamp(
+    // An unknown volume presents the slider at its minimum, never
+    // at a maximum the server never acknowledged.
+    final volume = (_dragVolume ?? widget.volume?.toDouble() ?? 0).clamp(
       0.0,
       100.0,
     );

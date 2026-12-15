@@ -585,6 +585,18 @@ void main() {
       expect(result.message, 'Playback stopped');
     });
 
+    test('getVolume GETs the current volume', () async {
+      final api = _RecordingApiClient(body: {'volume': 30});
+      final service = ServicesApiService(api);
+
+      final result = await service.getVolume();
+
+      expect(api.requests, [
+        const _RecordedRequest('GET', '/api/v1/audio/volume', null),
+      ]);
+      expect(result.volume, 30);
+    });
+
     test('setVolume PUTs volume and parses the acknowledgment', () async {
       final api = _RecordingApiClient(body: {'volume': 30});
       final service = ServicesApiService(api);

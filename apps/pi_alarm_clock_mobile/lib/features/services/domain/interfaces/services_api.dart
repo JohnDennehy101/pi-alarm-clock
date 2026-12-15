@@ -97,6 +97,8 @@ abstract interface class ServicesApi {
 
   Future<ServiceMessageResponse> stopAudio();
 
+  Future<AudioVolumeResponse> getVolume();
+
   Future<AudioVolumeResponse> setVolume(int volume);
 
   Future<RadioStationsResponse> getAudioRadioStations();

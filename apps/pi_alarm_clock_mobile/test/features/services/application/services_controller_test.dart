@@ -51,12 +51,16 @@ class _FakeServicesApi implements ServicesApi {
   RadioStationsResponse audioStationsResponse = const RadioStationsResponse(
     stations: [],
   );
+  AudioVolumeResponse audioVolumeResponse = const AudioVolumeResponse(
+    volume: 42,
+  );
 
   Object? sonosError;
   Object? hueError;
   Object? kasaError;
   Object? chromecastError;
   Object? audioError;
+  Object? getVolumeError;
 
   SonosGroupsResponse sonosGroupsResponse = const SonosGroupsResponse(
     groups: [
@@ -138,6 +142,7 @@ class _FakeServicesApi implements ServicesApi {
   int kasaCalls = 0;
   int chromecastCalls = 0;
   int audioCalls = 0;
+  int getVolumeCalls = 0;
 
   int discoverSonosCalls = 0;
   int connectHueCalls = 0;
@@ -373,6 +378,13 @@ class _FakeServicesApi implements ServicesApi {
   Future<ServiceMessageResponse> stopAudio() => throw UnimplementedError();
 
   @override
+  Future<AudioVolumeResponse> getVolume() {
+    getVolumeCalls++;
+    if (getVolumeError != null) return Future.error(getVolumeError!);
+    return Future.value(audioVolumeResponse);
+  }
+
+  @override
   Future<AudioVolumeResponse> setVolume(int volume) =>
       throw UnimplementedError();
 }
@@ -390,6 +402,8 @@ void main() {
       expect(controller.kasaStatus?.connected, isTrue);
       expect(controller.chromecastStatus?.status.connected, isTrue);
       expect(controller.audioStations, isNotNull);
+      // The audio volume is seeded from the server's current volume.
+      expect(controller.audioVolume, 42);
       expect(
         [
           api.sonosCalls,
@@ -397,11 +411,27 @@ void main() {
           api.kasaCalls,
           api.chromecastCalls,
           api.audioCalls,
+          api.getVolumeCalls,
         ],
-        [1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1, 1],
       );
       expect(controller.isLoading, isFalse);
     });
+
+    test(
+      'an unavailable volume read leaves the volume unknown with its error',
+      () async {
+        const failure = HttpException('API request failed (503)');
+        final api = _FakeServicesApi()..getVolumeError = failure;
+        final controller = ServicesController(api);
+
+        await controller.load();
+
+        expect(controller.audioVolume, isNull);
+        expect(controller.audioError, same(failure));
+        expect(controller.audioStations, isNotNull);
+      },
+    );
 
     test(
       'a failing service records its error without affecting the others',

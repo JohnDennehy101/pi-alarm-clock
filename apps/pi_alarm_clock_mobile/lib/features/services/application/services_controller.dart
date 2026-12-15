@@ -213,6 +213,7 @@ class ServicesController extends ChangeNotifier {
       _loadKasa(),
       _loadChromecast(),
       _loadAudioStations(),
+      _loadAudioVolume(),
       _loadSonosGroups(),
     ]);
 
@@ -624,6 +625,18 @@ class ServicesController extends ChangeNotifier {
       _audioStations = await _servicesApi.getAudioRadioStations();
     } catch (error) {
       _audioStations = null;
+      _audioError = error;
+    }
+  }
+
+  /// Seed the audio volume from the server's current volume. When
+  /// the read fails (no speaker connected), the volume stays unknown
+  /// and the slider presents its minimum.
+  Future<void> _loadAudioVolume() async {
+    try {
+      _audioVolume = (await _servicesApi.getVolume()).volume;
+    } catch (error) {
+      _audioVolume = null;
       _audioError = error;
     }
   }
