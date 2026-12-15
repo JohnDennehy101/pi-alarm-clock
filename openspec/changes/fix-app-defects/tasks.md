@@ -115,7 +115,7 @@
 
 ## 7. Integration verification
 
-- [ ] 7.1 Run both suites and the smoke build
+- [x] 7.1 Run both suites and the smoke build
       (`cd server && go build ./... && go test ./...` and
       `cd apps/pi_alarm_clock_mobile && flutter test && flutter
       analyze && flutter build apk --debug`) and confirm green
