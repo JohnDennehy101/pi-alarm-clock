@@ -17,7 +17,7 @@
       over a same-named built-in, the backfill moves matching
       alarms and leaves unmatched expressions alone, and down
       restores the pre-migration shape
-- [ ] 1.2 Move preset CRUD from the timeline YAML to a
+- [x] 1.2 Move preset CRUD from the timeline YAML to a
       `board_presets` repository: create, update, delete, and list
       operate on the table (update and delete rejected for
       built-ins), the timeline settings response assembles presets

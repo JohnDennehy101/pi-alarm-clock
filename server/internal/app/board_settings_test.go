@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
@@ -151,13 +153,60 @@ func TestBoardServiceOrderMutations(t *testing.T) {
 	}
 }
 
-func TestBoardServicePresetLifecycle(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "board-timeline.yml")
-	board := NewBoardService("", nil, nil, BoardTimelineConfig{
-		Timeline:     nil,
-		Catalog:      nil,
-		TimelinePath: path,
+// newStoredBoardService returns a board service backed by a real SQLite
+// database — the migrations seed the built-in presets — plus the data
+// directory and database handle for building sibling services over the
+// same store.
+func newStoredBoardService(t *testing.T) (*BoardService, *database.Database, string) {
+	t.Helper()
+
+	dataDir := t.TempDir()
+
+	db, err := database.New(context.Background(), dataDir)
+	if err != nil {
+		t.Fatalf("database.New: %v", err)
+	}
+
+	t.Cleanup(func() { db.Close() })
+
+	return newBoardServiceOnStoredDB(t, db, dataDir), db, dataDir
+}
+
+func newBoardServiceOnStoredDB(t *testing.T, db *database.Database, dataDir string) *BoardService {
+	t.Helper()
+
+	return NewBoardService("", nil, nil, BoardTimelineConfig{
+		TimelinePath: filepath.Join(dataDir, "board-timeline.yml"),
+		Presets:      db.BoardPresetRepository,
 	})
+}
+
+func findPreset(presets []BoardPreset, name string) *BoardPreset {
+	for i := range presets {
+		if presets[i].Name == name {
+			return &presets[i]
+		}
+	}
+
+	return nil
+}
+
+func assertOrder(t *testing.T, got []string, want []string) {
+	t.Helper()
+
+	if len(got) != len(want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("order = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestBoardServicePresetLifecycle(t *testing.T) {
+	board, _, _ := newStoredBoardService(t)
 
 	if err := board.CreatePreset("morning", []string{"weather", "bus.map"}); err != nil {
 		t.Fatalf("CreatePreset: %v", err)
@@ -176,18 +225,7 @@ func TestBoardServicePresetLifecycle(t *testing.T) {
 		t.Fatalf("user preset should not be builtIn: %+v", preset)
 	}
 
-	if len(preset.Order) != 2 || preset.Order[1] != "bus.map" {
-		t.Fatalf("preset order = %v", preset.Order)
-	}
-
-	catalog, err := LoadTimelineCatalog(path)
-	if err != nil {
-		t.Fatalf("reload: %v", err)
-	}
-
-	if _, err := catalog.Resolve("morning"); err != nil {
-		t.Fatalf("Resolve(morning) after reload: %v", err)
-	}
+	assertOrder(t, preset.Order, []string{"weather", "bus.map"})
 
 	if err := board.DeletePreset("morning"); err != nil {
 		t.Fatalf("DeletePreset: %v", err)
@@ -200,50 +238,91 @@ func TestBoardServicePresetLifecycle(t *testing.T) {
 	if err := board.DeletePreset("morning"); !errors.Is(err, ErrBoardTimelinePresetNotFound) {
 		t.Fatalf("DeletePreset again error = %v, want ErrBoardTimelinePresetNotFound", err)
 	}
+}
+
+func TestBoardServicePresetsRoundTripThroughTable(t *testing.T) {
+	board, db, dataDir := newStoredBoardService(t)
+
+	// A timeline-file mutation must not write a presets section: preset
+	// storage lives entirely in the database.
+	if err := board.SetTimelineOrderViews([]string{"weather", "bus.map"}); err != nil {
+		t.Fatalf("SetTimelineOrderViews: %v", err)
+	}
+
+	if err := board.CreatePreset("commute", []string{"weather:2m:30s", "bus.map:45s"}); err != nil {
+		t.Fatalf("CreatePreset: %v", err)
+	}
+
+	if data := mustReadFile(t, filepath.Join(dataDir, "board-timeline.yml")); strings.Contains(string(data), "presets:") {
+		t.Fatalf("timeline file should not hold a presets section:\n%s", data)
+	}
+
+	if err := board.UpdatePreset("commute", []string{"weather", "bus.progress:30s"}); err != nil {
+		t.Fatalf("UpdatePreset: %v", err)
+	}
+
+	// A fresh service over the same database sees the stored presets.
+	reloaded := newBoardServiceOnStoredDB(t, db, dataDir)
+
+	preset, err := reloaded.GetPreset("commute")
+	if err != nil {
+		t.Fatalf("reloaded GetPreset: %v", err)
+	}
+
+	assertOrder(t, preset.Order, []string{"weather", "bus.progress:30s"})
+}
+
+func TestBoardServiceSettingsListsStoredPresets(t *testing.T) {
+	board, _, _ := newStoredBoardService(t)
+
+	if err := board.CreatePreset("commute", []string{"calendar.countdown:2m:1m", "bus.schedule:45s"}); err != nil {
+		t.Fatalf("CreatePreset: %v", err)
+	}
+
+	settings := board.TimelineSettings()
+
+	commute := findPreset(settings.Presets, "commute")
+	if commute == nil {
+		t.Fatalf("settings presets = %+v, want commute", settings.Presets)
+	}
+
+	if commute.BuiltIn {
+		t.Errorf("commute should not be builtIn: %+v", commute)
+	}
+
+	assertOrder(t, commute.Order, []string{"calendar.countdown:2m:1m", "bus.schedule:45s"})
+
+	builtin := findPreset(settings.Presets, "default")
+	if builtin == nil || !builtin.BuiltIn {
+		t.Fatalf("settings presets = %+v, want built-in default", settings.Presets)
+	}
+
+	assertOrder(t, builtin.Order, []string{"weather", "bus.map", "bus.schedule", "bus.progress"})
+}
+
+func TestBoardServiceBuiltInPresetsProtected(t *testing.T) {
+	board, _, _ := newStoredBoardService(t)
+
+	if err := board.UpdatePreset("interleaved", []string{"weather", "bus.progress"}); !errors.Is(err, ErrBoardTimelineBuiltinPreset) {
+		t.Fatalf("UpdatePreset(builtin) error = %v, want ErrBoardTimelineBuiltinPreset", err)
+	}
 
 	if err := board.DeletePreset("default"); !errors.Is(err, ErrBoardTimelineBuiltinPreset) {
 		t.Fatalf("DeletePreset(builtin) error = %v, want ErrBoardTimelineBuiltinPreset", err)
 	}
-}
-
-func TestBoardServiceUpdatePresetOverridesBuiltin(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "board-timeline.yml")
-	board := NewBoardService("", nil, nil, BoardTimelineConfig{
-		Timeline:     nil,
-		Catalog:      nil,
-		TimelinePath: path,
-	})
-
-	if err := board.UpdatePreset("interleaved", []string{"weather", "bus.progress"}); err != nil {
-		t.Fatalf("UpdatePreset: %v", err)
-	}
 
 	preset, err := board.GetPreset("interleaved")
 	if err != nil {
-		t.Fatalf("GetPreset: %v", err)
+		t.Fatalf("GetPreset(interleaved): %v", err)
 	}
 
 	if !preset.BuiltIn {
-		t.Fatalf("overridden builtin should still report builtIn: %+v", preset)
+		t.Fatalf("builtin preset should report builtIn: %+v", preset)
 	}
 
-	if len(preset.Order) != 2 || preset.Order[1] != "bus.progress" {
-		t.Fatalf("overridden order = %v", preset.Order)
-	}
-
-	catalog, err := LoadTimelineCatalog(path)
-	if err != nil {
-		t.Fatalf("reload: %v", err)
-	}
-
-	timeline, err := catalog.Resolve("interleaved")
-	if err != nil {
-		t.Fatalf("Resolve(interleaved): %v", err)
-	}
-
-	if len(timeline.Steps) != 2 || timeline.Steps[1].Panel != display.PanelBusProgress {
-		t.Fatalf("reloaded interleaved = %+v", timeline.Steps)
-	}
+	assertOrder(t, preset.Order, []string{
+		"weather", "bus.map", "weather", "bus.schedule", "weather", "bus.progress",
+	})
 }
 
 func TestSerializeCatalogRoundTrip(t *testing.T) {
@@ -263,8 +342,8 @@ func TestSerializeCatalogRoundTrip(t *testing.T) {
 		t.Fatalf("serializeCatalog: %v", err)
 	}
 
-	if strings.Contains(string(data), "interleaved") {
-		t.Fatalf("serialized file should not persist unmodified builtin presets:\n%s", data)
+	if strings.Contains(string(data), "presets:") || strings.Contains(string(data), "commute") {
+		t.Fatalf("serialized file should not hold presets:\n%s", data)
 	}
 
 	if strings.Contains(string(data), "bus.map") {
@@ -284,10 +363,6 @@ func TestSerializeCatalogRoundTrip(t *testing.T) {
 	if reloaded.views[display.PanelWeather].Duration != 3*time.Minute ||
 		reloaded.views[display.PanelWeather].Refresh != 45*time.Second {
 		t.Fatalf("reloaded weather settings = %+v", reloaded.views[display.PanelWeather])
-	}
-
-	if len(reloaded.presets["commute"]) != 3 {
-		t.Fatalf("reloaded commute preset = %v", reloaded.presets["commute"])
 	}
 
 	if len(reloaded.intro) != 1 || reloaded.intro[0].Name != "weather" {
@@ -446,10 +521,6 @@ func TestSerializeCatalogGroupedEntriesWithOverrides(t *testing.T) {
 		{Name: "weather", Duration: &duration},
 		{Name: "bus.schedule", Refresh: &refresh},
 	}
-	catalog.presets["commute"] = []viewEntry{
-		{Name: "bus.map", Duration: &duration, Refresh: &refresh},
-		{Name: "bus.progress"},
-	}
 
 	data, err := serializeCatalog(catalog)
 	if err != nil {
@@ -484,18 +555,6 @@ func TestSerializeCatalogGroupedEntriesWithOverrides(t *testing.T) {
 		timeline.Steps[0].Refresh != time.Minute ||
 		timeline.Steps[1].Refresh != 15*time.Second {
 		t.Fatalf("reloaded order timeline = %+v", timeline.Steps)
-	}
-
-	presetTimeline, err := reloaded.Resolve("commute")
-	if err != nil {
-		t.Fatalf("Resolve(commute): %v", err)
-	}
-
-	if len(presetTimeline.Steps) != 2 ||
-		presetTimeline.Steps[0].Duration != 3*time.Minute ||
-		presetTimeline.Steps[0].Refresh != 15*time.Second ||
-		presetTimeline.Steps[1].Refresh != 25*time.Second {
-		t.Fatalf("reloaded commute timeline = %+v", presetTimeline.Steps)
 	}
 }
 

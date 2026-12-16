@@ -9,6 +9,7 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/audio"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasa"
 )
@@ -49,6 +50,7 @@ type ServicesConfig struct {
 	DataDir         string
 	MediaPort       int
 	AlarmRepository alarm.Repository
+	BoardPresets    *database.BoardPresetRepository
 	Devices         DeviceConfig
 	Location        LocationConfig
 	BusBoard        BusBoardConfig
@@ -90,6 +92,7 @@ func NewServices(
 				Timeline:     boardTimeline,
 				Catalog:      boardCatalog,
 				TimelinePath: filepath.Join(cfg.DataDir, "board-timeline.yml"),
+				Presets:      cfg.BoardPresets,
 			},
 		),
 		Alarm: NewAlarmService(cfg.AlarmRepository),

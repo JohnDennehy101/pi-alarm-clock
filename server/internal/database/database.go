@@ -8,8 +8,9 @@ import (
 )
 
 type Database struct {
-	DB              *sql.DB
-	AlarmRepository *AlarmRepository
+	DB                    *sql.DB
+	AlarmRepository       *AlarmRepository
+	BoardPresetRepository *BoardPresetRepository
 }
 
 func New(ctx context.Context, dataDir string) (*Database, error) {
@@ -27,8 +28,9 @@ func New(ctx context.Context, dataDir string) (*Database, error) {
 	}
 
 	return &Database{
-		DB:              db,
-		AlarmRepository: NewAlarmRepository(db),
+		DB:                    db,
+		AlarmRepository:       NewAlarmRepository(db),
+		BoardPresetRepository: NewBoardPresetRepository(db),
 	}, nil
 }
 

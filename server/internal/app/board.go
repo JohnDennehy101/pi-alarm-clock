@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
@@ -258,6 +259,7 @@ type BoardService struct {
 	timeline     *Timeline
 	catalog      *TimelineCatalog
 	timelinePath string
+	presets      *database.BoardPresetRepository
 }
 
 type BoardProvider interface {
@@ -272,6 +274,7 @@ type BoardTimelineConfig struct {
 	Timeline     *Timeline
 	Catalog      *TimelineCatalog
 	TimelinePath string
+	Presets      *database.BoardPresetRepository
 }
 
 func NewBoardService(
@@ -292,6 +295,7 @@ func NewBoardService(
 		timeline:     timeline,
 		catalog:      cfg.Catalog,
 		timelinePath: cfg.TimelinePath,
+		presets:      cfg.Presets,
 		video:        newVideoStore(),
 	}
 }

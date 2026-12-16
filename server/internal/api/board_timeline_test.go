@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,10 +10,20 @@ import (
 	"testing"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 )
 
 func newBoardTimelineTestAPI(t *testing.T) http.Handler {
 	t.Helper()
+
+	dataDir := t.TempDir()
+
+	db, err := database.New(context.Background(), dataDir)
+	if err != nil {
+		t.Fatalf("database.New: %v", err)
+	}
+
+	t.Cleanup(func() { db.Close() })
 
 	board := app.NewBoardService(
 		"",
@@ -21,7 +32,8 @@ func newBoardTimelineTestAPI(t *testing.T) http.Handler {
 		app.BoardTimelineConfig{
 			Timeline:     nil,
 			Catalog:      nil,
-			TimelinePath: filepath.Join(t.TempDir(), "board-timeline.yml"),
+			TimelinePath: filepath.Join(dataDir, "board-timeline.yml"),
+			Presets:      db.BoardPresetRepository,
 		},
 	)
 

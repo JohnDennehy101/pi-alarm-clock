@@ -84,6 +84,7 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 			DataDir:         cfg.DataDir,
 			MediaPort:       cfg.MediaPort,
 			AlarmRepository: db.AlarmRepository,
+			BoardPresets:    db.BoardPresetRepository,
 			Devices: app.DeviceConfig{
 				SonosEnabled:      cfg.SonosEnabled,
 				HueAPIKey:         cfg.HueAPIKey,
