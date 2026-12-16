@@ -9,11 +9,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 )
 
-func newBoardTimelineTestAPI(t *testing.T) http.Handler {
+func newBoardTimelineTestAPI(t *testing.T) (http.Handler, *database.Database) {
 	t.Helper()
 
 	dataDir := t.TempDir()
@@ -51,7 +52,7 @@ func newBoardTimelineTestAPI(t *testing.T) http.Handler {
 	mux.HandleFunc("PUT /api/v1/board/timeline/presets/{name}", a.updateBoardTimelinePreset)
 	mux.HandleFunc("DELETE /api/v1/board/timeline/presets/{name}", a.deleteBoardTimelinePreset)
 
-	return mux
+	return mux, db
 }
 
 func performBoardRequest(
@@ -80,7 +81,7 @@ func performBoardRequest(
 }
 
 func TestBoardTimelineAPIGetAndUpdateView(t *testing.T) {
-	handler := newBoardTimelineTestAPI(t)
+	handler, _ := newBoardTimelineTestAPI(t)
 
 	rec := performBoardRequest(t, handler, http.MethodGet, "/api/v1/board/timeline", "")
 	if rec.Code != http.StatusOK {
@@ -128,7 +129,7 @@ func TestBoardTimelineAPIGetAndUpdateView(t *testing.T) {
 }
 
 func TestBoardTimelineAPIOrder(t *testing.T) {
-	handler := newBoardTimelineTestAPI(t)
+	handler, _ := newBoardTimelineTestAPI(t)
 
 	rec := performBoardRequest(
 		t,
@@ -176,7 +177,7 @@ func TestBoardTimelineAPIOrder(t *testing.T) {
 }
 
 func TestBoardTimelineAPIPresets(t *testing.T) {
-	handler := newBoardTimelineTestAPI(t)
+	handler, _ := newBoardTimelineTestAPI(t)
 
 	rec := performBoardRequest(
 		t,
@@ -237,8 +238,110 @@ func TestBoardTimelineAPIPresets(t *testing.T) {
 	}
 }
 
+func TestBoardTimelineAPIDeletePresetReferencedByAlarm(t *testing.T) {
+	handler, db := newBoardTimelineTestAPI(t)
+	ctx := context.Background()
+
+	rec := performBoardRequest(
+		t, handler, http.MethodPost,
+		"/api/v1/board/timeline/presets",
+		`{"name":"morning","order":["weather","bus.map"]}`,
+	)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST preset status = %d, body %s", rec.Code, rec.Body)
+	}
+
+	kitchen := newPresetAlarm(t, db, "kitchen", "morning")
+	office := newPresetAlarm(t, db, "office", "morning")
+
+	// The RESTRICT reference refuses the delete: the handler answers 409
+	// naming both referencing alarms, and the preset remains.
+	rec = performBoardRequest(t, handler, http.MethodDelete, "/api/v1/board/timeline/presets/morning", "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("DELETE referenced preset status = %d, body %s", rec.Code, rec.Body)
+	}
+
+	body := rec.Body.String()
+	if !strings.Contains(body, "kitchen") || !strings.Contains(body, "office") {
+		t.Errorf("DELETE referenced preset body = %s, want alarms %q and %q named", body, "kitchen", "office")
+	}
+
+	rec = performBoardRequest(t, handler, http.MethodGet, "/api/v1/board/timeline/presets/morning", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET preset after refused delete status = %d, body %s", rec.Code, rec.Body)
+	}
+
+	// Removing one alarm still leaves the other blocking the delete.
+	if err := db.AlarmRepository.Delete(ctx, kitchen.ID); err != nil {
+		t.Fatalf("deleting kitchen alarm: %v", err)
+	}
+
+	rec = performBoardRequest(t, handler, http.MethodDelete, "/api/v1/board/timeline/presets/morning", "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("DELETE preset with one alarm left status = %d, body %s", rec.Code, rec.Body)
+	}
+
+	if body := rec.Body.String(); strings.Contains(body, "kitchen") {
+		t.Errorf("DELETE preset body = %s, want removed alarm %q not named", body, "kitchen")
+	}
+
+	// Repointing the last alarm to another preset unblocks the delete.
+	officeStored, err := db.AlarmRepository.Get(ctx, office.ID)
+	if err != nil {
+		t.Fatalf("getting office alarm: %v", err)
+	}
+
+	officeStored.Chromecast.BoardTimelinePreset = "bus-focus"
+	if err := db.AlarmRepository.Update(ctx, officeStored); err != nil {
+		t.Fatalf("repointing office alarm: %v", err)
+	}
+
+	rec = performBoardRequest(t, handler, http.MethodDelete, "/api/v1/board/timeline/presets/morning", "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE preset after alarm repointed status = %d, body %s", rec.Code, rec.Body)
+	}
+
+	rec = performBoardRequest(t, handler, http.MethodGet, "/api/v1/board/timeline/presets/morning", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET deleted preset status = %d, body %s", rec.Code, rec.Body)
+	}
+
+	// The built-in and unknown presets keep their existing behavior.
+	rec = performBoardRequest(t, handler, http.MethodDelete, "/api/v1/board/timeline/presets/default", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("DELETE builtin preset status = %d, body %s", rec.Code, rec.Body)
+	}
+
+	rec = performBoardRequest(t, handler, http.MethodDelete, "/api/v1/board/timeline/presets/missing", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("DELETE missing preset status = %d, body %s", rec.Code, rec.Body)
+	}
+}
+
+func newPresetAlarm(t *testing.T, db *database.Database, name, preset string) *alarm.Alarm {
+	t.Helper()
+
+	a := &alarm.Alarm{
+		Name:    name,
+		Time:    "07:00",
+		Enabled: true,
+		Days:    []alarm.Weekday{alarm.Monday},
+		Chromecast: alarm.ChromecastSettings{
+			Enabled:             true,
+			DeviceID:            "cast-uuid",
+			BoardTimelinePreset: preset,
+		},
+	}
+
+	if err := db.AlarmRepository.Create(context.Background(), a); err != nil {
+		t.Fatalf("creating alarm %q: %v", name, err)
+	}
+
+	return a
+}
+
 func TestBoardTimelineAPIIntro(t *testing.T) {
-	handler := newBoardTimelineTestAPI(t)
+	handler, _ := newBoardTimelineTestAPI(t)
 
 	var settings app.BoardTimelineSettings
 

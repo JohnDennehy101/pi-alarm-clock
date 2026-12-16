@@ -56,7 +56,7 @@
 
 ## 3. Server: preset delete guard
 
-- [ ] 3.1 Map the enforced reference to a 409 on preset delete: the
+- [x] 3.1 Map the enforced reference to a 409 on preset delete: the
       `ON DELETE RESTRICT` reference makes the database refuse
       deleting a referenced preset, and the API handler answers 409
       naming the alarms whose references block the delete; deletes

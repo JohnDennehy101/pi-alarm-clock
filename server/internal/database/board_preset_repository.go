@@ -4,13 +4,19 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 var (
 	ErrBoardPresetNotFound = errors.New("board preset not found")
 	ErrBoardPresetExists   = errors.New("board preset already exists")
 	ErrBoardPresetBuiltin  = errors.New("built-in board preset cannot be modified")
+	ErrBoardPresetInUse    = errors.New("board preset is referenced by alarms")
 )
+
+// foreignKeyViolation marks the modernc sqlite error text for a failed
+// foreign key constraint; the driver exports no typed constraint errors.
+const foreignKeyViolation = "FOREIGN KEY constraint failed"
 
 // BoardPreset is a stored preset row. Composition is the timeline
 // expression text: comma-joined view[:duration[:refresh]] entries.
@@ -142,6 +148,13 @@ func (r *BoardPresetRepository) Delete(name string) error {
 		name,
 	)
 	if err != nil {
+		// The ON DELETE RESTRICT reference on alarms.board_timeline_preset
+		// refuses deleting a referenced preset; surface that as a typed
+		// error instead of an opaque constraint failure.
+		if strings.Contains(err.Error(), foreignKeyViolation) {
+			return ErrBoardPresetInUse
+		}
+
 		return fmt.Errorf("deleting board preset: %w", err)
 	}
 
@@ -155,4 +168,36 @@ func (r *BoardPresetRepository) Delete(name string) error {
 	}
 
 	return nil
+}
+
+// NamesReferencingPreset returns the names of the alarms whose
+// board_timeline_preset reference names the preset, ordered by name.
+// It explains a delete the RESTRICT reference refused.
+func (r *BoardPresetRepository) NamesReferencingPreset(name string) ([]string, error) {
+	rows, err := r.db.Query(
+		`SELECT name FROM alarms WHERE board_timeline_preset = ? ORDER BY name`,
+		name,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("listing alarms referencing preset %q: %w", name, err)
+	}
+	defer rows.Close()
+
+	names := make([]string, 0)
+
+	for rows.Next() {
+		var alarmName string
+
+		if err := rows.Scan(&alarmName); err != nil {
+			return nil, fmt.Errorf("scanning alarm referencing preset %q: %w", name, err)
+		}
+
+		names = append(names, alarmName)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating alarms referencing preset %q: %w", name, err)
+	}
+
+	return names, nil
 }

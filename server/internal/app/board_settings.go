@@ -25,6 +25,7 @@ var (
 	ErrBoardTimelinePresetExists   = errors.New("board timeline preset already exists")
 	ErrBoardTimelinePresetNotFound = errors.New("board timeline preset not found")
 	ErrBoardTimelineBuiltinPreset  = errors.New("built-in board timeline preset cannot be modified")
+	ErrBoardTimelinePresetInUse    = errors.New("board timeline preset is in use")
 )
 
 var presetNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
@@ -726,7 +727,31 @@ func (b *BoardService) DeletePreset(name string) error {
 		return err
 	}
 
-	return boardPresetError(store.Delete(normalizedName))
+	err = boardPresetError(store.Delete(normalizedName))
+	if !errors.Is(err, ErrBoardTimelinePresetInUse) {
+		return err
+	}
+
+	// The RESTRICT reference refused the delete; name the alarms that
+	// block it so the caller can explain what to remove or repoint. If
+	// the reference lookup fails or finds nothing (an alarm changed
+	// between the refusal and the query), the plain in-use error stands.
+	alarms, lookupErr := store.NamesReferencingPreset(normalizedName)
+	if lookupErr != nil || len(alarms) == 0 {
+		return err
+	}
+
+	quoted := make([]string, 0, len(alarms))
+	for _, alarmName := range alarms {
+		quoted = append(quoted, fmt.Sprintf("%q", alarmName))
+	}
+
+	return fmt.Errorf(
+		"%w: alarms %s reference preset %q",
+		ErrBoardTimelinePresetInUse,
+		strings.Join(quoted, ", "),
+		normalizedName,
+	)
 }
 
 // presetWrite validates a preset name and view order and renders the
@@ -809,6 +834,8 @@ func boardPresetError(err error) error {
 		return ErrBoardTimelinePresetNotFound
 	case errors.Is(err, database.ErrBoardPresetBuiltin):
 		return ErrBoardTimelineBuiltinPreset
+	case errors.Is(err, database.ErrBoardPresetInUse):
+		return ErrBoardTimelinePresetInUse
 	default:
 		return err
 	}
