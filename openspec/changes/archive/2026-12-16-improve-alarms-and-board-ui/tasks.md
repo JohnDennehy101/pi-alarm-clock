@@ -75,10 +75,10 @@
 
 ## 5. Integration verification
 
-- [ ] 5.1 Run the full suite and smoke build
+- [x] 5.1 Run the full suite and smoke build
       (`cd apps/pi_alarm_clock_mobile && flutter test && flutter
       analyze && flutter build apk --debug`) and confirm green
-- [ ] 5.2 Manual pass on a device: first navigation to the alarms view
+- [x] 5.2 Manual pass on a device: first navigation to the alarms view
       shows alarms with no error state, delete is reachable only
       through the row's overflow menu and still confirms, the board
       timeline reads as grouped Bus/Weather/Calendar sections with
