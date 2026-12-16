@@ -155,7 +155,7 @@
       saves them and they reappear on reopen, a custom value
       round-trips, an invalid custom value is explained without a
       request, and reordering retains retained segments' timing
-- [ ] 7.3 Guard the builder's save: an empty composition is
+- [x] 7.3 Guard the builder's save: an empty composition is
       explained locally without a request, a composition beyond the
       server's maximum timeline size is explained locally, and the
       name field in create mode follows the server's preset name

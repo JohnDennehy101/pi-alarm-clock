@@ -38,6 +38,10 @@ class _PresetBuilderScreenState extends State<PresetBuilderScreen> {
 
   List<BoardPresetSegment> _segments = const [];
 
+  /// A local save-gate explanation, shown inline: the composition or
+  /// name the server would refuse, refused here without a request.
+  String? _saveError;
+
   bool get _isEditing => widget.presetName != null;
 
   @override
@@ -98,6 +102,7 @@ class _PresetBuilderScreenState extends State<PresetBuilderScreen> {
   void _addView(String view) {
     setState(() {
       _segments = [..._segments, BoardPresetSegment(view: view)];
+      _saveError = null;
     });
   }
 
@@ -109,6 +114,7 @@ class _PresetBuilderScreenState extends State<PresetBuilderScreen> {
       final segments = [..._segments];
       segments.insert(newIndex, segments.removeAt(oldIndex));
       _segments = segments;
+      _saveError = null;
     });
   }
 
@@ -116,6 +122,7 @@ class _PresetBuilderScreenState extends State<PresetBuilderScreen> {
     setState(() {
       final segments = [..._segments]..removeAt(index);
       _segments = segments;
+      _saveError = null;
     });
   }
 
@@ -132,12 +139,45 @@ class _PresetBuilderScreenState extends State<PresetBuilderScreen> {
       final segments = [..._segments];
       segments[index] = updated;
       _segments = segments;
+      _saveError = null;
     });
+  }
+
+  /// The local save gate: null when the save can dispatch, otherwise
+  /// the explanation mirroring the server's refusals, so an empty or
+  /// oversized composition or an invalid new name never reaches the
+  /// server.
+  String? _saveValidationError({required String name}) {
+    if (_segments.isEmpty) {
+      return 'A preset needs at least one view — '
+          'compose one from the catalog before saving.';
+    }
+
+    if (_segments.length > _maxCompositionSize) {
+      return 'A preset holds at most $_maxCompositionSize views — '
+          'remove some before saving.';
+    }
+
+    if (!_isEditing &&
+        !_presetNamePattern.hasMatch(name.trim().toLowerCase())) {
+      return 'Preset names use lower-case letters, digits, and hyphens, '
+          '1-32 characters, starting with a letter or digit.';
+    }
+
+    return null;
   }
 
   Future<void> _save() async {
     final controller = context.read<BoardController>();
     final name = _isEditing ? widget.presetName! : _nameController.text.trim();
+
+    final error = _saveValidationError(name: name);
+    if (error != null) {
+      setState(() => _saveError = error);
+      return;
+    }
+
+    setState(() => _saveError = null);
 
     final acknowledged = _isEditing
         ? await controller.updatePreset(name, _segments)
@@ -179,6 +219,14 @@ class _PresetBuilderScreenState extends State<PresetBuilderScreen> {
                     onDismiss: controller.dismissActionError,
                   ),
                 ),
+              if (_saveError != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                  child: InlineError(
+                    message: _saveError!,
+                    onDismiss: () => setState(() => _saveError = null),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                 child: SectionCard(
@@ -191,6 +239,11 @@ class _PresetBuilderScreenState extends State<PresetBuilderScreen> {
                           decoration: const InputDecoration(
                             labelText: 'Preset name',
                           ),
+                          onChanged: (_) {
+                            if (_saveError != null) {
+                              setState(() => _saveError = null);
+                            }
+                          },
                         ),
                 ),
               ),
@@ -378,6 +431,15 @@ class _CompositionSection extends StatelessWidget {
               '${BoardPresetSegment.formatSeconds(refresh)}';
   }
 }
+
+/// The server's maximum composition size (its timeline max order):
+/// a preset must compose between 1 and this many views.
+const int _maxCompositionSize = 20;
+
+/// The server's preset name rule, mirrored for the local gate: the
+/// server lower-cases and trims before matching, so the check here
+/// does the same and accepts upper-case names it would normalize.
+final RegExp _presetNamePattern = RegExp(r'^[a-z0-9][a-z0-9-]{0,31}$');
 
 /// The common timing values the segment timing dialog offers, keyed
 /// by the label shown in the dropdown. A UX convenience, not a server

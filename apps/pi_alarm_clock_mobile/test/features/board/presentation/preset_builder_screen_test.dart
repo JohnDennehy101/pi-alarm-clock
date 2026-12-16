@@ -248,14 +248,14 @@ void main() {
     // The added view lands in the composed list.
     expect(find.text('calendar.grid'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), 'Board views');
+    await tester.enterText(find.byType(TextField), 'board-views');
     await tester.tap(find.text('Create preset'));
     await tester.pumpAndSettle();
 
     // The create dispatches the named, composed preset and the
     // builder pops back to where it was opened from.
     expect(api.createPresetCalls, 1);
-    expect(api.lastCreatedName, 'Board views');
+    expect(api.lastCreatedName, 'board-views');
     expect(api.lastCreatedSegments!.map((segment) => segment.toExpression()), [
       'calendar.grid',
     ]);
@@ -392,7 +392,7 @@ void main() {
       findsOneWidget,
     ); // still offered in the catalog
 
-    await tester.enterText(find.byType(TextField), 'One view');
+    await tester.enterText(find.byType(TextField), 'one-view');
     await tester.tap(find.text('Create preset'));
     await tester.pumpAndSettle();
 
@@ -408,6 +408,76 @@ void main() {
     await _pumpBuilder(tester, api: _FakeBoardApi());
 
     expect(find.text('No views composed yet'), findsOneWidget);
+  });
+
+  testWidgets(
+    'saving an empty composition explains locally and sends nothing',
+    (tester) async {
+      final api = _FakeBoardApi();
+      await _pumpBuilder(tester, api: api);
+
+      await tester.enterText(find.byType(TextField), 'empty-preset');
+      await tester.tap(find.text('Create preset'));
+      await tester.pumpAndSettle();
+
+      // The guard explains the empty composition and no request went
+      // out; the builder stays open.
+      expect(
+        find.text(
+          'A preset needs at least one view — compose one from the '
+          'catalog before saving.',
+        ),
+        findsOneWidget,
+      );
+      expect(api.createPresetCalls, 0);
+      expect(find.text('New preset'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a composition beyond the server maximum is explained locally', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi();
+    await _pumpBuilder(tester, api: api);
+
+    // The server holds at most 20 views per preset; push past it.
+    for (var i = 0; i < 21; i++) {
+      await _addView(tester, 'weather');
+    }
+
+    await tester.enterText(find.byType(TextField), 'big-preset');
+    await tester.tap(find.text('Create preset'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('A preset holds at most 20 views — remove some before saving.'),
+      findsOneWidget,
+    );
+    expect(api.createPresetCalls, 0);
+    expect(find.text('New preset'), findsOneWidget);
+  });
+
+  testWidgets('an invalid name shows the rule before any request', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi();
+    await _pumpBuilder(tester, api: api);
+
+    await _addView(tester, 'weather');
+    await tester.enterText(find.byType(TextField), 'Bad Name!');
+    await tester.tap(find.text('Create preset'));
+    await tester.pumpAndSettle();
+
+    // The name rule is explained locally and nothing was sent.
+    expect(
+      find.text(
+        'Preset names use lower-case letters, digits, and hyphens, '
+        '1-32 characters, starting with a letter or digit.',
+      ),
+      findsOneWidget,
+    );
+    expect(api.createPresetCalls, 0);
+    expect(find.text('New preset'), findsOneWidget);
   });
 
   testWidgets('offered timings save with the preset and reappear on reopen', (
