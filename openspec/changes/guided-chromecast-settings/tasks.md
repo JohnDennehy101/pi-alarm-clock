@@ -15,7 +15,7 @@
 
 ## 2. Guided display offset and duration
 
-- [ ] 2.1 Replace the sheet's free-form display offset and duration
+- [x] 2.1 Replace the sheet's free-form display offset and duration
       fields with a reusable options-or-custom dropdown widget:
       offset offering 0, 1, 2, 5, 10, 15 minutes and duration offering
       5, 10, 15, 30, 45, 60, 90 minutes, each with a "Custom…" entry

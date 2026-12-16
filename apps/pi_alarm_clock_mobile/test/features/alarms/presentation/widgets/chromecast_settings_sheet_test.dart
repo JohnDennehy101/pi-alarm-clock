@@ -109,6 +109,8 @@ Future<AlarmEditorController> _pumpSheet(
   ChromecastDevicesResponse chromecastResponse = _devices,
   Object? presetError,
   String boardTimeline = '',
+  int displayOffset = 0,
+  int displayDuration = 0,
 }) async {
   final editor =
       AlarmEditorController(
@@ -117,7 +119,9 @@ Future<AlarmEditorController> _pumpSheet(
         ..setName('Wake up')
         ..setSonosGroup('group-1')
         ..setRadioStation('radio-uri', 'Radio')
-        ..setChromecastBoardTimeline(boardTimeline);
+        ..setChromecastBoardTimeline(boardTimeline)
+        ..setChromecastDisplayOffsetMinutes(displayOffset)
+        ..setChromecastDisplayDurationMinutes(displayDuration);
 
   final devices = DeviceOptionsController(
     _FakeDevicesApi()..chromecastResponse = chromecastResponse,
@@ -163,9 +167,24 @@ String? _dropdownValue(WidgetTester tester, String label) => tester
     .widget<DropdownButtonFormField<String>>(_dropdown(label))
     .initialValue;
 
+/// Opens the offered-options menu behind the editable minute field's
+/// suffix arrow, scoped to that field so other arrows do not collide.
+Future<void> _openCustomMinuteMenu(WidgetTester tester, String label) async {
+  final arrow = find.descendant(
+    of: find.widgetWithText(TextFormField, label),
+    matching: find.byIcon(Icons.arrow_drop_down),
+  );
+  await tester.ensureVisible(arrow);
+  await tester.pumpAndSettle();
+  await tester.tap(arrow);
+  await tester.pumpAndSettle();
+}
+
 const _deviceDropdown = 'Chromecast device';
 const _presetDropdown = 'Board timeline preset';
 const _timelineField = 'Board timeline';
+const _offsetDropdown = 'Display offset (minutes)';
+const _durationDropdown = 'Display duration (minutes)';
 
 void main() {
   testWidgets('enabling the service loads and shows the discovered devices', (
@@ -180,6 +199,8 @@ void main() {
 
     expect(editor.chromecastEnabled, isTrue);
     expect(find.text(_deviceDropdown), findsOneWidget);
+    expect(find.text(_offsetDropdown), findsOneWidget);
+    expect(find.text(_durationDropdown), findsOneWidget);
     expect(find.text(_presetDropdown), findsOneWidget);
     expect(find.text(_timelineField), findsOneWidget);
     expect(find.text('Board intro'), findsOneWidget);
@@ -213,20 +234,6 @@ void main() {
     await _toggleService(tester);
 
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Display offset (minutes)'),
-      '15',
-    );
-    await tester.pumpAndSettle();
-    expect(editor.chromecastDisplayOffsetMinutes, 15);
-
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Display duration (minutes)'),
-      '30',
-    );
-    await tester.pumpAndSettle();
-    expect(editor.chromecastDisplayDurationMinutes, 30);
-
-    await tester.enterText(
       find.widgetWithText(TextFormField, _timelineField),
       '07:00 Sunrise',
     );
@@ -240,6 +247,117 @@ void main() {
     await tester.pumpAndSettle();
     expect(editor.chromecastBoardIntro, 'Good morning');
   });
+
+  testWidgets(
+    'choosing offered minute options stores them and reloads selected',
+    (tester) async {
+      final editor = await _pumpSheet(tester);
+
+      await _toggleService(tester);
+
+      await _openDropdown(tester, _offsetDropdown);
+      await tester.tap(find.text('5'));
+      await tester.pumpAndSettle();
+      expect(editor.chromecastDisplayOffsetMinutes, 5);
+
+      // Duration starts at 0, outside its offered options, so the
+      // field starts in editable custom mode; the suffix menu picks
+      // the option.
+      expect(
+        find.widgetWithText(TextFormField, _durationDropdown),
+        findsOneWidget,
+      );
+      await _openCustomMinuteMenu(tester, _durationDropdown);
+      await tester.tap(find.text('30'));
+      await tester.pumpAndSettle();
+      expect(editor.chromecastDisplayDurationMinutes, 30);
+      expect(
+        find.widgetWithText(TextFormField, _durationDropdown),
+        findsNothing,
+      );
+      expect(_dropdownValue(tester, _durationDropdown), '30');
+
+      // Reloading with the same values reselects the same options.
+      await _pumpSheet(tester, displayOffset: 5, displayDuration: 30);
+      await _toggleService(tester);
+      expect(_dropdownValue(tester, _offsetDropdown), '5');
+      expect(_dropdownValue(tester, _durationDropdown), '30');
+    },
+  );
+
+  testWidgets('choosing Custom and typing a value round-trips', (tester) async {
+    final editor = await _pumpSheet(tester, displayDuration: 30);
+
+    await _toggleService(tester);
+
+    await _openDropdown(tester, _durationDropdown);
+    // The timeline dropdown's closed field also reads "Custom…"; the
+    // open menu's overlay entry comes last in tree order (same tap
+    // pattern as the board screen tests).
+    await tester.tap(find.text('Custom…').last);
+    await tester.pumpAndSettle();
+
+    // The same field became the editable input, pre-filled with the
+    // value the dropdown had stored.
+    expect(editor.chromecastDisplayDurationMinutes, 30);
+    final field = find.widgetWithText(TextFormField, _durationDropdown);
+    expect(field, findsOneWidget);
+    expect(tester.widget<TextFormField>(field).initialValue, '30');
+
+    await tester.enterText(field, '20');
+    await tester.pumpAndSettle();
+    expect(editor.chromecastDisplayDurationMinutes, 20);
+
+    // The suffix menu returns to the offered options.
+    await _openCustomMinuteMenu(tester, _durationDropdown);
+    await tester.tap(find.text('15'));
+    await tester.pumpAndSettle();
+    expect(editor.chromecastDisplayDurationMinutes, 15);
+    expect(_dropdownValue(tester, _durationDropdown), '15');
+
+    // A reload with the typed value shows it in editable mode.
+    await _pumpSheet(tester, displayDuration: 20);
+    await _toggleService(tester);
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.widgetWithText(TextFormField, _durationDropdown),
+          )
+          .initialValue,
+      '20',
+    );
+  });
+
+  testWidgets(
+    'a stored out-of-options value shows through the custom entry and '
+    'saves back unchanged',
+    (tester) async {
+      final editor = await _pumpSheet(tester, displayOffset: 7);
+
+      await _toggleService(tester);
+
+      final field = find.widgetWithText(TextFormField, _offsetDropdown);
+      expect(field, findsOneWidget);
+      expect(tester.widget<TextFormField>(field).initialValue, '7');
+
+      // Typing an intermediate value that lands inside the offered
+      // options keeps the field editable (7 -> 1 on the way to 12).
+      await tester.enterText(field, '1');
+      await tester.pumpAndSettle();
+      expect(editor.chromecastDisplayOffsetMinutes, 1);
+      expect(
+        find.widgetWithText(TextFormField, _offsetDropdown),
+        findsOneWidget,
+      );
+
+      await tester.enterText(field, '12');
+      await tester.pumpAndSettle();
+      expect(editor.chromecastDisplayOffsetMinutes, 12);
+
+      // Saving without further edits keeps the stored value.
+      expect(editor.buildAlarm().chromecast.displayOffsetMinutes, 12);
+    },
+  );
 
   testWidgets('the timeline dropdown offers the presets plus Custom', (
     tester,
@@ -360,14 +478,14 @@ void main() {
     await tester.tap(find.text('Living room'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Display offset (minutes)'),
-      '15',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Display duration (minutes)'),
-      '30',
-    );
+    await _openDropdown(tester, _offsetDropdown);
+    await tester.tap(find.text('5'));
+    await tester.pumpAndSettle();
+
+    await _openCustomMinuteMenu(tester, _durationDropdown);
+    await tester.tap(find.text('30'));
+    await tester.pumpAndSettle();
+
     await tester.enterText(
       find.widgetWithText(TextFormField, _timelineField),
       '07:00 Sunrise',
