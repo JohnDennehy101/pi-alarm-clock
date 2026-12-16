@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
@@ -15,8 +16,9 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/success_snack.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
-/// The board screen: the preset list with tap-to-activate and a
-/// guarded per-preset delete. Edits are acknowledge-based — each one
+/// The board screen: the preset list with tap-to-activate, a
+/// per-preset edit action opening the builder route, and a guarded
+/// per-preset delete. Edits are acknowledge-based — each one
 /// dispatches through the controller and the screen renders whatever
 /// the server acknowledged.
 class BoardScreen extends StatefulWidget {
@@ -74,6 +76,14 @@ class _BoardScreenState extends State<BoardScreen> {
                 ),
               ),
             Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: FilledButton.icon(
+                onPressed: _openBuilder,
+                icon: const Icon(Icons.add),
+                label: const Text('New preset'),
+              ),
+            ),
+            Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
               child: timeline == null
                   ? controller.isLoading
@@ -84,6 +94,7 @@ class _BoardScreenState extends State<BoardScreen> {
                       usageByPreset: _presetUsage(timeline.presets, alarms),
                       activePreset: timeline.activePreset,
                       onActivate: _activatePreset,
+                      onEdit: (name) => _openBuilder(presetName: name),
                       onDelete: (name) => _confirmDeletePreset(name),
                     ),
             ),
@@ -133,5 +144,16 @@ class _BoardScreenState extends State<BoardScreen> {
     if (await controller.applyPreset(name) && mounted) {
       showSuccessSnack(context, 'Preset activated');
     }
+  }
+
+  /// Pushes the preset builder: a [presetName] edits that stored
+  /// preset, and no name composes a new one.
+  void _openBuilder({String? presetName}) {
+    final location = Uri(
+      path: '/manage/board/builder',
+      queryParameters: presetName == null ? null : {'preset': presetName},
+    ).toString();
+
+    context.push(location);
   }
 }

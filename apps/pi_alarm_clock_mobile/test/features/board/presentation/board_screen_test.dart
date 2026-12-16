@@ -467,13 +467,18 @@ void main() {
     expect(find.text('Evening'), findsOneWidget);
   });
 
-  testWidgets('built-ins offer no edit or delete, only activation', (
+  testWidgets('built-ins offer activation only, never edit or delete', (
     tester,
   ) async {
     await _pumpScreen(tester, _FakeBoardApi());
 
-    // Morning is the built-in: its tile carries no actions at all,
-    // and the only Delete on the screen belongs to Evening.
+    // Morning is the built-in: its tile carries no actions at all.
+    // The non-built-in Evening offers edit and delete, so the only
+    // Edit and Delete on the screen belong to it.
+    expect(
+      find.descendant(of: _presetTile('Morning'), matching: find.text('Edit')),
+      findsNothing,
+    );
     expect(
       find.descendant(
         of: _presetTile('Morning'),
@@ -481,8 +486,20 @@ void main() {
       ),
       findsNothing,
     );
+    expect(
+      find.descendant(of: _presetTile('Evening'), matching: find.text('Edit')),
+      findsOneWidget,
+    );
+    expect(find.text('Edit'), findsOneWidget);
     expect(find.text('Delete'), findsOneWidget);
-    expect(find.text('Edit'), findsNothing);
+  });
+
+  testWidgets('the window offers a create-preset action', (tester) async {
+    await _pumpScreen(tester, _FakeBoardApi());
+
+    // The action pushes the builder route; the navigation itself is
+    // covered over the app's real route table.
+    expect(find.text('New preset'), findsOneWidget);
   });
 
   testWidgets(

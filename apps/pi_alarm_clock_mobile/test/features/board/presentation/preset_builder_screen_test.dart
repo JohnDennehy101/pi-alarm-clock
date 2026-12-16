@@ -1,0 +1,412 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:pi_alarm_clock_mobile/features/board/application/board_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/interfaces/board_api.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_segment.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
+import 'package:pi_alarm_clock_mobile/features/board/presentation/preset_builder_screen.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
+import 'package:provider/provider.dart';
+
+/// The server's real view catalog, so the offered-groups tests
+/// exercise the shape the app meets in production.
+const _catalog = <String>[
+  'weather',
+  'bus',
+  'schedule',
+  'bus.map',
+  'bus.progress',
+  'calendar.countdown',
+  'calendar.grid',
+  'calendar.reveal',
+  'calendar.content',
+];
+
+/// Builds a timeline response over the full catalog with the given
+/// presets.
+BoardTimelineResponse _timeline({List<BoardPreset> presets = const []}) {
+  return BoardTimelineResponse(
+    views: const {},
+    presets: presets,
+    order: const ['weather'],
+    intro: const [],
+    availableViews: _catalog,
+  );
+}
+
+/// Fake [BoardApi] capturing preset create/update dispatches and
+/// modelling the server storing them, so the builder tests can
+/// assert what a save dispatches and how a reopened builder settles
+/// on the stored composition. Unused endpoints throw
+/// [UnimplementedError].
+class _FakeBoardApi implements BoardApi {
+  BoardTimelineResponse timelineResponse = _timeline();
+
+  Object? createError;
+  Object? updateError;
+
+  int createPresetCalls = 0;
+  int updatePresetCalls = 0;
+
+  String? lastCreatedName;
+  List<BoardPresetSegment>? lastCreatedSegments;
+  String? lastUpdatedName;
+  List<BoardPresetSegment>? lastUpdatedSegments;
+
+  @override
+  Future<BoardTimelineResponse> getTimeline() async => timelineResponse;
+
+  @override
+  Future<BoardPreset> createPreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  ) async {
+    createPresetCalls++;
+    lastCreatedName = name;
+    lastCreatedSegments = segments;
+    if (createError != null) throw createError!;
+
+    final preset = _storedPreset(name, segments);
+    timelineResponse = _timeline(
+      presets: [...timelineResponse.presets, preset],
+    );
+    return preset;
+  }
+
+  @override
+  Future<BoardPreset> updatePreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  ) async {
+    updatePresetCalls++;
+    lastUpdatedName = name;
+    lastUpdatedSegments = segments;
+    if (updateError != null) throw updateError!;
+
+    final preset = _storedPreset(name, segments);
+    timelineResponse = _timeline(
+      presets: [
+        for (final existing in timelineResponse.presets)
+          if (existing.name != name) existing else preset,
+      ],
+    );
+    return preset;
+  }
+
+  BoardPreset _storedPreset(String name, List<BoardPresetSegment> segments) {
+    return BoardPreset(
+      name: name,
+      order: segments.map((segment) => segment.toExpression()).toList(),
+      builtIn: false,
+    );
+  }
+
+  @override
+  Future<BoardTimelineResponse> setTimelinePresetOrder(String presetName) =>
+      throw UnimplementedError();
+
+  @override
+  Future<BoardPresetListResponse> listPresets() => throw UnimplementedError();
+
+  @override
+  Future<BoardPreset> getPreset(String name) => throw UnimplementedError();
+
+  @override
+  Future<void> deletePreset(String name) => throw UnimplementedError();
+}
+
+/// Pumps the builder over a dummy root route so its post-save pop
+/// lands somewhere real, with the controller's timeline already
+/// loaded. A [presetName] opens the edit variant.
+Future<void> _pumpBuilder(
+  WidgetTester tester, {
+  required _FakeBoardApi api,
+  String? presetName,
+}) async {
+  tester.view.physicalSize = const Size(1000, 2400);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
+  final controller = BoardController(api);
+  await controller.load();
+
+  final router = GoRouter(
+    initialLocation: '/',
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (context, state) =>
+            const Scaffold(body: Center(child: Text('Board window'))),
+      ),
+      GoRoute(
+        path: '/builder',
+        builder: (context, state) =>
+            PresetBuilderScreen(presetName: presetName),
+      ),
+    ],
+  );
+
+  await tester.pumpWidget(
+    ChangeNotifierProvider<BoardController>.value(
+      value: controller,
+      child: MaterialApp.router(routerConfig: router),
+    ),
+  );
+  await tester.pumpAndSettle();
+
+  router.push('/builder');
+  await tester.pumpAndSettle();
+}
+
+Finder _compositionSection() => find.widgetWithText(SectionCard, 'Composition');
+
+/// The composed segment tiles' titles, in rendered order — the
+/// view names the builder will save.
+List<String> _segmentTitles(WidgetTester tester) {
+  final tiles = find.descendant(
+    of: _compositionSection(),
+    matching: find.byType(ListTile),
+  );
+
+  return [
+    for (final element in tester.elementList(tiles))
+      ((element.widget as ListTile).title as Text).data!,
+  ];
+}
+
+/// Adds a catalog view by its add action.
+Future<void> _addView(WidgetTester tester, String view) async {
+  await tester.tap(find.byTooltip('Add $view'));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets(
+    'the offered catalog renders every available view grouped by source',
+    (tester) async {
+      await _pumpBuilder(tester, api: _FakeBoardApi());
+
+      // Groups labeled by source, not flat dotted names: the header
+      // and its views' short names.
+      expect(find.text('Weather'), findsOneWidget);
+      expect(find.text('weather'), findsOneWidget);
+      expect(find.text('Bus'), findsOneWidget);
+      expect(find.text('Map'), findsOneWidget);
+      expect(find.text('Progress'), findsOneWidget);
+      expect(find.text('Schedule'), findsOneWidget);
+      expect(find.text('Calendar'), findsOneWidget);
+
+      // The calendar views are offered alongside the rest.
+      expect(find.byTooltip('Add calendar.grid'), findsOneWidget);
+      expect(find.byTooltip('Add calendar.countdown'), findsOneWidget);
+      expect(find.byTooltip('Add calendar.reveal'), findsOneWidget);
+      expect(find.byTooltip('Add calendar.content'), findsOneWidget);
+
+      // No flat dotted view name renders as a tile title.
+      expect(find.text('bus.map'), findsNothing);
+    },
+  );
+
+  testWidgets('calendar views are offered and savable', (tester) async {
+    final api = _FakeBoardApi();
+    await _pumpBuilder(tester, api: api);
+
+    await _addView(tester, 'calendar.grid');
+
+    // The added view lands in the composed list.
+    expect(find.text('calendar.grid'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Board views');
+    await tester.tap(find.text('Create preset'));
+    await tester.pumpAndSettle();
+
+    // The create dispatches the named, composed preset and the
+    // builder pops back to where it was opened from.
+    expect(api.createPresetCalls, 1);
+    expect(api.lastCreatedName, 'Board views');
+    expect(api.lastCreatedSegments!.map((segment) => segment.toExpression()), [
+      'calendar.grid',
+    ]);
+    expect(find.text('Board window'), findsOneWidget);
+    expect(find.text('Preset created'), findsOneWidget);
+  });
+
+  testWidgets(
+    'a composed preset saves and reopens with the same views in the same order',
+    (tester) async {
+      final api = _FakeBoardApi();
+      await _pumpBuilder(tester, api: api);
+
+      await _addView(tester, 'weather');
+      await _addView(tester, 'calendar.grid');
+      expect(_segmentTitles(tester), ['weather', 'calendar.grid']);
+
+      await tester.enterText(find.byType(TextField), 'Mixed');
+      await tester.tap(find.text('Create preset'));
+      await tester.pumpAndSettle();
+      expect(api.createPresetCalls, 1);
+
+      // Reopening the stored preset in the builder prefills it with
+      // the same views in the same order.
+      await _pumpBuilder(tester, api: api, presetName: 'Mixed');
+      expect(_segmentTitles(tester), ['weather', 'calendar.grid']);
+    },
+  );
+
+  testWidgets(
+    "a stored preset's segments prefill the builder and round-trip through update",
+    (tester) async {
+      final api = _FakeBoardApi()
+        ..timelineResponse = _timeline(
+          presets: const [
+            BoardPreset(
+              name: 'Evening',
+              order: ['bus.map:90s:30s', 'weather'],
+              builtIn: false,
+            ),
+          ],
+        );
+
+      await _pumpBuilder(tester, api: api, presetName: 'Evening');
+
+      // The edit variant shows the stored name as fixed text, not a
+      // field, and the parsed segments with their stored timing.
+      expect(find.text('Edit preset'), findsOneWidget);
+      expect(find.text('Evening'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(_segmentTitles(tester), ['bus.map', 'weather']);
+      expect(find.text('90s every 30s'), findsOneWidget);
+
+      await tester.tap(find.text('Save preset'));
+      await tester.pumpAndSettle();
+
+      // The update dispatches the parsed segments unchanged, and the
+      // builder pops on the acknowledgement.
+      expect(api.updatePresetCalls, 1);
+      expect(api.lastUpdatedName, 'Evening');
+      expect(
+        api.lastUpdatedSegments!.map((segment) => segment.toExpression()),
+        ['bus.map:90s:30s', 'weather'],
+      );
+      expect(find.text('Board window'), findsOneWidget);
+      expect(find.text('Preset updated'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'drag-to-reorder moves a segment and the save carries the new order',
+    (tester) async {
+      final api = _FakeBoardApi();
+      await _pumpBuilder(tester, api: api);
+
+      await _addView(tester, 'weather');
+      await _addView(tester, 'bus.map');
+      await _addView(tester, 'calendar.grid');
+      expect(_segmentTitles(tester), ['weather', 'bus.map', 'calendar.grid']);
+
+      // Drag the first tile's handle past the last tile. The drag
+      // needs pumped steps between the moves so the list tracks the
+      // gesture and commits the reorder on release.
+      final start = tester.getCenter(
+        find
+            .descendant(
+              of: _compositionSection(),
+              matching: find.byIcon(Icons.drag_handle),
+            )
+            .first,
+      );
+      final endY = tester.getBottomLeft(find.text('calendar.grid')).dy + 40;
+      final gesture = await tester.startGesture(start);
+      await tester.pump();
+      for (var step = 0; step < 8; step++) {
+        await gesture.moveBy(Offset(0, (endY - start.dy) / 8));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      // The reorder is local until the save dispatches it.
+      expect(_segmentTitles(tester), ['bus.map', 'calendar.grid', 'weather']);
+      expect(api.createPresetCalls, 0);
+
+      await tester.enterText(find.byType(TextField), 'Shuffled');
+      await tester.tap(find.text('Create preset'));
+      await tester.pumpAndSettle();
+
+      expect(api.createPresetCalls, 1);
+      expect(
+        api.lastCreatedSegments!.map((segment) => segment.toExpression()),
+        ['bus.map', 'calendar.grid', 'weather'],
+      );
+    },
+  );
+
+  testWidgets('a segment can be removed and the save carries the rest', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi();
+    await _pumpBuilder(tester, api: api);
+
+    await _addView(tester, 'weather');
+    await _addView(tester, 'bus.map');
+
+    await tester.tap(find.byTooltip('Remove weather'));
+    await tester.pumpAndSettle();
+
+    expect(_segmentTitles(tester), ['bus.map']);
+    expect(
+      find.text('weather'),
+      findsOneWidget,
+    ); // still offered in the catalog
+
+    await tester.enterText(find.byType(TextField), 'One view');
+    await tester.tap(find.text('Create preset'));
+    await tester.pumpAndSettle();
+
+    expect(api.createPresetCalls, 1);
+    expect(api.lastCreatedSegments!.map((segment) => segment.toExpression()), [
+      'bus.map',
+    ]);
+  });
+
+  testWidgets('an empty composition starts with the empty state', (
+    tester,
+  ) async {
+    await _pumpBuilder(tester, api: _FakeBoardApi());
+
+    expect(find.text('No views composed yet'), findsOneWidget);
+  });
+
+  testWidgets('a failing create keeps the composition and explains inline', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi()
+      ..createError = const HttpException(
+        'API request failed (500): server rejected the create',
+      );
+    await _pumpBuilder(tester, api: api);
+
+    await _addView(tester, 'calendar.grid');
+    await tester.enterText(find.byType(TextField), 'Broken');
+    await tester.tap(find.text('Create preset'));
+    await tester.pumpAndSettle();
+
+    expect(api.createPresetCalls, 1);
+
+    // The raw exception text stays out of the UI; the mapped
+    // sentence explains the failure, and the builder stays open
+    // with its composition intact.
+    expect(
+      find.text('The alarm clock server returned an error.'),
+      findsOneWidget,
+    );
+    expect(find.text('Broken'), findsOneWidget);
+    expect(_segmentTitles(tester), ['calendar.grid']);
+  });
+}

@@ -135,7 +135,7 @@
 
 ## 7. Mobile preset builder
 
-- [ ] 7.1 Build the preset builder screen (full route, create and
+- [x] 7.1 Build the preset builder screen (full route, create and
       edit variants): the offered catalog renders every
       `availableViews` entry grouped by source (reusing the
       existing grouping helpers), composing adds segments, the

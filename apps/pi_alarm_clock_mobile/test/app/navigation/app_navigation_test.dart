@@ -9,8 +9,11 @@ import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dar
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/alarms_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/board/application/board_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/interfaces/board_api.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/board_screen.dart';
+import 'package:pi_alarm_clock_mobile/features/board/presentation/preset_builder_screen.dart';
+import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/presets_section.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/calendar_screen.dart';
@@ -70,21 +73,24 @@ class _FakeAlarmApi implements AlarmApi {
       throw UnimplementedError(invocation.memberName.toString());
 }
 
-/// Fake [BoardApi] counting timeline fetches; every other method is
+/// Fake [BoardApi] counting timeline fetches and serving a
+/// configurable timeline response; every other method is
 /// unimplemented.
 class _FakeBoardApi implements BoardApi {
   int getTimelineCalls = 0;
 
+  BoardTimelineResponse timelineResponse = const BoardTimelineResponse(
+    views: {},
+    presets: [],
+    order: [],
+    intro: [],
+    availableViews: [],
+  );
+
   @override
   Future<BoardTimelineResponse> getTimeline() async {
     getTimelineCalls++;
-    return const BoardTimelineResponse(
-      views: {},
-      presets: [],
-      order: [],
-      intro: [],
-      availableViews: [],
-    );
+    return timelineResponse;
   }
 
   @override
@@ -476,6 +482,81 @@ void main() {
           of: _serviceSection('Sonos'),
           matching: find.text('No Sonos groups found.'),
         ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'the board window\'s create and edit actions open the preset builder',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 2200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final harness = await _pumpNavigationApp(tester);
+      harness.boardApi.timelineResponse = BoardTimelineResponse(
+        views: const {},
+        presets: const [
+          BoardPreset(name: 'Morning', order: ['weather'], builtIn: true),
+          BoardPreset(
+            name: 'Evening',
+            order: ['bus.map', 'calendar.grid'],
+            builtIn: false,
+          ),
+        ],
+        order: const ['weather'],
+        intro: const [],
+        availableViews: const ['weather', 'bus.map', 'calendar.grid'],
+      );
+
+      await tapTab(tester, Icons.tune_outlined);
+      await tester.tap(find.text('Board').first);
+      await tester.pumpAndSettle();
+
+      // Create opens the builder empty, pushed above the shell.
+      await tester.tap(find.text('New preset'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PresetBuilderScreen), findsOneWidget);
+      expect(
+        find.text('Compose the views a preset cycles through'),
+        findsOneWidget,
+      );
+
+      // The full catalog is offered, calendar views included, under
+      // their source group.
+      final builder = find.byType(PresetBuilderScreen);
+      expect(
+        find.descendant(of: builder, matching: find.text('Calendar')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: builder, matching: find.text('Grid')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PresetBuilderScreen), findsNothing);
+
+      // Edit opens the builder prefilled with the stored preset's
+      // parsed segments.
+      await tester.tap(
+        find.descendant(
+          of: find.widgetWithText(PresetTile, 'Evening'),
+          matching: find.text('Edit'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Edit preset'), findsOneWidget);
+      expect(
+        find.descendant(of: builder, matching: find.text('bus.map')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: builder, matching: find.text('calendar.grid')),
         findsOneWidget,
       );
     },

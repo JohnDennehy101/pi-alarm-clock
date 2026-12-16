@@ -4,10 +4,11 @@ import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.
 import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
-/// The preset list: tapping a tile activates its preset, and each
-/// tile offers a delete guarded by the server's reference constraint.
-/// Built-in presets ship with the server and offer activation only;
-/// delete is hidden while a loaded alarm references the preset.
+/// The preset list: tapping a tile activates its preset, each tile
+/// offers edit and delete actions, and delete is guarded by the
+/// server's reference constraint. Built-in presets ship with the
+/// server and offer activation only; delete is hidden while a
+/// loaded alarm references the preset.
 class PresetsSection extends StatelessWidget {
   const PresetsSection({
     super.key,
@@ -15,6 +16,7 @@ class PresetsSection extends StatelessWidget {
     required this.usageByPreset,
     required this.activePreset,
     required this.onActivate,
+    required this.onEdit,
     required this.onDelete,
   });
 
@@ -28,6 +30,7 @@ class PresetsSection extends StatelessWidget {
   final String activePreset;
 
   final ValueChanged<String> onActivate;
+  final ValueChanged<String> onEdit;
   final ValueChanged<String> onDelete;
 
   @override
@@ -52,6 +55,7 @@ class PresetsSection extends StatelessWidget {
               usedBy: usageByPreset[preset.name] ?? const [],
               isActive: preset.name == activePreset,
               onActivate: onActivate,
+              onEdit: onEdit,
               onDelete: onDelete,
             ),
         ],
@@ -70,6 +74,7 @@ class PresetTile extends StatelessWidget {
     required this.usedBy,
     required this.isActive,
     required this.onActivate,
+    required this.onEdit,
     required this.onDelete,
   });
 
@@ -82,6 +87,7 @@ class PresetTile extends StatelessWidget {
   final bool isActive;
 
   final ValueChanged<String> onActivate;
+  final ValueChanged<String> onEdit;
   final ValueChanged<String> onDelete;
 
   @override
@@ -134,14 +140,26 @@ class PresetTile extends StatelessWidget {
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-            // The server refuses deleting a referenced preset, so the
-            // app offers the action only where the delete can land.
-            if (!preset.builtIn && usedBy.isEmpty)
+            // Built-ins cannot be edited, so they offer activation
+            // only; the server refuses deleting a referenced preset,
+            // so the app offers the action only where the delete can
+            // land.
+            if (!preset.builtIn)
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: () => onDelete(preset.name),
-                  child: const Text('Delete'),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(
+                      onPressed: () => onEdit(preset.name),
+                      child: const Text('Edit'),
+                    ),
+                    if (usedBy.isEmpty)
+                      TextButton(
+                        onPressed: () => onDelete(preset.name),
+                        child: const Text('Delete'),
+                      ),
+                  ],
                 ),
               ),
           ],
