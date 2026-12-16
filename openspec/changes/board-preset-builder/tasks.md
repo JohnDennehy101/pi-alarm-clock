@@ -2,7 +2,7 @@
 
 ## 1. Server: preset storage normalization
 
-- [ ] 1.1 Add migration `000009_board_presets`: a `board_presets`
+- [x] 1.1 Add migration `000009_board_presets`: a `board_presets`
       table keyed by name (composition stored as the timeline
       expression text, built-in flag), importing the existing
       timeline YAML presets (a file preset wins over a same-named

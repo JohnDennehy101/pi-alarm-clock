@@ -21,7 +21,7 @@ func New(ctx context.Context, dataDir string) (*Database, error) {
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
 
-	if err := applyMigrations(db); err != nil {
+	if err := applyMigrations(db, boardTimelinePath(dataDir)); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("running migrations: %w", err)
 	}
@@ -30,6 +30,12 @@ func New(ctx context.Context, dataDir string) (*Database, error) {
 		DB:              db,
 		AlarmRepository: NewAlarmRepository(db),
 	}, nil
+}
+
+// boardTimelinePath mirrors the timeline file location the app services
+// use (internal/app/services.go); the board preset import reads it once.
+func boardTimelinePath(dataDir string) string {
+	return filepath.Join(dataDir, "board-timeline.yml")
 }
 
 func (d *Database) Close() error {

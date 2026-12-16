@@ -12,8 +12,11 @@ func OpenSQLite(
 	ctx context.Context,
 	path string,
 ) (*sql.DB, error) {
+	// foreign_keys defaults to off; the board_presets reference relies on
+	// it being enforced.
 	dsn := "file:" + path +
-		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)" +
+		"&_pragma=foreign_keys(1)"
 
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
