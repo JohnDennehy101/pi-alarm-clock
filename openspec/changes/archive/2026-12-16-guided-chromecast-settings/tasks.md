@@ -70,11 +70,11 @@
 
 ## 5. Integration verification
 
-- [ ] 5.1 Run the full suite and smoke build (`cd
+- [x] 5.1 Run the full suite and smoke build (`cd
       apps/pi_alarm_clock_mobile && flutter test && flutter analyze &&
       dart format --output=none --set-exit-if-changed . && flutter
       build apk --debug`) and confirm green
-- [ ] 5.2 Manual pass on a device: the alarm editor's Chromecast
+- [x] 5.2 Manual pass on a device: the alarm editor's Chromecast
       settings pick display offset and duration from the dropdowns with
       a working custom entry, the board timeline offers presets and a
       custom order composed by picking and ordering views, the board
