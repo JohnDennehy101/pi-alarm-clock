@@ -12,9 +12,11 @@ import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/alarms_form_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_device_section.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/chromecast_settings_sheet.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/kasa_settings_sheet.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_device.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_devices_response.dart';
@@ -46,12 +48,23 @@ class _FakeAlarmApi implements AlarmApi {
   Future<void> deleteAlarm(String id) => throw UnimplementedError();
 }
 
-/// Board API serving a single preset, for the alarm form's preset
-/// picker.
+/// Board API serving [_preset] and the view catalog, for the alarm
+/// form's preset picker and custom order picker.
 class _PresetBoardApi extends StubBoardApi {
   @override
   Future<BoardPresetListResponse> listPresets() =>
       Future.value(const BoardPresetListResponse(presets: [_preset]));
+
+  @override
+  Future<BoardTimelineResponse> getTimeline() => Future.value(
+    const BoardTimelineResponse(
+      views: {},
+      presets: [],
+      order: [],
+      intro: [],
+      availableViews: ['board.weather', 'board.bus', 'board.calendar'],
+    ),
+  );
 }
 
 const _preset = BoardPreset(
@@ -221,6 +234,18 @@ Future<void> _openDropdown(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
+/// Picks [view] from the Chromecast sheet's order picker "Add view…"
+/// menu; the open menu's overlay entry comes last in tree order.
+Future<void> _addView(WidgetTester tester, String view) async {
+  final add = find.text('Add view…');
+  await tester.ensureVisible(add);
+  await tester.pumpAndSettle();
+  await tester.tap(add);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(view).last);
+  await tester.pumpAndSettle();
+}
+
 /// Pumps the form under a router so a successful save can pop. The
 /// router loads [alarmId] into a fresh editor unless one is supplied.
 Future<AlarmEditorController> _pumpRoutedForm(
@@ -378,6 +403,70 @@ void main() {
       'Sunrise',
     );
     expect(find.text('Board timeline'), findsNothing);
+  });
+
+  testWidgets('a composed custom order saves as the alarm timeline', (
+    tester,
+  ) async {
+    final api = _RecordingAlarmApi();
+    final editor =
+        AlarmEditorController(AlarmController(AlarmRepository(api: api)))
+          ..setName('Wake up')
+          ..setSonosGroup('group-1')
+          ..setRadioStation('radio-uri', 'Radio')
+          ..toggleDay('monday');
+
+    await _pumpRoutedForm(tester, api: api, editor: editor);
+    await _scrollToDeviceSection(tester);
+
+    await tester.tap(find.text('Chromecast'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Enable Chromecast display'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enable Chromecast display'));
+    await tester.pumpAndSettle();
+
+    // The empty stored timeline starts as a custom order; compose it
+    // from the catalog.
+    await _addView(tester, 'board.calendar');
+    await _addView(tester, 'board.weather');
+    expect(editor.chromecastBoardTimeline, 'board.calendar,board.weather');
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Create alarm'));
+    await tester.pumpAndSettle();
+
+    expect(
+      api.created!.chromecast.boardTimeline,
+      'board.calendar,board.weather',
+    );
+
+    // Reopening the saved alarm shows the same views selected in the
+    // same order, still as a custom order.
+    await _pumpRoutedForm(tester, api: api, alarmId: api.created!.id);
+    await _scrollToDeviceSection(tester);
+
+    await tester.tap(find.text('Chromecast'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            _dropdown('Board timeline preset'),
+          )
+          .initialValue,
+      ChromecastSettingsSheet.customTimelineValue,
+    );
+    expect(find.text('board.calendar'), findsOneWidget);
+    expect(find.text('board.weather'), findsOneWidget);
+    // Calendar was added first, so it must still render above weather.
+    expect(
+      tester.getRect(find.text('board.calendar')).top,
+      lessThan(tester.getRect(find.text('board.weather')).top),
+    );
   });
 
   testWidgets('the Sonos sheet toggle turns audio off and back on', (

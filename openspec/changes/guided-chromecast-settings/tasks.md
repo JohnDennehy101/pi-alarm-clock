@@ -44,7 +44,7 @@
       stored segment survives reordering and removal edits, and a
       segment naming an unknown view still appears in the selected
       list and round-trips
-- [ ] 3.2 Keep the preset dropdown and its failure behavior consistent
+- [x] 3.2 Keep the preset dropdown and its failure behavior consistent
       with the picker: presets still load through the existing read, a
       preset save still stores the preset name, a failed preset load
       still allows composing a custom order from the view catalog, and

@@ -215,16 +215,31 @@ class ChromecastSettingsSheet extends StatelessWidget {
   }
 
   /// The structured custom-order editor over the raw segments of the
-  /// stored timeline expression.
+  /// stored timeline expression, plus the catalog failure that leaves
+  /// its add menu empty when the view load failed.
   Widget _boardTimelinePicker(
     AlarmEditorController editor,
     DeviceOptionsController controller,
   ) {
-    return _TimelineOrderPicker(
-      availableViews: controller.boardViews,
-      segments: _timelineSegments(editor.chromecastBoardTimeline),
-      onChanged: (segments) =>
-          editor.setChromecastBoardTimeline(segments.join(',')),
+    final catalogError = controller.boardViewsError;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (catalogError != null) ...[
+          InlineError(
+            message: catalogError,
+            onRetry: () => controller.loadBoardViews(force: true),
+          ),
+          const SizedBox(height: 16),
+        ],
+        _TimelineOrderPicker(
+          availableViews: controller.boardViews,
+          segments: _timelineSegments(editor.chromecastBoardTimeline),
+          onChanged: (segments) =>
+              editor.setChromecastBoardTimeline(segments.join(',')),
+        ),
+      ],
     );
   }
 }

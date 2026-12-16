@@ -101,27 +101,31 @@ const _availableViews = <String>[
 ];
 
 /// Board API serving [_presets] and the view catalog, or failing the
-/// preset list when `presetError` is set. Lets tests compose custom
-/// orders from the catalog and assert the editor's stored expression.
+/// preset list or timeline when `presetError` or `timelineError` is
+/// set. Lets tests compose custom orders from the catalog and assert
+/// the editor's stored expression.
 class _PresetBoardApi extends StubBoardApi {
-  _PresetBoardApi({this.presetError});
+  _PresetBoardApi({this.presetError, this.timelineError});
 
   final Object? presetError;
+  final Object? timelineError;
 
   @override
   Future<BoardPresetListResponse> listPresets() =>
       presetError != null ? Future.error(presetError!) : Future.value(_presets);
 
   @override
-  Future<BoardTimelineResponse> getTimeline() => Future.value(
-    const BoardTimelineResponse(
-      views: {},
-      presets: [],
-      order: [],
-      intro: [],
-      availableViews: _availableViews,
-    ),
-  );
+  Future<BoardTimelineResponse> getTimeline() => timelineError != null
+      ? Future.error(timelineError!)
+      : Future.value(
+          const BoardTimelineResponse(
+            views: {},
+            presets: [],
+            order: [],
+            intro: [],
+            availableViews: _availableViews,
+          ),
+        );
 }
 
 /// Pumps the sheet with both controllers provided and returns the editor
@@ -131,6 +135,7 @@ Future<AlarmEditorController> _pumpSheet(
   WidgetTester tester, {
   ChromecastDevicesResponse chromecastResponse = _devices,
   Object? presetError,
+  Object? timelineError,
   String boardTimeline = '',
   int displayOffset = 0,
   int displayDuration = 0,
@@ -148,7 +153,7 @@ Future<AlarmEditorController> _pumpSheet(
 
   final devices = DeviceOptionsController(
     _FakeDevicesApi()..chromecastResponse = chromecastResponse,
-    _PresetBoardApi(presetError: presetError),
+    _PresetBoardApi(presetError: presetError, timelineError: timelineError),
   );
 
   await tester.pumpWidget(
@@ -641,6 +646,38 @@ void main() {
     await _addView(tester, 'board.weather');
 
     expect(editor.chromecastBoardTimeline, 'board.bus,board.weather');
+  });
+
+  testWidgets('a failed catalog load leaves presets selectable and the stored '
+      'timeline unchanged', (tester) async {
+    final editor = await _pumpSheet(
+      tester,
+      boardTimeline: 'board.bus,board.weather',
+      timelineError: const HttpException('503'),
+    );
+
+    await _toggleService(tester);
+
+    expect(find.text('Retry'), findsOneWidget);
+    // No views can be added while the catalog is unavailable.
+    expect(find.text('Add view…'), findsNothing);
+
+    // The presets loaded and stay selectable: the dropdown still
+    // offers both preset names.
+    await _openDropdown(tester, _presetDropdown);
+    expect(find.text('Sunrise'), findsOneWidget);
+    expect(find.text('Interleaved'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    // The stored segments still render, and saving without edits
+    // keeps the expression unchanged.
+    expect(find.text('board.bus'), findsOneWidget);
+    expect(find.text('board.weather'), findsOneWidget);
+    expect(
+      editor.buildAlarm().chromecast.boardTimeline,
+      'board.bus,board.weather',
+    );
   });
 
   testWidgets('a disabled toggle ignores the fields', (tester) async {
