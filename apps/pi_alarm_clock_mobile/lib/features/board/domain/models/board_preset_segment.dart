@@ -81,6 +81,19 @@ class BoardPresetSegment {
     return seconds % 60 == 0 ? '${seconds ~/ 60}m' : '${seconds}s';
   }
 
+  /// The segment's stored timing as a display label ("30s", "2m
+  /// every 10m"), or null when it plays with the server's default
+  /// timing for its view.
+  String? timingLabel() {
+    final duration = durationSeconds;
+    if (duration == null) return null;
+
+    final refresh = refreshSeconds;
+    return refresh == null
+        ? formatSeconds(duration)
+        : '${formatSeconds(duration)} every ${formatSeconds(refresh)}';
+  }
+
   /// Parses one duration field ("30s", "2m", "1m30s") into whole
   /// seconds. The components must tile the field with no leftover
   /// characters, mirroring the server's rejection of malformed

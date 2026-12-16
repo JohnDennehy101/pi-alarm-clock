@@ -198,7 +198,7 @@
 
 ## 9. Integration verification
 
-- [ ] 9.1 Run the full suites and smoke builds (`cd server &&
+- [x] 9.1 Run the full suites and smoke builds (`cd server &&
       go test ./... && go vet ./...` and `cd apps/pi_alarm_clock_mobile
       && flutter test && flutter analyze &&
       dart format --output=none --set-exit-if-changed . &&

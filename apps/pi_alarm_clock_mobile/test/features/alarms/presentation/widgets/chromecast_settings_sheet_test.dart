@@ -267,6 +267,37 @@ Future<void> _removeSegment(WidgetTester tester, String segment) async {
   await tester.pumpAndSettle();
 }
 
+/// Opens the timing dialog behind a segment's timer action.
+Future<void> _openSegmentTiming(WidgetTester tester, String view) async {
+  final edit = find.byTooltip('Edit $view timing');
+  await tester.ensureVisible(edit);
+  await tester.pumpAndSettle();
+  await tester.tap(edit);
+  await tester.pumpAndSettle();
+}
+
+/// Picks [option] in the timing dialog's [field] dropdown — "Duration"
+/// is the first dropdown, "Refresh" the second — and saves. The open
+/// menu's item renders above the dropdown's own selected text, so the
+/// last match is the menu's.
+Future<void> _pickTimingAndSave(
+  WidgetTester tester, {
+  required String field,
+  required String option,
+}) async {
+  final dropdowns = find.descendant(
+    of: find.byType(AlertDialog),
+    matching: find.byType(DropdownButtonFormField<String>),
+  );
+  final dropdown = field == 'Duration' ? dropdowns.first : dropdowns.last;
+  await tester.tap(dropdown);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(option).last);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Save'));
+  await tester.pumpAndSettle();
+}
+
 const _deviceDropdown = 'Chromecast device';
 const _presetDropdown = 'Board timeline preset';
 const _timelineField = 'Board timeline';
@@ -835,6 +866,72 @@ void main() {
       expect(editor.chromecastBoardTimeline, 'board.calendar,board.weather:30');
     },
   );
+
+  testWidgets('a stored duration shows on the row', (tester) async {
+    await _pumpSheet(tester, boardTimeline: 'board.weather:1m');
+
+    await _toggleService(tester);
+
+    // The segment parses into its view name and timing label rather
+    // than rendering as one raw string.
+    expect(find.text('board.weather'), findsOneWidget);
+    expect(find.text('1m'), findsOneWidget);
+  });
+
+  testWidgets(
+    "the timing dialog sets a custom segment's duration and it saves",
+    (tester) async {
+      final editor = await _pumpSheet(
+        tester,
+        boardTimeline: 'board.weather,board.bus',
+      );
+
+      await _toggleService(tester);
+
+      await _openSegmentTiming(tester, 'board.weather');
+      await _pickTimingAndSave(tester, field: 'Duration', option: '1 minute');
+
+      // The chosen duration lands in the stored expression in the
+      // server's duration grammar, and the row shows the timing.
+      expect(editor.chromecastBoardTimeline, 'board.weather:1m,board.bus');
+      expect(find.text('1m'), findsOneWidget);
+      expect(
+        editor.buildAlarm().chromecast.boardTimeline,
+        'board.weather:1m,board.bus',
+      );
+
+      // A view with timing still counts as in the order, so the add
+      // menu never offers it again: the one "board.weather" match is
+      // the segment row behind the open menu.
+      final add = find.text('Add view…');
+      await tester.ensureVisible(add);
+      await tester.pumpAndSettle();
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(find.text('board.weather'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets('canceling the timing dialog leaves the segment untouched', (
+    tester,
+  ) async {
+    final editor = await _pumpSheet(tester, boardTimeline: 'board.weather');
+
+    await _toggleService(tester);
+
+    await _openSegmentTiming(tester, 'board.weather');
+    await tester.tap(find.text('Duration'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('5 minutes').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(editor.chromecastBoardTimeline, 'board.weather');
+    expect(find.text('5m'), findsNothing);
+  });
 
   testWidgets(
     'a segment naming an unknown view appears in the selected list and '

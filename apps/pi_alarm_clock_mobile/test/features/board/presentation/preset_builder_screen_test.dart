@@ -218,17 +218,27 @@ void main() {
     (tester) async {
       await _pumpBuilder(tester, api: _FakeBoardApi());
 
-      // Groups labeled by source, not flat dotted names: the header
-      // and its views' short names.
-      expect(find.text('Weather'), findsOneWidget);
-      expect(find.text('weather'), findsOneWidget);
+      // The dot-less bus aliases fold into one Bus group with Map,
+      // Progress, and a single Schedule row — no lowercase alias
+      // rows and no separate Schedule group.
       expect(find.text('Bus'), findsOneWidget);
+      expect(find.text('Schedule'), findsOneWidget);
       expect(find.text('Map'), findsOneWidget);
       expect(find.text('Progress'), findsOneWidget);
-      expect(find.text('Schedule'), findsOneWidget);
-      expect(find.text('Calendar'), findsOneWidget);
+      expect(find.text('bus'), findsNothing);
+      expect(find.text('schedule'), findsNothing);
 
-      // The calendar views are offered alongside the rest.
+      // The lone weather view renders as itself, without a heading
+      // repeating its name.
+      expect(find.text('Weather'), findsOneWidget);
+
+      // The calendar views keep their group heading and are offered
+      // alongside the rest.
+      expect(find.text('Calendar'), findsOneWidget);
+      expect(find.text('Countdown'), findsOneWidget);
+      expect(find.text('Grid'), findsOneWidget);
+      expect(find.text('Reveal'), findsOneWidget);
+      expect(find.text('Content'), findsOneWidget);
       expect(find.byTooltip('Add calendar.grid'), findsOneWidget);
       expect(find.byTooltip('Add calendar.countdown'), findsOneWidget);
       expect(find.byTooltip('Add calendar.reveal'), findsOneWidget);
@@ -236,6 +246,12 @@ void main() {
 
       // No flat dotted view name renders as a tile title.
       expect(find.text('bus.map'), findsNothing);
+
+      // The group headings read as headings: larger than the item
+      // titles beneath them.
+      final heading = tester.widget<Text>(find.text('Bus'));
+      final item = tester.widget<Text>(find.text('Map'));
+      expect(heading.style!.fontSize!, greaterThan(item.style!.fontSize!));
     },
   );
 
@@ -388,7 +404,7 @@ void main() {
 
     expect(_segmentTitles(tester), ['bus.map']);
     expect(
-      find.text('weather'),
+      find.text('Weather'),
       findsOneWidget,
     ); // still offered in the catalog
 

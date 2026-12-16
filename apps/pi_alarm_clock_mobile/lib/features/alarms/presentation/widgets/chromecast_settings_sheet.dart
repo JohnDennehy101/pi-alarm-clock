@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_segment.dart';
+import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/segment_timing_dialog.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
@@ -132,7 +135,7 @@ class ChromecastSettingsSheet extends StatelessWidget {
 
             const SizedBox(height: 16),
 
-            _boardTimelineOptions(editor, controller),
+            _boardTimelineOptions(context, editor, controller),
 
             const SizedBox(height: 16),
 
@@ -150,6 +153,7 @@ class ChromecastSettingsSheet extends StatelessWidget {
   /// load) still gets its own entry, so it stays selected and saves
   /// back unchanged.
   Widget _boardTimelineOptions(
+    BuildContext context,
     AlarmEditorController editor,
     DeviceOptionsController controller,
   ) {
@@ -218,7 +222,7 @@ class ChromecastSettingsSheet extends StatelessWidget {
           ),
           if (isCustom) const SizedBox(height: 16),
         ],
-        if (isCustom) _boardTimelinePicker(editor, controller),
+        if (isCustom) _boardTimelinePicker(context, editor, controller),
       ],
     );
   }
@@ -301,6 +305,7 @@ class ChromecastSettingsSheet extends StatelessWidget {
   /// stored timeline expression, plus the catalog failure that leaves
   /// its add menu empty when the view load failed.
   Widget _boardTimelinePicker(
+    BuildContext context,
     AlarmEditorController editor,
     DeviceOptionsController controller,
   ) {
@@ -321,9 +326,43 @@ class ChromecastSettingsSheet extends StatelessWidget {
           segments: _timelineSegments(editor.chromecastBoardTimeline),
           onChanged: (segments) =>
               editor.setChromecastBoardTimeline(segments.join(',')),
+          onEditTiming: (index) => _editTimelineTiming(context, editor, index),
         ),
       ],
     );
+  }
+
+  /// Opens the timing dialog for the segment at [index] of the stored
+  /// custom order and adopts its timing. Canceling keeps the segment
+  /// untouched.
+  Future<void> _editTimelineTiming(
+    BuildContext context,
+    AlarmEditorController editor,
+    int index,
+  ) async {
+    final segments = _timelineSegments(editor.chromecastBoardTimeline);
+    final segment = BoardPresetSegment.fromExpression(segments[index]);
+
+    final updated = await showDialog<BoardPresetSegment>(
+      context: context,
+      builder: (_) => SegmentTimingDialog(segment: segment),
+    );
+    if (updated == null) return;
+
+    final next = [...segments];
+    next[index] = updated.toExpression();
+    editor.setChromecastBoardTimeline(next.join(','));
+  }
+}
+
+/// Parses a stored segment into its editable form, or null when the
+/// expression is malformed and must render verbatim without timing
+/// edits.
+BoardPresetSegment? _parseSegment(String raw) {
+  try {
+    return BoardPresetSegment.fromExpression(raw);
+  } on FormatException {
+    return null;
   }
 }
 
@@ -336,18 +375,20 @@ List<String> _timelineSegments(String expression) {
 }
 
 /// The custom board timeline as a structured order: the stored
-/// expression's raw segments as a drag-to-reorder list with remove
-/// actions, plus a menu adding views from the server's catalog. The
-/// selected list holds segments verbatim, so a segment naming an
-/// unknown view still shows up and can be reordered or removed; only
-/// catalog views can be added. Every mutation rewrites the whole
-/// segment list, and [onChanged] joins it back into the stored
-/// expression string.
+/// expression's raw segments as a drag-to-reorder list with timing
+/// and remove actions, plus a menu adding views from the server's
+/// catalog. Segments that parse carry their view name and timing as
+/// the row and a timing edit; a malformed segment renders verbatim
+/// and offers only reorder and removal, so unknown views still show
+/// up and round-trip; only catalog views can be added. Every mutation
+/// rewrites the whole segment list, and [onChanged] joins it back
+/// into the stored expression string.
 class _TimelineOrderPicker extends StatelessWidget {
   const _TimelineOrderPicker({
     required this.availableViews,
     required this.segments,
     required this.onChanged,
+    required this.onEditTiming,
   });
 
   /// Every view name the server can render, offered for adding.
@@ -358,12 +399,20 @@ class _TimelineOrderPicker extends StatelessWidget {
 
   final ValueChanged<List<String>> onChanged;
 
+  /// Requests the timing edit of the segment at the given index.
+  final ValueChanged<int> onEditTiming;
+
   @override
   Widget build(BuildContext context) {
-    // A view already in the order is not offered again; unknown
-    // segments are absent from the catalog and so never appear here.
+    // A view already in the order is not offered again; a segment
+    // carrying timing matches by its parsed view name, so it does
+    // not make its view addable a second time. Unknown segments are
+    // absent from the catalog and so never appear here.
+    final inOrder = {
+      for (final segment in segments) _parseSegment(segment)?.view ?? segment,
+    };
     final addable = availableViews
-        .where((view) => !segments.contains(view))
+        .where((view) => !inOrder.contains(view))
         .toList();
 
     return InputDecorator(
@@ -395,21 +444,39 @@ class _TimelineOrderPicker extends StatelessWidget {
                 onChanged(moved);
               },
               itemBuilder: (context, index) {
+                final raw = segments[index];
+                final segment = _parseSegment(raw);
+                final timing = segment?.timingLabel();
+
                 return ListTile(
-                  key: ValueKey(segments[index]),
+                  key: ValueKey<String>(raw),
                   contentPadding: EdgeInsets.zero,
                   leading: ReorderableDragStartListener(
                     index: index,
                     child: const Icon(Icons.drag_handle),
                   ),
-                  title: Text(segments[index]),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.close),
-                    tooltip: 'Remove ${segments[index]}',
-                    onPressed: () {
-                      final updated = [...segments]..removeAt(index);
-                      onChanged(updated);
-                    },
+                  title: Text(segment?.view ?? raw),
+                  subtitle: timing == null ? null : Text(timing),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // A malformed expression has no parsed timing
+                      // to edit, so the row offers only removal.
+                      if (segment != null)
+                        IconButton(
+                          icon: const Icon(Icons.timer_outlined),
+                          tooltip: 'Edit ${segment.view} timing',
+                          onPressed: () => onEditTiming(index),
+                        ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        tooltip: 'Remove ${segment?.view ?? raw}',
+                        onPressed: () {
+                          final updated = [...segments]..removeAt(index);
+                          onChanged(updated);
+                        },
+                      ),
+                    ],
                   ),
                 );
               },
