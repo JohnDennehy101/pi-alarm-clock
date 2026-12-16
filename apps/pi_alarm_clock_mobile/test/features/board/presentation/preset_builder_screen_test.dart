@@ -185,6 +185,33 @@ Future<void> _addView(WidgetTester tester, String view) async {
   await tester.pumpAndSettle();
 }
 
+/// Opens the timing dialog of a composed segment.
+Future<void> _openTimingEditor(WidgetTester tester, String view) async {
+  await tester.tap(find.byTooltip('Edit $view timing'));
+  await tester.pumpAndSettle();
+}
+
+/// Picks [option] in the timing dialog's [field] dropdown —
+/// "Duration" is the first dropdown, "Refresh" the second.
+Future<void> _pickTimingOption(
+  WidgetTester tester, {
+  required String field,
+  required String option,
+}) async {
+  final dropdowns = find.descendant(
+    of: find.byType(AlertDialog),
+    matching: find.byType(DropdownButtonFormField<String>),
+  );
+  final dropdown = field == 'Duration' ? dropdowns.first : dropdowns.last;
+  await tester.tap(dropdown);
+  await tester.pumpAndSettle();
+
+  // The open menu's item renders above the dropdown's own selected
+  // text, so the last match is the menu's.
+  await tester.tap(find.text(option).last);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets(
     'the offered catalog renders every available view grouped by source',
@@ -381,6 +408,146 @@ void main() {
     await _pumpBuilder(tester, api: _FakeBoardApi());
 
     expect(find.text('No views composed yet'), findsOneWidget);
+  });
+
+  testWidgets('offered timings save with the preset and reappear on reopen', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi();
+    await _pumpBuilder(tester, api: api);
+
+    await _addView(tester, 'weather');
+    await _openTimingEditor(tester, 'weather');
+    await _pickTimingOption(tester, field: 'Duration', option: '1 minute');
+    await _pickTimingOption(tester, field: 'Refresh', option: '30 seconds');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    // The dialog adopts onto the tile, rendered the way the
+    // server renders durations.
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('1m every 30s'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Timed');
+    await tester.tap(find.text('Create preset'));
+    await tester.pumpAndSettle();
+
+    expect(api.createPresetCalls, 1);
+    expect(api.lastCreatedSegments!.map((segment) => segment.toExpression()), [
+      'weather:1m:30s',
+    ]);
+
+    // Reopening the stored preset recovers the timing.
+    await _pumpBuilder(tester, api: api, presetName: 'Timed');
+    expect(find.text('1m every 30s'), findsOneWidget);
+  });
+
+  testWidgets('a custom timing round-trips through save and reopen', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi();
+    await _pumpBuilder(tester, api: api);
+
+    await _addView(tester, 'weather');
+    await _openTimingEditor(tester, 'weather');
+    await _pickTimingOption(tester, field: 'Duration', option: 'Custom…');
+
+    // The custom field reveals, and an off-list value is accepted.
+    await tester.enterText(find.byType(TextFormField), '45');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('45s'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Odd');
+    await tester.tap(find.text('Create preset'));
+    await tester.pumpAndSettle();
+
+    expect(api.lastCreatedSegments!.map((segment) => segment.toExpression()), [
+      'weather:45s',
+    ]);
+
+    await _pumpBuilder(tester, api: api, presetName: 'Odd');
+    expect(find.text('45s'), findsOneWidget);
+  });
+
+  testWidgets('an invalid custom timing is explained without a request', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi();
+    await _pumpBuilder(tester, api: api);
+
+    await _addView(tester, 'weather');
+    await _openTimingEditor(tester, 'weather');
+    await _pickTimingOption(tester, field: 'Duration', option: 'Custom…');
+    await tester.enterText(find.byType(TextFormField), '0');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    // The dialog explains the field and stays open; no request was
+    // sent and the composition is untouched.
+    expect(
+      find.text('Enter a whole number of seconds above 0'),
+      findsOneWidget,
+    );
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(api.createPresetCalls, 0);
+
+    // Canceling keeps the segment untimed.
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(_segmentTitles(tester), ['weather']);
+  });
+
+  testWidgets("reordering retains the retained segments' timings", (
+    tester,
+  ) async {
+    final api = _FakeBoardApi()
+      ..timelineResponse = _timeline(
+        presets: const [
+          BoardPreset(
+            name: 'Timed',
+            order: ['weather:1m:30s', 'bus.map:90s'],
+            builtIn: false,
+          ),
+        ],
+      );
+
+    await _pumpBuilder(tester, api: api, presetName: 'Timed');
+
+    // Drag the first tile past the last.
+    final start = tester.getCenter(
+      find
+          .descendant(
+            of: _compositionSection(),
+            matching: find.byIcon(Icons.drag_handle),
+          )
+          .first,
+    );
+    final endY = tester.getBottomLeft(find.text('bus.map')).dy + 40;
+    final gesture = await tester.startGesture(start);
+    await tester.pump();
+    for (var step = 0; step < 8; step++) {
+      await gesture.moveBy(Offset(0, (endY - start.dy) / 8));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pumpAndSettle();
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    // Both tiles keep their stored timing through the reorder.
+    expect(_segmentTitles(tester), ['bus.map', 'weather']);
+    expect(find.text('90s'), findsOneWidget);
+    expect(find.text('1m every 30s'), findsOneWidget);
+
+    await tester.tap(find.text('Save preset'));
+    await tester.pumpAndSettle();
+
+    expect(api.updatePresetCalls, 1);
+    expect(api.lastUpdatedSegments!.map((segment) => segment.toExpression()), [
+      'bus.map:90s',
+      'weather:1m:30s',
+    ]);
   });
 
   testWidgets('a failing create keeps the composition and explains inline', (

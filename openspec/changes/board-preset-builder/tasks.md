@@ -146,7 +146,7 @@
       calendar views are offered and savable, a composed preset
       saves and reopens with the same views in the same order, and
       a stored preset's segments prefill the builder
-- [ ] 7.2 Add per-segment timing to the builder: each segment's
+- [x] 7.2 Add per-segment timing to the builder: each segment's
       duration and refresh are chosen from common-value dropdowns
       with a custom entry revealing a validated numeric input,
       untimed segments save as bare view names, and stored timing

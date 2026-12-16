@@ -65,19 +65,19 @@ class BoardPresetSegment {
     final buffer = StringBuffer(view);
 
     if (durationSeconds != null) {
-      buffer.write(':${_renderDurationSeconds(durationSeconds!)}');
+      buffer.write(':${formatSeconds(durationSeconds!)}');
     }
 
     if (refreshSeconds != null) {
-      buffer.write(':${_renderDurationSeconds(refreshSeconds!)}');
+      buffer.write(':${formatSeconds(refreshSeconds!)}');
     }
 
     return buffer.toString();
   }
 
-  /// Matches the server's rendering: whole minutes as "Xm", anything
-  /// else as "Xs".
-  static String _renderDurationSeconds(int seconds) {
+  /// Renders [seconds] the way the server renders durations: whole
+  /// minutes as "Xm", anything else as "Xs".
+  static String formatSeconds(int seconds) {
     return seconds % 60 == 0 ? '${seconds ~/ 60}m' : '${seconds}s';
   }
 
