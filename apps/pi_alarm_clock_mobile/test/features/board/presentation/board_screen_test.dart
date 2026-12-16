@@ -3,6 +3,10 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dart';
 import 'package:pi_alarm_clock_mobile/features/board/application/board_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/interfaces/board_api.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
@@ -206,18 +210,95 @@ class _FakeBoardApi implements BoardApi {
   }
 }
 
+/// An alarm with overridable Chromecast settings, so a test decides
+/// whether it references a preset.
+Alarm _alarm({
+  required String id,
+  required String name,
+  bool chromecastEnabled = false,
+  String boardTimeline = '',
+}) {
+  return Alarm(
+    id: id,
+    name: name,
+    time: '07:00',
+    enabled: true,
+    days: const ['monday'],
+    sonos: const SonosSettings(
+      enabled: false,
+      target: SonosTarget(type: 'group', id: ''),
+      source: AudioSource(type: 'radio'),
+      volume: 0,
+      gradualVolume: false,
+      volumeDuration: 0,
+    ),
+    hue: const HueSettings(
+      enabled: false,
+      lightIds: [],
+      startBrightness: 0,
+      brightness: 50,
+      gradualBrightness: false,
+      brightnessDuration: 0,
+    ),
+    kasa: const KasaSettings(enabled: false, plugIds: []),
+    chromecast: ChromecastSettings(
+      enabled: chromecastEnabled,
+      deviceId: '',
+      displayOffsetMinutes: 0,
+      displayDurationMinutes: 0,
+      boardTimeline: boardTimeline,
+      boardIntro: '',
+    ),
+  );
+}
+
+/// Fake [AlarmApi] with a mutable alarm list, so a test changes what
+/// the shared alarm controller sees and asserts how the preset
+/// annotations settle. Unused endpoints throw [UnimplementedError].
+class _FakeAlarmApi implements AlarmApi {
+  _FakeAlarmApi(this.alarms);
+
+  List<Alarm> alarms;
+
+  @override
+  Future<List<Alarm>> getAlarms() => Future.value(alarms);
+
+  @override
+  Future<Alarm> createAlarm(Alarm alarm) => throw UnimplementedError();
+
+  @override
+  Future<Alarm> updateAlarm(Alarm alarm) => throw UnimplementedError();
+
+  @override
+  Future<void> deleteAlarm(String id) => throw UnimplementedError();
+}
+
+AlarmController _alarmController(AlarmApi api) =>
+    AlarmController(AlarmRepository(api: api));
+
 /// Pumps the board screen on a tall viewport so every section is
 /// visible without scrolling, inside a Scaffold like the app shell
-/// hosts it in.
-Future<void> _pumpScreen(WidgetTester tester, BoardApi api) async {
+/// hosts it in. The alarm controller defaults to an empty list; pass
+/// one to control which alarms reference the presets.
+Future<void> _pumpScreen(
+  WidgetTester tester,
+  BoardApi api, {
+  AlarmController? alarmController,
+}) async {
   tester.view.physicalSize = const Size(1000, 2400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
+  final alarms = alarmController ?? _alarmController(_FakeAlarmApi(const []));
+  await alarms.load();
+
   await tester.pumpWidget(
     ChangeNotifierProvider<BoardController>.value(
       value: BoardController(api),
-      child: MaterialApp(home: Scaffold(body: BoardScreen())),
+      child: ChangeNotifierProvider<AlarmController>.value(
+        value: alarms,
+        child: MaterialApp(home: Scaffold(body: BoardScreen())),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -311,7 +392,10 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider<BoardController>.value(
         value: BoardController(api),
-        child: MaterialApp(home: Scaffold(body: BoardScreen())),
+        child: ChangeNotifierProvider<AlarmController>.value(
+          value: _alarmController(_FakeAlarmApi(const [])),
+          child: MaterialApp(home: Scaffold(body: BoardScreen())),
+        ),
       ),
     );
     await tester.pump();
@@ -710,6 +794,113 @@ void main() {
 
     expect(api.deletePresetCalls, 0);
     expect(find.text('Evening'), findsOneWidget);
+  });
+
+  testWidgets('a preset referenced by alarms names them', (tester) async {
+    final alarms = _alarmController(
+      _FakeAlarmApi([
+        _alarm(
+          id: 'alarm-1',
+          name: 'Wake up',
+          chromecastEnabled: true,
+          boardTimeline: 'Morning',
+        ),
+        _alarm(
+          id: 'alarm-2',
+          name: 'Weekend',
+          chromecastEnabled: true,
+          boardTimeline: 'Morning',
+        ),
+        // A disabled Chromecast never references a preset, so
+        // Evening stays unused despite the matching value.
+        _alarm(
+          id: 'alarm-3',
+          name: 'Night owl',
+          chromecastEnabled: false,
+          boardTimeline: 'Evening',
+        ),
+        // A custom order matches no preset name exactly.
+        _alarm(
+          id: 'alarm-4',
+          name: 'Custom',
+          chromecastEnabled: true,
+          boardTimeline: 'weather, clock',
+        ),
+      ]),
+    );
+    await _pumpScreen(tester, _FakeBoardApi(), alarmController: alarms);
+
+    expect(
+      find.descendant(
+        of: _presetTile('Morning'),
+        matching: find.text('Used by Wake up, Weekend'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _presetTile('Evening'),
+        matching: find.text('Not used by any alarm'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('an unreferenced preset shows the not-in-use note', (
+    tester,
+  ) async {
+    await _pumpScreen(tester, _FakeBoardApi());
+
+    expect(
+      find.descendant(
+        of: _presetTile('Morning'),
+        matching: find.text('Not used by any alarm'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _presetTile('Evening'),
+        matching: find.text('Not used by any alarm'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the annotation refreshes when the alarm list changes', (
+    tester,
+  ) async {
+    final alarmApi = _FakeAlarmApi([]);
+    final alarms = _alarmController(alarmApi);
+    await _pumpScreen(tester, _FakeBoardApi(), alarmController: alarms);
+
+    expect(find.text('Not used by any alarm'), findsNWidgets(2));
+
+    alarmApi.alarms = [
+      _alarm(
+        id: 'alarm-1',
+        name: 'Wake up',
+        chromecastEnabled: true,
+        boardTimeline: 'Morning',
+      ),
+    ];
+    await alarms.load();
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: _presetTile('Morning'),
+        matching: find.text('Used by Wake up'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _presetTile('Evening'),
+        matching: find.text('Not used by any alarm'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets(

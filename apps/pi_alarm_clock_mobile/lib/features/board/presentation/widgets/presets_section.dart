@@ -12,6 +12,7 @@ class PresetsSection extends StatefulWidget {
   const PresetsSection({
     super.key,
     required this.presets,
+    required this.usageByPreset,
     required this.onApply,
     required this.onUpdate,
     required this.onDelete,
@@ -19,6 +20,9 @@ class PresetsSection extends StatefulWidget {
   });
 
   final List<BoardPreset> presets;
+
+  /// Alarm names referencing each preset, keyed by preset name.
+  final Map<String, List<String>> usageByPreset;
 
   final ValueChanged<String> onApply;
   final ValueChanged<String> onUpdate;
@@ -73,6 +77,7 @@ class _PresetsSectionState extends State<PresetsSection> {
             for (final preset in widget.presets)
               PresetTile(
                 preset: preset,
+                usedBy: widget.usageByPreset[preset.name] ?? const [],
                 onApply: widget.onApply,
                 onUpdate: widget.onUpdate,
                 onDelete: widget.onDelete,
@@ -97,12 +102,16 @@ class PresetTile extends StatelessWidget {
   const PresetTile({
     super.key,
     required this.preset,
+    required this.usedBy,
     required this.onApply,
     required this.onUpdate,
     required this.onDelete,
   });
 
   final BoardPreset preset;
+
+  /// Alarm names referencing this preset; empty means unused.
+  final List<String> usedBy;
 
   final ValueChanged<String> onApply;
   final ValueChanged<String> onUpdate;
@@ -133,6 +142,14 @@ class PresetTile extends StatelessWidget {
           ),
           Text(
             preset.order.join(', '),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          Text(
+            usedBy.isEmpty
+                ? 'Not used by any alarm'
+                : 'Used by ${usedBy.join(', ')}',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

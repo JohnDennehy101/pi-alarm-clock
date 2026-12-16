@@ -64,7 +64,7 @@
       sends the preset name as `boardTimeline` and reloads with the
       same preset selected, a custom order round-trips, and a failed
       preset load still allows entering a custom order
-- [ ] 4.3 Annotate each preset on the board screen with the alarms
+- [x] 4.3 Annotate each preset on the board screen with the alarms
       that reference it: compute preset name to alarm names from
       `AlarmController.alarms` (Chromecast enabled and `boardTimeline`
       exactly the preset name) and render "Used by …" or a

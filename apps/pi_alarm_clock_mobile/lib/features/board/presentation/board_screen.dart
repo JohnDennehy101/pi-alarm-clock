@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/board/application/board_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_view_settings.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/intro_section.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/presets_section.dart';
@@ -41,6 +44,7 @@ class _BoardScreenState extends State<BoardScreen> {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<BoardController>();
+    final alarms = context.watch<AlarmController>().alarms;
     final timeline = controller.timeline;
 
     return RefreshIndicator(
@@ -93,6 +97,7 @@ class _BoardScreenState extends State<BoardScreen> {
                         const SizedBox(height: 12),
                         PresetsSection(
                           presets: timeline.presets,
+                          usageByPreset: _presetUsage(timeline.presets, alarms),
                           onApply: _applyPreset,
                           onUpdate: _updatePreset,
                           onDelete: (name) => _confirmDeletePreset(name),
@@ -105,6 +110,25 @@ class _BoardScreenState extends State<BoardScreen> {
         ),
       ),
     );
+  }
+
+  /// The alarms referencing each preset: an alarm uses a preset when
+  /// its Chromecast settings are enabled and its board timeline is
+  /// exactly the preset's name, so custom orders and raw view names
+  /// are never attributed to a preset.
+  Map<String, List<String>> _presetUsage(
+    List<BoardPreset> presets,
+    List<Alarm> alarms,
+  ) {
+    return {
+      for (final preset in presets)
+        preset.name: [
+          for (final alarm in alarms)
+            if (alarm.chromecast.enabled &&
+                alarm.chromecast.boardTimeline == preset.name)
+              alarm.name,
+        ],
+    };
   }
 
   /// Confirms deleting the [name] preset and dispatches only when
