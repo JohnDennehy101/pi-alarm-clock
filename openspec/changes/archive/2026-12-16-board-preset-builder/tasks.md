@@ -205,7 +205,7 @@
       flutter build apk --debug`) and confirm green, including the
       reworked board window and builder tests replacing the removed
       views/intro section tests
-- [ ] 9.2 Manual pass on a device: the board window lists presets
+- [x] 9.2 Manual pass on a device: the board window lists presets
       with the active one identified, tapping activates, the builder
       composes a preset with calendar views and per-segment timing,
       editing a preset round-trips, deleting an in-use preset is
