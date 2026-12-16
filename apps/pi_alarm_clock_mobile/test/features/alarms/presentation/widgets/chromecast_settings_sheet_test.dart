@@ -11,6 +11,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dar
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/chromecast_settings_sheet.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_device.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_devices_response.dart';
@@ -90,7 +91,18 @@ const _presets = BoardPresetListResponse(
   ],
 );
 
-/// Board API serving [_presets], or failing when `presetError` is set.
+/// The view catalog served by [_PresetBoardApi]: 'moon.map' is
+/// deliberately absent so tests can exercise unknown segments.
+const _availableViews = <String>[
+  'board.weather',
+  'board.bus',
+  'board.calendar',
+  'map',
+];
+
+/// Board API serving [_presets] and the view catalog, or failing the
+/// preset list when `presetError` is set. Lets tests compose custom
+/// orders from the catalog and assert the editor's stored expression.
 class _PresetBoardApi extends StubBoardApi {
   _PresetBoardApi({this.presetError});
 
@@ -99,6 +111,17 @@ class _PresetBoardApi extends StubBoardApi {
   @override
   Future<BoardPresetListResponse> listPresets() =>
       presetError != null ? Future.error(presetError!) : Future.value(_presets);
+
+  @override
+  Future<BoardTimelineResponse> getTimeline() => Future.value(
+    const BoardTimelineResponse(
+      views: {},
+      presets: [],
+      order: [],
+      intro: [],
+      availableViews: _availableViews,
+    ),
+  );
 }
 
 /// Pumps the sheet with both controllers provided and returns the editor
@@ -180,6 +203,51 @@ Future<void> _openCustomMinuteMenu(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
+/// Picks [view] from the order picker's "Add view…" menu. The open
+/// menu's overlay entry comes last in tree order (same tap pattern as
+/// the minute-field custom entry).
+Future<void> _addView(WidgetTester tester, String view) async {
+  final add = find.text('Add view…');
+  await tester.ensureVisible(add);
+  await tester.pumpAndSettle();
+  await tester.tap(add);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(view).last);
+  await tester.pumpAndSettle();
+}
+
+/// Drags the segment at [fromIndex] onto the handle at [toIndex]. Both
+/// handles are scrolled into view first: the sheet clips its content,
+/// and a drop outside the viewport hit-tests nothing, silently
+/// cancelling the reorder.
+Future<void> _moveSegment(
+  WidgetTester tester,
+  int fromIndex,
+  int toIndex,
+) async {
+  final handles = find.byIcon(Icons.drag_handle);
+  await tester.ensureVisible(handles.at(fromIndex));
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(handles.at(toIndex));
+  await tester.pumpAndSettle();
+  final from = tester.getCenter(handles.at(fromIndex));
+  final to = tester.getCenter(handles.at(toIndex));
+  await tester.timedDragFrom(
+    from,
+    Offset(0, to.dy - from.dy),
+    const Duration(milliseconds: 300),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _removeSegment(WidgetTester tester, String segment) async {
+  final remove = find.byTooltip('Remove $segment');
+  await tester.ensureVisible(remove);
+  await tester.pumpAndSettle();
+  await tester.tap(remove);
+  await tester.pumpAndSettle();
+}
+
 const _deviceDropdown = 'Chromecast device';
 const _presetDropdown = 'Board timeline preset';
 const _timelineField = 'Board timeline';
@@ -232,13 +300,6 @@ void main() {
     final editor = await _pumpSheet(tester);
 
     await _toggleService(tester);
-
-    await tester.enterText(
-      find.widgetWithText(TextFormField, _timelineField),
-      '07:00 Sunrise',
-    );
-    await tester.pumpAndSettle();
-    expect(editor.chromecastBoardTimeline, '07:00 Sunrise');
 
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Board intro'),
@@ -401,10 +462,10 @@ void main() {
     expect(find.text(_timelineField), findsNothing);
   });
 
-  testWidgets('an unmatched saved order shows Custom with its raw value', (
+  testWidgets('an unmatched saved order shows Custom with its raw segments', (
     tester,
   ) async {
-    await _pumpSheet(tester, boardTimeline: 'sunrise then bus');
+    await _pumpSheet(tester, boardTimeline: 'board.bus,sunrise then bus');
 
     await _toggleService(tester);
 
@@ -412,19 +473,12 @@ void main() {
       _dropdownValue(tester, _presetDropdown),
       ChromecastSettingsSheet.customTimelineValue,
     );
-    expect(
-      tester
-          .widget<TextFormField>(
-            find.widgetWithText(TextFormField, _timelineField),
-          )
-          .initialValue,
-      'sunrise then bus',
-    );
+    // The raw segments render verbatim as the selected list.
+    expect(find.text('board.bus'), findsOneWidget);
+    expect(find.text('sunrise then bus'), findsOneWidget);
   });
 
-  testWidgets('moving back to Custom reveals an editable field', (
-    tester,
-  ) async {
+  testWidgets('moving back to Custom reveals the order picker', (tester) async {
     final editor = await _pumpSheet(tester);
 
     await _toggleService(tester);
@@ -437,15 +491,138 @@ void main() {
     await tester.tap(find.text('Custom…'));
     await tester.pumpAndSettle();
 
-    final field = find.widgetWithText(TextFormField, _timelineField);
-    expect(field, findsOneWidget);
     expect(editor.chromecastBoardTimeline, '');
+    expect(find.text('No views selected.'), findsOneWidget);
 
-    await tester.enterText(field, 'bus then weather');
-    await tester.pumpAndSettle();
-
-    expect(editor.chromecastBoardTimeline, 'bus then weather');
+    await _addView(tester, 'board.bus');
+    await _addView(tester, 'board.weather');
+    expect(editor.chromecastBoardTimeline, 'board.bus,board.weather');
   });
+
+  testWidgets(
+    'composing an order from the catalog saves it and reloads with the '
+    'same views in the same order',
+    (tester) async {
+      final editor = await _pumpSheet(tester);
+
+      await _toggleService(tester);
+
+      await _addView(tester, 'board.calendar');
+      await _addView(tester, 'board.weather');
+      await _addView(tester, 'board.bus');
+      expect(
+        editor.chromecastBoardTimeline,
+        'board.calendar,board.weather,board.bus',
+      );
+
+      // Drag-to-reorder moves the first segment after the second.
+      await _moveSegment(tester, 0, 1);
+      expect(
+        editor.chromecastBoardTimeline,
+        'board.weather,board.calendar,board.bus',
+      );
+
+      expect(
+        editor.buildAlarm().chromecast.boardTimeline,
+        'board.weather,board.calendar,board.bus',
+      );
+
+      // Reloading with the stored order shows the same views selected
+      // in the same order.
+      await _pumpSheet(
+        tester,
+        boardTimeline: 'board.weather,board.calendar,board.bus',
+      );
+      await _toggleService(tester);
+
+      expect(
+        _dropdownValue(tester, _presetDropdown),
+        ChromecastSettingsSheet.customTimelineValue,
+      );
+      final tops = [
+        tester.getRect(find.text('board.weather')).top,
+        tester.getRect(find.text('board.calendar')).top,
+        tester.getRect(find.text('board.bus')).top,
+      ];
+      expect(tops[0], lessThan(tops[1]));
+      expect(tops[1], lessThan(tops[2]));
+    },
+  );
+
+  testWidgets('a stored non-preset order round-trips unchanged', (
+    tester,
+  ) async {
+    final editor = await _pumpSheet(
+      tester,
+      boardTimeline: 'board.bus,board.weather',
+    );
+
+    await _toggleService(tester);
+
+    expect(find.text('board.bus'), findsOneWidget);
+    expect(find.text('board.weather'), findsOneWidget);
+
+    expect(
+      editor.buildAlarm().chromecast.boardTimeline,
+      'board.bus,board.weather',
+    );
+  });
+
+  testWidgets(
+    'per-view timing in a stored segment survives reorder and removal '
+    'edits',
+    (tester) async {
+      final editor = await _pumpSheet(
+        tester,
+        boardTimeline: 'board.weather:30,board.bus,board.calendar',
+      );
+
+      await _toggleService(tester);
+
+      expect(find.text('board.weather:30'), findsOneWidget);
+
+      await _moveSegment(tester, 0, 2);
+      expect(
+        editor.chromecastBoardTimeline,
+        'board.bus,board.calendar,board.weather:30',
+      );
+
+      await _removeSegment(tester, 'board.bus');
+      expect(editor.chromecastBoardTimeline, 'board.calendar,board.weather:30');
+    },
+  );
+
+  testWidgets(
+    'a segment naming an unknown view appears in the selected list and '
+    'round-trips',
+    (tester) async {
+      final editor = await _pumpSheet(
+        tester,
+        boardTimeline: 'board.weather,moon.map',
+      );
+
+      await _toggleService(tester);
+
+      expect(find.text('moon.map'), findsOneWidget);
+
+      // The unknown view is not in the catalog, so the add menu never
+      // offers it again.
+      final add = find.text('Add view…');
+      await tester.ensureVisible(add);
+      await tester.pumpAndSettle();
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      // The open menu shows only catalog views left to add.
+      expect(find.text('moon.map'), findsOneWidget);
+      expect(find.text('map'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // Removing it works like any other segment.
+      await _removeSegment(tester, 'moon.map');
+      expect(editor.chromecastBoardTimeline, 'board.weather');
+    },
+  );
 
   testWidgets('a failed preset load still allows a custom order', (
     tester,
@@ -460,13 +637,10 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
     expect(find.text(_presetDropdown), findsNothing);
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, _timelineField),
-      'bus then weather',
-    );
-    await tester.pumpAndSettle();
+    await _addView(tester, 'board.bus');
+    await _addView(tester, 'board.weather');
 
-    expect(editor.chromecastBoardTimeline, 'bus then weather');
+    expect(editor.chromecastBoardTimeline, 'board.bus,board.weather');
   });
 
   testWidgets('a disabled toggle ignores the fields', (tester) async {
@@ -486,10 +660,7 @@ void main() {
     await tester.tap(find.text('30'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, _timelineField),
-      '07:00 Sunrise',
-    );
+    await _addView(tester, 'board.weather');
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Board intro'),
       'Good morning',

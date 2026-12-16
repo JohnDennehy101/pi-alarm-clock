@@ -31,7 +31,7 @@
 
 ## 3. Structured custom board timeline picker
 
-- [ ] 3.1 Replace the "Custom…" board timeline free-text field with a
+- [x] 3.1 Replace the "Custom…" board timeline free-text field with a
       structured ordered picker over the loaded view catalog: raw
       segments of the stored expression render as the selected list
       with drag-to-reorder and remove, the catalog's views are offered

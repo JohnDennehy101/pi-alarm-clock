@@ -144,9 +144,9 @@ class ChromecastSettingsSheet extends StatelessWidget {
     );
   }
 
-  /// The preset picker plus the free-text field it reveals. A stored
+  /// The preset picker plus the order picker it reveals. A stored
   /// order matching a preset name exactly selects that preset; anything
-  /// else is a custom order shown as "Custom…" with its raw value.
+  /// else is a custom order edited through [_TimelineOrderPicker].
   Widget _boardTimelineOptions(
     AlarmEditorController editor,
     DeviceOptionsController controller,
@@ -166,7 +166,7 @@ class ChromecastSettingsSheet extends StatelessWidget {
             onRetry: () => controller.loadBoardPresets(force: true),
           ),
           const SizedBox(height: 16),
-          _boardTimelineField(editor),
+          _boardTimelinePicker(editor, controller),
         ],
       );
     }
@@ -208,20 +208,129 @@ class ChromecastSettingsSheet extends StatelessWidget {
         ),
         if (isCustom) ...[
           const SizedBox(height: 16),
-          _boardTimelineField(editor),
+          _boardTimelinePicker(editor, controller),
         ],
       ],
     );
   }
 
-  Widget _boardTimelineField(AlarmEditorController editor) {
-    return TextFormField(
-      initialValue: editor.chromecastBoardTimeline,
+  /// The structured custom-order editor over the raw segments of the
+  /// stored timeline expression.
+  Widget _boardTimelinePicker(
+    AlarmEditorController editor,
+    DeviceOptionsController controller,
+  ) {
+    return _TimelineOrderPicker(
+      availableViews: controller.boardViews,
+      segments: _timelineSegments(editor.chromecastBoardTimeline),
+      onChanged: (segments) =>
+          editor.setChromecastBoardTimeline(segments.join(',')),
+    );
+  }
+}
+
+/// Splits a stored timeline expression into its raw comma-separated
+/// segments, verbatim: per-view timing (`weather:30`), aliases, and
+/// unknown views survive exactly as stored.
+List<String> _timelineSegments(String expression) {
+  if (expression.isEmpty) return const [];
+  return expression.split(',');
+}
+
+/// The custom board timeline as a structured order: the stored
+/// expression's raw segments as a drag-to-reorder list with remove
+/// actions, plus a menu adding views from the server's catalog. The
+/// selected list holds segments verbatim, so a segment naming an
+/// unknown view still shows up and can be reordered or removed; only
+/// catalog views can be added. Every mutation rewrites the whole
+/// segment list, and [onChanged] joins it back into the stored
+/// expression string.
+class _TimelineOrderPicker extends StatelessWidget {
+  const _TimelineOrderPicker({
+    required this.availableViews,
+    required this.segments,
+    required this.onChanged,
+  });
+
+  /// Every view name the server can render, offered for adding.
+  final List<String> availableViews;
+
+  /// The stored expression's raw segments, in order.
+  final List<String> segments;
+
+  final ValueChanged<List<String>> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    // A view already in the order is not offered again; unknown
+    // segments are absent from the catalog and so never appear here.
+    final addable = availableViews
+        .where((view) => !segments.contains(view))
+        .toList();
+
+    return InputDecorator(
       decoration: const InputDecoration(
         labelText: 'Board timeline',
         border: OutlineInputBorder(),
       ),
-      onChanged: editor.setChromecastBoardTimeline,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (segments.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text('No views selected.'),
+            )
+          else
+            ReorderableListView.builder(
+              // The sheet scrolls as one column, so the list gives up
+              // its own scrolling and only handles reorder drags.
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              itemCount: segments.length,
+              // onReorderItem's newIndex is already adjusted for the
+              // removed item, so no offset math is needed here.
+              onReorderItem: (oldIndex, newIndex) {
+                final moved = [...segments];
+                moved.insert(newIndex, moved.removeAt(oldIndex));
+                onChanged(moved);
+              },
+              itemBuilder: (context, index) {
+                return ListTile(
+                  key: ValueKey(segments[index]),
+                  contentPadding: EdgeInsets.zero,
+                  leading: ReorderableDragStartListener(
+                    index: index,
+                    child: const Icon(Icons.drag_handle),
+                  ),
+                  title: Text(segments[index]),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.close),
+                    tooltip: 'Remove ${segments[index]}',
+                    onPressed: () {
+                      final updated = [...segments]..removeAt(index);
+                      onChanged(updated);
+                    },
+                  ),
+                );
+              },
+            ),
+          if (addable.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: PopupMenuButton<String>(
+                tooltip: 'Add view',
+                onSelected: (view) => onChanged([...segments, view]),
+                itemBuilder: (context) => [
+                  for (final view in addable)
+                    PopupMenuItem<String>(value: view, child: Text(view)),
+                ],
+                child: const Text('Add view…'),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
