@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/device_options_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_device.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_devices_response.dart';
@@ -58,9 +59,9 @@ class _FakeDevicesApi implements DevicesApi {
       throw UnimplementedError();
 }
 
-/// Fake board API exercising only the preset-list endpoint, so the
-/// preset load can be made to fail or return an empty list while any
-/// other board call fails loudly.
+/// Fake board API exercising only the preset-list and timeline
+/// endpoints, so those loads can be made to fail or return empty lists
+/// while any other board call fails loudly.
 class _FakeBoardApi extends StubBoardApi {
   BoardPresetListResponse presetResponse = const BoardPresetListResponse(
     presets: [],
@@ -70,6 +71,12 @@ class _FakeBoardApi extends StubBoardApi {
 
   int listPresetsCalls = 0;
 
+  BoardTimelineResponse timelineResponse = _timelineResponse();
+
+  Object? getTimelineError;
+
+  int getTimelineCalls = 0;
+
   @override
   Future<BoardPresetListResponse> listPresets() {
     listPresetsCalls++;
@@ -78,6 +85,29 @@ class _FakeBoardApi extends StubBoardApi {
     }
     return Future.value(presetResponse);
   }
+
+  @override
+  Future<BoardTimelineResponse> getTimeline() {
+    getTimelineCalls++;
+    if (getTimelineError != null) {
+      return Future.error(getTimelineError!);
+    }
+    return Future.value(timelineResponse);
+  }
+}
+
+/// A timeline response carrying [availableViews], for view-catalog
+/// reads.
+BoardTimelineResponse _timelineResponse({
+  List<String> availableViews = const ['weather', 'bus.map'],
+}) {
+  return BoardTimelineResponse(
+    views: const {},
+    presets: const [],
+    order: availableViews,
+    intro: const [],
+    availableViews: availableViews,
+  );
 }
 
 void main() {
@@ -337,6 +367,96 @@ void main() {
       expect(api.listPresetsCalls, 2);
       expect(controller.boardPresetsError, isNull);
       expect(controller.boardPresets, isEmpty);
+    });
+  });
+
+  group('DeviceOptionsController.loadBoardViews', () {
+    test('loads the view catalog from the timeline response', () async {
+      final api = _FakeBoardApi()
+        ..timelineResponse = _timelineResponse(
+          availableViews: const ['weather', 'bus.map', 'calendar'],
+        );
+      final controller = DeviceOptionsController(_FakeDevicesApi(), api);
+
+      await controller.loadBoardViews();
+
+      expect(api.getTimelineCalls, 1);
+      expect(controller.boardViews, ['weather', 'bus.map', 'calendar']);
+      expect(controller.boardViewsError, isNull);
+      expect(controller.isLoadingBoardViews, isFalse);
+    });
+
+    test('a failed load reports the error without throwing', () async {
+      final api = _FakeBoardApi()
+        ..getTimelineError = const HttpException('503');
+      final controller = DeviceOptionsController(_FakeDevicesApi(), api);
+
+      await controller.loadBoardViews();
+
+      expect(controller.boardViews, isEmpty);
+      expect(controller.boardViewsError, contains('503'));
+      expect(controller.isLoadingBoardViews, isFalse);
+    });
+
+    test('a failed view load leaves the presets read unaffected', () async {
+      final api = _FakeBoardApi()
+        ..presetResponse = const BoardPresetListResponse(
+          presets: [
+            BoardPreset(name: 'commute', order: ['bus.map'], builtIn: false),
+          ],
+        )
+        ..getTimelineError = const HttpException('503');
+      final controller = DeviceOptionsController(_FakeDevicesApi(), api);
+
+      await controller.loadBoardPresets();
+      await controller.loadBoardViews();
+
+      expect(controller.boardPresets.map((preset) => preset.name), ['commute']);
+      expect(controller.boardPresetsError, isNull);
+      expect(controller.boardViewsError, isNotNull);
+    });
+
+    test('an empty view catalog is surfaced as empty, not an error', () async {
+      final api = _FakeBoardApi()
+        ..timelineResponse = _timelineResponse(availableViews: const []);
+      final controller = DeviceOptionsController(_FakeDevicesApi(), api);
+
+      await controller.loadBoardViews();
+
+      expect(controller.boardViews, isEmpty);
+      expect(controller.boardViewsError, isNull);
+      expect(controller.isLoadingBoardViews, isFalse);
+    });
+
+    test('a successful load is not repeated without force', () async {
+      final api = _FakeBoardApi();
+      final controller = DeviceOptionsController(_FakeDevicesApi(), api);
+
+      await controller.loadBoardViews();
+      await controller.loadBoardViews();
+
+      expect(api.getTimelineCalls, 1);
+
+      await controller.loadBoardViews(force: true);
+
+      expect(api.getTimelineCalls, 2);
+    });
+
+    test('a retry after failure reloads the view catalog', () async {
+      final api = _FakeBoardApi()
+        ..getTimelineError = const HttpException('503');
+      final controller = DeviceOptionsController(_FakeDevicesApi(), api);
+
+      await controller.loadBoardViews();
+      expect(controller.boardViewsError, isNotNull);
+
+      api.getTimelineError = null;
+
+      await controller.loadBoardViews();
+
+      expect(api.getTimelineCalls, 2);
+      expect(controller.boardViewsError, isNull);
+      expect(controller.boardViews, ['weather', 'bus.map']);
     });
   });
 }

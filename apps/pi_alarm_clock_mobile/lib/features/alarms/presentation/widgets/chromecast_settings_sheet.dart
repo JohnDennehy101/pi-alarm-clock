@@ -55,6 +55,7 @@ class ChromecastSettingsSheet extends StatelessWidget {
               await Future.wait([
                 controller.loadChromecastDevices(),
                 controller.loadBoardPresets(),
+                controller.loadBoardViews(),
               ]);
             }
           },

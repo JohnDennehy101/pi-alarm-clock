@@ -20,18 +20,21 @@ class DeviceOptionsController extends ChangeNotifier {
   List<KasaPlug> _kasaPlugs = [];
   List<ChromecastDevice> _chromecastDevices = [];
   List<BoardPreset> _boardPresets = [];
+  List<String> _boardViews = [];
 
   bool _isLoadingSonosGroups = false;
   bool _isLoadingHueLights = false;
   bool _isLoadingKasaPlugs = false;
   bool _isLoadingChromecastDevices = false;
   bool _isLoadingBoardPresets = false;
+  bool _isLoadingBoardViews = false;
 
   bool _sonosGroupsLoaded = false;
   bool _hueLightsLoaded = false;
   bool _kasaPlugsLoaded = false;
   bool _chromecastDevicesLoaded = false;
   bool _boardPresetsLoaded = false;
+  bool _boardViewsLoaded = false;
 
   final Map<String, List<RadioStation>> _radioStations = {};
   final Set<String> _loadingRadioGroups = {};
@@ -42,6 +45,7 @@ class DeviceOptionsController extends ChangeNotifier {
   String? _kasaError;
   String? _chromecastError;
   String? _boardPresetsError;
+  String? _boardViewsError;
 
   List<RadioStation> radioStationsForGroup(String groupId) =>
       List.unmodifiable(_radioStations[groupId] ?? []);
@@ -58,17 +62,23 @@ class DeviceOptionsController extends ChangeNotifier {
       List.unmodifiable(_chromecastDevices);
   List<BoardPreset> get boardPresets => List.unmodifiable(_boardPresets);
 
+  /// Every board view name the server can render, from the board
+  /// timeline's `availableViews`.
+  List<String> get boardViews => List.unmodifiable(_boardViews);
+
   bool get isLoadingSonosGroups => _isLoadingSonosGroups;
   bool get isLoadingHueLights => _isLoadingHueLights;
   bool get isLoadingKasaPlugs => _isLoadingKasaPlugs;
   bool get isLoadingChromecastDevices => _isLoadingChromecastDevices;
   bool get isLoadingBoardPresets => _isLoadingBoardPresets;
+  bool get isLoadingBoardViews => _isLoadingBoardViews;
 
   String? get sonosError => _sonosError;
   String? get hueError => _hueError;
   String? get kasaError => _kasaError;
   String? get chromecastError => _chromecastError;
   String? get boardPresetsError => _boardPresetsError;
+  String? get boardViewsError => _boardViewsError;
 
   Future<void> loadSonosGroups({bool force = false}) async {
     if (_isLoadingSonosGroups) return;
@@ -195,6 +205,30 @@ class DeviceOptionsController extends ChangeNotifier {
       _boardPresetsError = error.toString();
     } finally {
       _isLoadingBoardPresets = false;
+      notifyListeners();
+    }
+  }
+
+  /// Loads the view catalog through the board timeline endpoint. Kept
+  /// separate from [loadBoardPresets] so a failure of either degrades
+  /// the other independently.
+  Future<void> loadBoardViews({bool force = false}) async {
+    if (_isLoadingBoardViews) return;
+    if (_boardViewsLoaded && !force) return;
+
+    _isLoadingBoardViews = true;
+    _boardViewsError = null;
+    notifyListeners();
+
+    try {
+      final response = await _boardApi.getTimeline();
+
+      _boardViews = response.availableViews;
+      _boardViewsLoaded = true;
+    } catch (error) {
+      _boardViewsError = error.toString();
+    } finally {
+      _isLoadingBoardViews = false;
       notifyListeners();
     }
   }

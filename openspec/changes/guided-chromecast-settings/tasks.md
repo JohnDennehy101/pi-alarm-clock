@@ -2,7 +2,7 @@
 
 ## 1. View catalog read in the alarms feature
 
-- [ ] 1.1 Add a board view catalog read to `DeviceOptionsController`
+- [x] 1.1 Add a board view catalog read to `DeviceOptionsController`
       through the board feature's existing board timeline endpoint and
       `BoardTimelineResponse.availableViews`, with loading, error, and
       empty states mirroring the presets read, loaded alongside
