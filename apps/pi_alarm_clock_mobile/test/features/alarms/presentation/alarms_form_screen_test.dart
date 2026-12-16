@@ -84,10 +84,11 @@ const _chromecastDevices = ChromecastDevicesResponse(
   ],
 );
 
-/// Alarm API that accepts a create, records it, and serves it back from
-/// `getAlarms` so a saved alarm can be reopened.
+/// Alarm API that accepts a create and an update, records both, and
+/// serves them back from `getAlarms` so a saved alarm can be reopened.
 class _RecordingAlarmApi implements AlarmApi {
   Alarm? created;
+  Alarm? updated;
 
   @override
   Future<List<Alarm>> getAlarms() =>
@@ -100,7 +101,10 @@ class _RecordingAlarmApi implements AlarmApi {
   }
 
   @override
-  Future<Alarm> updateAlarm(Alarm alarm) => throw UnimplementedError();
+  Future<Alarm> updateAlarm(Alarm alarm) {
+    updated = alarm;
+    return Future.value(alarm);
+  }
 
   @override
   Future<void> deleteAlarm(String id) => throw UnimplementedError();
@@ -471,6 +475,157 @@ void main() {
       tester.getRect(find.text('board.calendar')).top,
       lessThan(tester.getRect(find.text('board.weather')).top),
     );
+  });
+
+  testWidgets('choosing an intro and a duration saves both and reloads '
+      'selected', (tester) async {
+    final api = _RecordingAlarmApi();
+    final editor =
+        AlarmEditorController(AlarmController(AlarmRepository(api: api)))
+          ..setName('Wake up')
+          ..setSonosGroup('group-1')
+          ..setRadioStation('radio-uri', 'Radio')
+          ..toggleDay('monday');
+
+    await _pumpRoutedForm(tester, api: api, editor: editor);
+    await _scrollToDeviceSection(tester);
+
+    await tester.tap(find.text('Chromecast'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Enable Chromecast display'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enable Chromecast display'));
+    await tester.pumpAndSettle();
+
+    await _openDropdown(tester, 'Chromecast device');
+    await tester.tap(find.text('Living room'));
+    await tester.pumpAndSettle();
+
+    await _openDropdown(tester, 'Board intro');
+    await tester.tap(find.text('Sunrise').last);
+    await tester.pumpAndSettle();
+
+    // The intro reveals the duration field, starting unset.
+    final durationDropdown = _dropdown('Board intro duration (seconds)');
+    expect(durationDropdown, findsOneWidget);
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(durationDropdown)
+          .initialValue,
+      'Default',
+    );
+
+    await _openDropdown(tester, 'Board intro duration (seconds)');
+    await tester.tap(find.text('60'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Create alarm'));
+    await tester.pumpAndSettle();
+
+    expect(api.created!.chromecast.boardIntro, 'Sunrise');
+    expect(api.created!.chromecast.boardIntroDuration, 60);
+
+    // Reopening the saved alarm selects the same intro and duration.
+    await _pumpRoutedForm(tester, api: api, alarmId: api.created!.id);
+    await _scrollToDeviceSection(tester);
+
+    await tester.tap(find.text('Chromecast'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(_dropdown('Board intro'))
+          .initialValue,
+      'Sunrise',
+    );
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            _dropdown('Board intro duration (seconds)'),
+          )
+          .initialValue,
+      '60',
+    );
+  });
+
+  testWidgets(
+    'an alarm with no intro duration keeps it unset through an unedited '
+    'save',
+    (tester) async {
+      final api = _RecordingAlarmApi();
+
+      // Seed a stored alarm carrying an intro but no duration.
+      final createEditor =
+          AlarmEditorController(AlarmController(AlarmRepository(api: api)))
+            ..setName('Wake up')
+            ..setSonosGroup('group-1')
+            ..setRadioStation('radio-uri', 'Radio')
+            ..toggleDay('monday')
+            ..setChromecastEnabled(true)
+            ..setChromecastBoardIntro('Sunrise');
+
+      await _pumpRoutedForm(tester, api: api, editor: createEditor);
+      await tester.tap(find.text('Create alarm'));
+      await tester.pumpAndSettle();
+
+      expect(api.created!.chromecast.boardIntro, 'Sunrise');
+      expect(api.created!.chromecast.boardIntroDuration, isNull);
+
+      // Editing without touching the sheet saves the absence back.
+      await _pumpRoutedForm(tester, api: api, alarmId: api.created!.id);
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+
+      expect(api.updated!.chromecast.boardIntro, 'Sunrise');
+      expect(api.updated!.chromecast.boardIntroDuration, isNull);
+    },
+  );
+
+  testWidgets('a stored custom intro duration round-trips unchanged', (
+    tester,
+  ) async {
+    final api = _RecordingAlarmApi();
+    final editor =
+        AlarmEditorController(AlarmController(AlarmRepository(api: api)))
+          ..setName('Wake up')
+          ..setSonosGroup('group-1')
+          ..setRadioStation('radio-uri', 'Radio')
+          ..toggleDay('monday')
+          ..setChromecastEnabled(true)
+          ..setChromecastBoardIntro('board.calendar')
+          // A stored duration no offered option matches.
+          ..setChromecastBoardIntroDuration(20);
+
+    await _pumpRoutedForm(tester, api: api, editor: editor);
+    await tester.tap(find.text('Create alarm'));
+    await tester.pumpAndSettle();
+
+    expect(api.created!.chromecast.boardIntroDuration, 20);
+
+    // Reopening shows the duration in the editable custom entry and
+    // the same intro selected.
+    await _pumpRoutedForm(tester, api: api, alarmId: api.created!.id);
+    await _scrollToDeviceSection(tester);
+
+    await tester.tap(find.text('Chromecast'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(_dropdown('Board intro'))
+          .initialValue,
+      'board.calendar',
+    );
+    final field = find.widgetWithText(
+      TextFormField,
+      'Board intro duration (seconds)',
+    );
+    expect(field, findsOneWidget);
+    expect(tester.widget<TextFormField>(field).initialValue, '20');
   });
 
   testWidgets('the Sonos sheet toggle turns audio off and back on', (

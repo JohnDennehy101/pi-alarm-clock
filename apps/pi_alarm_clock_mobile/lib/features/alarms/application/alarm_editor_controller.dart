@@ -63,6 +63,10 @@ class AlarmEditorController extends ChangeNotifier {
   String _chromecastBoardTimeline = '';
   String _chromecastBoardIntro = '';
 
+  // The intro duration override in whole seconds; null leaves the
+  // resolved intro views' default durations in place.
+  int? _chromecastBoardIntroDuration;
+
   // Existing alarm state
   Alarm? _existingAlarm;
   bool _isLoading = false;
@@ -105,6 +109,7 @@ class AlarmEditorController extends ChangeNotifier {
   String? get chromecastBoardTimelinePreset => _chromecastBoardTimelinePreset;
   String get chromecastBoardTimeline => _chromecastBoardTimeline;
   String get chromecastBoardIntro => _chromecastBoardIntro;
+  int? get chromecastBoardIntroDuration => _chromecastBoardIntroDuration;
 
   Alarm? get existingAlarm => _existingAlarm;
   bool get isLoading => _isLoading;
@@ -266,6 +271,11 @@ class AlarmEditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setChromecastBoardIntroDuration(int? value) {
+    _chromecastBoardIntroDuration = value;
+    notifyListeners();
+  }
+
   void setSaveError(AlarmSaveError? error) {
     _saveError = error;
     notifyListeners();
@@ -355,6 +365,7 @@ class AlarmEditorController extends ChangeNotifier {
     _chromecastBoardTimelinePreset = chromecast.boardTimelinePreset;
     _chromecastBoardTimeline = chromecast.boardTimeline;
     _chromecastBoardIntro = chromecast.boardIntro;
+    _chromecastBoardIntroDuration = chromecast.boardIntroDuration;
   }
 
   String? validate() {
@@ -430,6 +441,9 @@ class AlarmEditorController extends ChangeNotifier {
           ? _chromecastBoardTimelinePreset
           : null,
       boardIntro: _chromecastEnabled ? _chromecastBoardIntro : '',
+      boardIntroDuration: _chromecastEnabled
+          ? _chromecastBoardIntroDuration
+          : null,
     );
 
     return Alarm(

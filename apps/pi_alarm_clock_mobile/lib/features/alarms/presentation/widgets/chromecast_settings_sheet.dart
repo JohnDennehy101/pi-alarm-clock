@@ -26,6 +26,12 @@ class ChromecastSettingsSheet extends StatelessWidget {
 
   static const _durationMinuteOptions = <int>[5, 10, 15, 30, 45, 60, 90];
 
+  /// Second counts offered by the board intro duration dropdown. A UX
+  /// convenience, not a server capability: the server accepts any
+  /// positive duration up to the timeline maximum, which the custom
+  /// entry covers.
+  static const _introDurationOptions = <int>[10, 15, 30, 45, 60, 120];
+
   @override
   Widget build(BuildContext context) {
     final editor = context.watch<AlarmEditorController>();
@@ -277,6 +283,16 @@ class ChromecastSettingsSheet extends StatelessWidget {
             if (value != null) editor.setChromecastBoardIntro(value);
           },
         ),
+        // The duration only makes sense for an intro that plays, so
+        // it rides along with the intro field.
+        if (stored.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _IntroDurationField(
+            options: _introDurationOptions,
+            value: editor.chromecastBoardIntroDuration,
+            onChanged: editor.setChromecastBoardIntroDuration,
+          ),
+        ],
       ],
     );
   }
@@ -413,6 +429,139 @@ class _TimelineOrderPicker extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// The dropdown entry leaving the intro duration unset: the resolved
+/// intro views' default durations apply.
+const _defaultIntroDuration = 'Default';
+
+const _introDurationLabel = 'Board intro duration (seconds)';
+
+/// One field that overrides how long the board intro plays: a dropdown
+/// of the offered second counts with a Default entry for the unset
+/// state, and picking "Custom…" turns the same field into a
+/// digits-only text input carrying a suffix menu for switching back
+/// to an option. A stored duration outside the options starts the
+/// field in that editable mode showing the value, so it stays visible
+/// and saves back unchanged.
+class _IntroDurationField extends StatefulWidget {
+  const _IntroDurationField({
+    required this.options,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final List<int> options;
+
+  /// The stored override in seconds, or null for the resolved views'
+  /// default durations.
+  final int? value;
+  final ValueChanged<int?> onChanged;
+
+  @override
+  State<_IntroDurationField> createState() => _IntroDurationFieldState();
+}
+
+class _IntroDurationFieldState extends State<_IntroDurationField> {
+  /// True once the user picked the custom entry or typed into an
+  /// out-of-options value; the field stays in editable mode until an
+  /// offered option or Default is picked again.
+  bool _customPicked = false;
+
+  final FocusNode _customFocusNode = FocusNode();
+
+  bool get _isCustom =>
+      _customPicked ||
+      (widget.value != null && !widget.options.contains(widget.value));
+
+  @override
+  void dispose() {
+    _customFocusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_isCustom) {
+      return DropdownButtonFormField<String>(
+        initialValue: widget.value == null
+            ? _defaultIntroDuration
+            : '${widget.value}',
+        decoration: InputDecoration(
+          labelText: _introDurationLabel,
+          border: const OutlineInputBorder(),
+        ),
+        items: [
+          const DropdownMenuItem<String>(
+            value: _defaultIntroDuration,
+            child: Text(_defaultIntroDuration),
+          ),
+          for (final option in widget.options)
+            DropdownMenuItem<String>(value: '$option', child: Text('$option')),
+          const DropdownMenuItem<String>(
+            value: ChromecastSettingsSheet.customTimelineValue,
+            child: Text('Custom…'),
+          ),
+        ],
+        onChanged: (selected) {
+          if (selected == null) return;
+          if (selected == ChromecastSettingsSheet.customTimelineValue) {
+            setState(() => _customPicked = true);
+            // The text field mounts on the next frame; requesting
+            // focus once it is attached opens the keyboard right away.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _customFocusNode.requestFocus();
+            });
+          } else if (selected == _defaultIntroDuration) {
+            widget.onChanged(null);
+          } else {
+            widget.onChanged(int.parse(selected));
+          }
+        },
+      );
+    }
+
+    return TextFormField(
+      focusNode: _customFocusNode,
+      initialValue: '${widget.value ?? ''}',
+      keyboardType: TextInputType.number,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      decoration: InputDecoration(
+        labelText: _introDurationLabel,
+        border: const OutlineInputBorder(),
+        suffixIcon: PopupMenuButton<String>(
+          icon: const Icon(Icons.arrow_drop_down),
+          onSelected: (selected) {
+            if (selected == _defaultIntroDuration) {
+              setState(() => _customPicked = false);
+              widget.onChanged(null);
+              return;
+            }
+            final seconds = int.tryParse(selected);
+            if (seconds == null) return;
+            setState(() => _customPicked = false);
+            widget.onChanged(seconds);
+          },
+          itemBuilder: (context) => [
+            const PopupMenuItem<String>(
+              value: _defaultIntroDuration,
+              child: Text(_defaultIntroDuration),
+            ),
+            for (final option in widget.options)
+              PopupMenuItem<String>(value: '$option', child: Text('$option')),
+          ],
+        ),
+      ),
+      onChanged: (text) {
+        // Latch editable mode: an intermediate typed value that
+        // happens to land inside the options (7 -> 1 on the way to
+        // 12) must not swap the field to a dropdown mid-edit. An
+        // empty field is the unset state, like the Default entry.
+        _customPicked = true;
+        widget.onChanged(int.tryParse(text));
+      },
     );
   }
 }

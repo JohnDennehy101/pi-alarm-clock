@@ -179,7 +179,7 @@
       choosing the custom option saves the composed expression and
       reloads with the same views in the same order, and a stored
       custom order round-trips unchanged
-- [ ] 8.2 Add the intro duration to the alarm's Chromecast
+- [x] 8.2 Add the intro duration to the alarm's Chromecast
       settings: the editor controller carries
       `boardIntroDuration` (nullable seconds, preserved through
       saves that do not touch it), and the sheet's intro dropdown

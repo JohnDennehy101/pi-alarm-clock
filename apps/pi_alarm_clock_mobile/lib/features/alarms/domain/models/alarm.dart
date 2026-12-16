@@ -205,7 +205,8 @@ class KasaSettings {
 /// `boardIntro` are the board display texts the server carries verbatim;
 /// the app stores them unchanged. `boardTimelinePreset` is the alarm's
 /// reference to a stored board preset; the server rejects an alarm with
-/// both it and `boardTimeline` set.
+/// both it and `boardTimeline` set. `boardIntroDuration` overrides how
+/// long the board intro plays, in whole seconds.
 class ChromecastSettings {
   const ChromecastSettings({
     required this.enabled,
@@ -215,6 +216,7 @@ class ChromecastSettings {
     required this.boardTimeline,
     required this.boardIntro,
     this.boardTimelinePreset,
+    this.boardIntroDuration,
   });
 
   final bool enabled;
@@ -228,6 +230,10 @@ class ChromecastSettings {
   /// alarm carries a custom order or no board timeline.
   final String? boardTimelinePreset;
 
+  /// The intro duration override in whole seconds, or null when the
+  /// resolved intro views' default durations apply.
+  final int? boardIntroDuration;
+
   factory ChromecastSettings.fromJson(Map<String, dynamic> json) {
     return ChromecastSettings(
       enabled: json['enabled'] as bool,
@@ -237,6 +243,7 @@ class ChromecastSettings {
       boardTimeline: json['boardTimeline'] as String? ?? '',
       boardIntro: json['boardIntro'] as String? ?? '',
       boardTimelinePreset: json['boardTimelinePreset'] as String?,
+      boardIntroDuration: json['boardIntroDuration'] as int?,
     );
   }
 
@@ -250,6 +257,9 @@ class ChromecastSettings {
     // left out of the save instead of sent as null.
     'boardTimelinePreset': ?boardTimelinePreset,
     'boardIntro': boardIntro,
+    // The server omits an unset override (omitempty), so the save
+    // leaves it out instead of sending null.
+    'boardIntroDuration': ?boardIntroDuration,
   };
 }
 

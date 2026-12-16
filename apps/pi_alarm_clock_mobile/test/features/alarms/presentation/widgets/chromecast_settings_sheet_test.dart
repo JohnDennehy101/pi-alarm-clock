@@ -142,6 +142,7 @@ Future<AlarmEditorController> _pumpSheet(
   String boardTimeline = '',
   String? boardTimelinePreset,
   String boardIntro = '',
+  int? boardIntroDuration,
   int displayOffset = 0,
   int displayDuration = 0,
 }) async {
@@ -154,6 +155,7 @@ Future<AlarmEditorController> _pumpSheet(
         ..setRadioStation('radio-uri', 'Radio')
         ..setChromecastBoardTimeline(boardTimeline)
         ..setChromecastBoardIntro(boardIntro)
+        ..setChromecastBoardIntroDuration(boardIntroDuration)
         ..setChromecastDisplayOffsetMinutes(displayOffset)
         ..setChromecastDisplayDurationMinutes(displayDuration);
 
@@ -269,6 +271,7 @@ const _deviceDropdown = 'Chromecast device';
 const _presetDropdown = 'Board timeline preset';
 const _timelineField = 'Board timeline';
 const _introDropdown = 'Board intro';
+const _introDurationDropdown = 'Board intro duration (seconds)';
 const _offsetDropdown = 'Display offset (minutes)';
 const _durationDropdown = 'Display duration (minutes)';
 
@@ -407,6 +410,136 @@ void main() {
       expect(editor.buildAlarm().chromecast.boardIntro, 'weather,bus.map');
     },
   );
+
+  testWidgets('choosing an intro reveals the duration field; choosing '
+      'None hides it', (tester) async {
+    final editor = await _pumpSheet(tester);
+
+    await _toggleService(tester);
+
+    // With no intro there is nothing for the duration to override.
+    expect(find.text(_introDurationDropdown), findsNothing);
+
+    await _openDropdown(tester, _introDropdown);
+    await tester.tap(find.text('map').last);
+    await tester.pumpAndSettle();
+    expect(find.text(_introDurationDropdown), findsOneWidget);
+
+    // The unset state starts at Default: the views' default durations
+    // apply.
+    expect(_dropdownValue(tester, _introDurationDropdown), 'Default');
+    expect(editor.chromecastBoardIntroDuration, isNull);
+
+    await _openDropdown(tester, _introDropdown);
+    await tester.tap(find.text('None').last);
+    await tester.pumpAndSettle();
+    expect(find.text(_introDurationDropdown), findsNothing);
+  });
+
+  testWidgets('choosing an intro and duration saves both and reloads '
+      'selected', (tester) async {
+    final editor = await _pumpSheet(tester);
+
+    await _toggleService(tester);
+
+    await _openDropdown(tester, _introDropdown);
+    await tester.tap(find.text('Interleaved').last);
+    await tester.pumpAndSettle();
+
+    await _openDropdown(tester, _introDurationDropdown);
+    await tester.tap(find.text('30'));
+    await tester.pumpAndSettle();
+    expect(editor.chromecastBoardIntroDuration, 30);
+
+    final saved = editor.buildAlarm().chromecast;
+    expect(saved.boardIntro, 'Interleaved');
+    expect(saved.boardIntroDuration, 30);
+
+    // Reloading with the stored pair reselects both.
+    await _pumpSheet(tester, boardIntro: 'Interleaved', boardIntroDuration: 30);
+    await _toggleService(tester);
+    expect(_dropdownValue(tester, _introDropdown), 'Interleaved');
+    expect(_dropdownValue(tester, _introDurationDropdown), '30');
+  });
+
+  testWidgets('choosing Default clears the stored duration', (tester) async {
+    final editor = await _pumpSheet(
+      tester,
+      boardIntro: 'map',
+      boardIntroDuration: 30,
+    );
+
+    await _toggleService(tester);
+
+    await _openDropdown(tester, _introDurationDropdown);
+    await tester.tap(find.text('Default'));
+    await tester.pumpAndSettle();
+
+    expect(editor.chromecastBoardIntroDuration, isNull);
+    expect(editor.buildAlarm().chromecast.boardIntroDuration, isNull);
+    expect(_dropdownValue(tester, _introDurationDropdown), 'Default');
+  });
+
+  testWidgets('a custom intro duration round-trips', (tester) async {
+    final editor = await _pumpSheet(
+      tester,
+      boardIntro: 'map',
+      boardIntroDuration: 30,
+    );
+
+    await _toggleService(tester);
+
+    await _openDropdown(tester, _introDurationDropdown);
+    await tester.tap(find.text('Custom…').last);
+    await tester.pumpAndSettle();
+
+    // The same field became the editable input, pre-filled with the
+    // value the dropdown had stored.
+    final field = find.widgetWithText(TextFormField, _introDurationDropdown);
+    expect(field, findsOneWidget);
+    expect(tester.widget<TextFormField>(field).initialValue, '30');
+
+    await tester.enterText(field, '20');
+    await tester.pumpAndSettle();
+    expect(editor.chromecastBoardIntroDuration, 20);
+
+    // The suffix menu returns to the offered options.
+    await _openCustomMinuteMenu(tester, _introDurationDropdown);
+    await tester.tap(find.text('45'));
+    await tester.pumpAndSettle();
+    expect(editor.chromecastBoardIntroDuration, 45);
+    expect(_dropdownValue(tester, _introDurationDropdown), '45');
+
+    // A reload with the typed value shows it in editable mode.
+    await _pumpSheet(tester, boardIntro: 'map', boardIntroDuration: 20);
+    await _toggleService(tester);
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.widgetWithText(TextFormField, _introDurationDropdown),
+          )
+          .initialValue,
+      '20',
+    );
+  });
+
+  testWidgets('a stored out-of-options intro duration shows through the custom '
+      'entry and saves back unchanged', (tester) async {
+    final editor = await _pumpSheet(
+      tester,
+      boardIntro: 'map',
+      boardIntroDuration: 7,
+    );
+
+    await _toggleService(tester);
+
+    final field = find.widgetWithText(TextFormField, _introDurationDropdown);
+    expect(field, findsOneWidget);
+    expect(tester.widget<TextFormField>(field).initialValue, '7');
+
+    // Saving without further edits keeps the stored value.
+    expect(editor.buildAlarm().chromecast.boardIntroDuration, 7);
+  });
 
   testWidgets(
     'choosing offered minute options stores them and reloads selected',
@@ -854,6 +987,12 @@ void main() {
     await tester.tap(find.text('Sunrise').last);
     await tester.pumpAndSettle();
 
+    await _openDropdown(tester, _introDurationDropdown);
+    // The display duration dropdown also reads "30"; the open menu's
+    // overlay entry comes last.
+    await tester.tap(find.text('30').last);
+    await tester.pumpAndSettle();
+
     await _toggleService(tester);
 
     expect(editor.chromecastEnabled, isFalse);
@@ -869,6 +1008,7 @@ void main() {
     expect(alarm.chromecast.boardTimeline, '');
     expect(alarm.chromecast.boardTimelinePreset, isNull);
     expect(alarm.chromecast.boardIntro, '');
+    expect(alarm.chromecast.boardIntroDuration, isNull);
   });
 
   testWidgets('an empty discovery shows the unavailable state', (tester) async {
