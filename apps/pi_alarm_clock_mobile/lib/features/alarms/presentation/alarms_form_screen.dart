@@ -410,7 +410,10 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
   Future<void> _showChromecastSettings() async {
     final controller = context.read<DeviceOptionsController>();
 
-    await controller.loadChromecastDevices();
+    await Future.wait([
+      controller.loadChromecastDevices(),
+      controller.loadBoardPresets(),
+    ]);
 
     if (!mounted) return;
 

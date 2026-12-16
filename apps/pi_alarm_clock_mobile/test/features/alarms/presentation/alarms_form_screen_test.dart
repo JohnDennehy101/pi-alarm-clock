@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_editor_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_save_error.dart';
@@ -12,7 +13,10 @@ import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dar
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/alarms_form_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_device_section.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/kasa_settings_sheet.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_device.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_devices_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_lights_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
@@ -42,6 +46,53 @@ class _FakeAlarmApi implements AlarmApi {
   Future<void> deleteAlarm(String id) => throw UnimplementedError();
 }
 
+/// Board API serving a single preset, for the alarm form's preset
+/// picker.
+class _PresetBoardApi extends StubBoardApi {
+  @override
+  Future<BoardPresetListResponse> listPresets() =>
+      Future.value(const BoardPresetListResponse(presets: [_preset]));
+}
+
+const _preset = BoardPreset(
+  name: 'Sunrise',
+  order: ['board.weather', 'board.bus'],
+  builtIn: true,
+);
+
+const _chromecastDevices = ChromecastDevicesResponse(
+  devices: [
+    ChromecastDevice(
+      id: 'device-1',
+      name: 'Living room',
+      ip: '192.168.1.60',
+      port: 8009,
+    ),
+  ],
+);
+
+/// Alarm API that accepts a create, records it, and serves it back from
+/// `getAlarms` so a saved alarm can be reopened.
+class _RecordingAlarmApi implements AlarmApi {
+  Alarm? created;
+
+  @override
+  Future<List<Alarm>> getAlarms() =>
+      Future.value(created == null ? [] : [created!]);
+
+  @override
+  Future<Alarm> createAlarm(Alarm alarm) {
+    created = alarm;
+    return Future.value(alarm);
+  }
+
+  @override
+  Future<Alarm> updateAlarm(Alarm alarm) => throw UnimplementedError();
+
+  @override
+  Future<void> deleteAlarm(String id) => throw UnimplementedError();
+}
+
 class _FakeDevicesApi implements DevicesApi {
   @override
   Future<KasaPlugsResponse> getKasaPlugs() =>
@@ -49,7 +100,7 @@ class _FakeDevicesApi implements DevicesApi {
 
   @override
   Future<ChromecastDevicesResponse> getChromecastDevices() =>
-      throw UnimplementedError();
+      Future.value(_chromecastDevices);
 
   @override
   Future<HueLightsResponse> getHueLights() => throw UnimplementedError();
@@ -158,6 +209,70 @@ Future<AlarmEditorController> _pumpFormAndSave(
   return editor;
 }
 
+Finder _dropdown(String label) => find.ancestor(
+  of: find.text(label),
+  matching: find.byType(DropdownButtonFormField<String>),
+);
+
+Future<void> _openDropdown(WidgetTester tester, String label) async {
+  await tester.ensureVisible(_dropdown(label));
+  await tester.pumpAndSettle();
+  await tester.tap(_dropdown(label));
+  await tester.pumpAndSettle();
+}
+
+/// Pumps the form under a router so a successful save can pop. The
+/// router loads [alarmId] into a fresh editor unless one is supplied.
+Future<AlarmEditorController> _pumpRoutedForm(
+  WidgetTester tester, {
+  required AlarmApi api,
+  AlarmEditorController? editor,
+  String? alarmId,
+}) async {
+  final alarmController = AlarmController(AlarmRepository(api: api));
+
+  final editorController =
+      editor ?? (AlarmEditorController(alarmController)..load(alarmId));
+
+  // The form is pushed over a home destination so a successful save has
+  // something to pop back to.
+  final router = GoRouter(
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (context, state) => const Scaffold(body: Text('Alarms')),
+      ),
+      GoRoute(
+        path: '/alarm',
+        builder: (context, state) => AlarmFormScreen(alarmId: alarmId),
+      ),
+    ],
+  );
+
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AlarmController>.value(value: alarmController),
+        ChangeNotifierProvider<DeviceOptionsController>.value(
+          value: DeviceOptionsController(_FakeDevicesApi(), _PresetBoardApi()),
+        ),
+        ChangeNotifierProvider<AlarmEditorController>.value(
+          value: editorController,
+        ),
+      ],
+      child: MaterialApp.router(routerConfig: router),
+    ),
+  );
+  await tester.pumpAndSettle();
+
+  // router.push's future completes only when the route pops, so it is
+  // fired without awaiting; pumpAndSettle runs the transition instead.
+  router.push<void>('/alarm');
+  await tester.pumpAndSettle();
+
+  return editorController;
+}
+
 void main() {
   testWidgets('a 400 naming Kasa shows the error on the Kasa sheet', (
     tester,
@@ -204,6 +319,65 @@ void main() {
 
     // The haptic fires as the save dispatches.
     expect(haptics, ['HapticFeedbackType.mediumImpact']);
+  });
+
+  testWidgets('a chosen board preset saves as the alarm timeline', (
+    tester,
+  ) async {
+    final api = _RecordingAlarmApi();
+    final editor =
+        AlarmEditorController(AlarmController(AlarmRepository(api: api)))
+          ..setName('Wake up')
+          ..setSonosGroup('group-1')
+          ..setRadioStation('radio-uri', 'Radio')
+          ..toggleDay('monday');
+
+    await _pumpRoutedForm(tester, api: api, editor: editor);
+    await _scrollToDeviceSection(tester);
+
+    await tester.tap(find.text('Chromecast'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Enable Chromecast display'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enable Chromecast display'));
+    await tester.pumpAndSettle();
+
+    await _openDropdown(tester, 'Chromecast device');
+    await tester.tap(find.text('Living room'));
+    await tester.pumpAndSettle();
+
+    await _openDropdown(tester, 'Board timeline preset');
+    await tester.tap(find.text('Sunrise'));
+    await tester.pumpAndSettle();
+
+    expect(editor.chromecastBoardTimeline, 'Sunrise');
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Create alarm'));
+    await tester.pumpAndSettle();
+
+    expect(api.created!.chromecast.boardTimeline, 'Sunrise');
+
+    // Reopening the saved alarm selects the same preset rather than
+    // falling back to a custom order.
+    await _pumpRoutedForm(tester, api: api, alarmId: api.created!.id);
+    await _scrollToDeviceSection(tester);
+
+    await tester.tap(find.text('Chromecast'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            _dropdown('Board timeline preset'),
+          )
+          .initialValue,
+      'Sunrise',
+    );
+    expect(find.text('Board timeline'), findsNothing);
   });
 
   testWidgets('the Sonos sheet toggle turns audio off and back on', (

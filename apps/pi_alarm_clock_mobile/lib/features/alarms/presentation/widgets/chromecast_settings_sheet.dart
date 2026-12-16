@@ -13,6 +13,11 @@ import 'device_settings_sheet_shell.dart';
 class ChromecastSettingsSheet extends StatelessWidget {
   const ChromecastSettingsSheet({super.key});
 
+  /// Dropdown entry standing for a view order typed by hand rather
+  /// than picked from a preset. Not a valid preset name, so a stored
+  /// value can never resolve to it by accident.
+  static const customTimelineValue = '__custom__';
+
   @override
   Widget build(BuildContext context) {
     final editor = context.watch<AlarmEditorController>();
@@ -47,7 +52,10 @@ class ChromecastSettingsSheet extends StatelessWidget {
             editor.setChromecastEnabled(value);
 
             if (value) {
-              await controller.loadChromecastDevices();
+              await Future.wait([
+                controller.loadChromecastDevices(),
+                controller.loadBoardPresets(),
+              ]);
             }
           },
         ),
@@ -107,14 +115,7 @@ class ChromecastSettingsSheet extends StatelessWidget {
 
             const SizedBox(height: 16),
 
-            TextFormField(
-              initialValue: editor.chromecastBoardTimeline,
-              decoration: const InputDecoration(
-                labelText: 'Board timeline',
-                border: OutlineInputBorder(),
-              ),
-              onChanged: editor.setChromecastBoardTimeline,
-            ),
+            _boardTimelineOptions(editor, controller),
 
             const SizedBox(height: 16),
 
@@ -129,6 +130,87 @@ class ChromecastSettingsSheet extends StatelessWidget {
           ],
         ],
       ],
+    );
+  }
+
+  /// The preset picker plus the free-text field it reveals. A stored
+  /// order matching a preset name exactly selects that preset; anything
+  /// else is a custom order shown as "Custom…" with its raw value.
+  Widget _boardTimelineOptions(
+    AlarmEditorController editor,
+    DeviceOptionsController controller,
+  ) {
+    if (controller.isLoadingBoardPresets) {
+      return const LoadingIndicator();
+    }
+
+    // Without presets there is nothing to choose, but a custom order is
+    // still enterable.
+    if (controller.boardPresetsError != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InlineError(
+            message: controller.boardPresetsError!,
+            onRetry: () => controller.loadBoardPresets(force: true),
+          ),
+          const SizedBox(height: 16),
+          _boardTimelineField(editor),
+        ],
+      );
+    }
+
+    final isCustom = !controller.boardPresets.any(
+      (preset) => preset.name == editor.chromecastBoardTimeline,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DropdownButtonFormField<String>(
+          initialValue: isCustom
+              ? customTimelineValue
+              : editor.chromecastBoardTimeline,
+          decoration: const InputDecoration(
+            labelText: 'Board timeline preset',
+            border: OutlineInputBorder(),
+          ),
+          items: [
+            for (final preset in controller.boardPresets)
+              DropdownMenuItem<String>(
+                value: preset.name,
+                child: Text(preset.name),
+              ),
+            const DropdownMenuItem<String>(
+              value: customTimelineValue,
+              child: Text('Custom…'),
+            ),
+          ],
+          onChanged: (value) {
+            if (value == null) return;
+            // Moving to "Custom…" clears the stored order so the stored
+            // value keeps agreeing with the selection it implies.
+            editor.setChromecastBoardTimeline(
+              value == customTimelineValue ? '' : value,
+            );
+          },
+        ),
+        if (isCustom) ...[
+          const SizedBox(height: 16),
+          _boardTimelineField(editor),
+        ],
+      ],
+    );
+  }
+
+  Widget _boardTimelineField(AlarmEditorController editor) {
+    return TextFormField(
+      initialValue: editor.chromecastBoardTimeline,
+      decoration: const InputDecoration(
+        labelText: 'Board timeline',
+        border: OutlineInputBorder(),
+      ),
+      onChanged: editor.setChromecastBoardTimeline,
     );
   }
 

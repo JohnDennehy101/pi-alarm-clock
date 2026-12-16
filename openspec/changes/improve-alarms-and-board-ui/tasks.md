@@ -54,7 +54,7 @@
       device_options_controller_test.dart`): the presets load, a
       failure is reported without throwing, and an empty preset list
       is surfaced as empty rather than an error
-- [ ] 4.2 Replace the Chromecast sheet's free-text board timeline
+- [x] 4.2 Replace the Chromecast sheet's free-text board timeline
       field with a preset dropdown plus a "Custom…" entry that
       reveals the previous text field. Select the saved preset when
       the alarm's `boardTimeline` matches a preset name exactly, and
