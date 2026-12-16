@@ -92,7 +92,7 @@
 
 ## 5. Mobile board models and controller
 
-- [ ] 5.1 Add `activePreset` to `BoardTimelineResponse` and its JSON
+- [x] 5.1 Add `activePreset` to `BoardTimelineResponse` and its JSON
       parsing, extend the alarm model and its API service with
       `boardTimelinePreset` (nullable, preserved through saves that
       do not touch it), and rework `BoardController` for the
