@@ -16,13 +16,18 @@ type TimelineCatalog struct {
 	presets map[string][]viewEntry
 	order   []viewEntry
 	intro   []viewEntry
+	// activePreset names the last applied preset; any other order
+	// mutation clears it, so the server — not a comparing client —
+	// tells the app which preset is active.
+	activePreset string
 }
 
 type timelineFile struct {
-	Views   yaml.Node            `yaml:"views"`
-	Order   yaml.Node            `yaml:"order"`
-	Intro   yaml.Node            `yaml:"intro"`
-	Presets map[string]yaml.Node `yaml:"presets"`
+	Views        yaml.Node            `yaml:"views"`
+	Order        yaml.Node            `yaml:"order"`
+	Intro        yaml.Node            `yaml:"intro"`
+	Presets      map[string]yaml.Node `yaml:"presets"`
+	ActivePreset yaml.Node            `yaml:"activePreset"`
 }
 
 func LoadTimelineCatalog(path string) (*TimelineCatalog, error) {
@@ -86,7 +91,21 @@ func (c *TimelineCatalog) populateFromFile(file *timelineFile) error {
 	}
 	c.intro = intro
 
+	c.loadActivePreset(&file.ActivePreset)
+
 	return nil
+}
+
+// loadActivePreset records the file's activePreset value. A file
+// without the field (or with an empty one) loads with the field
+// empty; the value is not validated against the preset catalog so a
+// stale reference never breaks loading the rest of the file.
+func (c *TimelineCatalog) loadActivePreset(node *yaml.Node) {
+	if node == nil || node.Kind == 0 || node.Tag == "!!null" {
+		return
+	}
+
+	c.activePreset = strings.TrimSpace(node.Value)
 }
 
 func (c *TimelineCatalog) loadPresets(rawPresets map[string]yaml.Node) error {

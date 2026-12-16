@@ -45,7 +45,7 @@
 
 ## 2. Server: active preset tracking
 
-- [ ] 2.1 Add an `activePreset` field to the board timeline
+- [x] 2.1 Add an `activePreset` field to the board timeline
       settings response, persisted in the timeline YAML: applying a
       preset records its name, and any other order mutation
       (explicit order set, file edit) clears it. Verify with server

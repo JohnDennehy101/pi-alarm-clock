@@ -46,6 +46,7 @@ type BoardTimelineSettings struct {
 	Presets        []BoardPreset                `json:"presets"`
 	Order          []string                     `json:"order"`
 	Intro          []string                     `json:"intro"`
+	ActivePreset   string                       `json:"activePreset"`
 	AvailableViews []string                     `json:"availableViews"`
 }
 
@@ -151,10 +152,11 @@ func (c *TimelineCatalog) clone() *TimelineCatalog {
 	}
 
 	cloned := &TimelineCatalog{
-		views:   make(map[display.Panel]TimelineStep, len(c.views)),
-		presets: make(map[string][]viewEntry, len(c.presets)),
-		order:   cloneEntries(c.order),
-		intro:   cloneEntries(c.intro),
+		views:        make(map[display.Panel]TimelineStep, len(c.views)),
+		presets:      make(map[string][]viewEntry, len(c.presets)),
+		order:        cloneEntries(c.order),
+		intro:        cloneEntries(c.intro),
+		activePreset: c.activePreset,
 	}
 
 	for panel, step := range c.views {
@@ -351,6 +353,7 @@ func (c *TimelineCatalog) settings() BoardTimelineSettings {
 		Presets:        []BoardPreset{},
 		Order:          entryStrings(c.order),
 		Intro:          entryStrings(c.intro),
+		ActivePreset:   c.activePreset,
 		AvailableViews: availableViewNames(),
 	}
 
@@ -552,6 +555,16 @@ func serializeCatalog(c *TimelineCatalog) ([]byte, error) {
 
 	if err := appendEntriesSection(root, "order", c.order, false); err != nil {
 		return nil, err
+	}
+
+	// An empty activePreset is written as an absent key: the loader
+	// treats both shapes as "no preset active".
+	if c.activePreset != "" {
+		root.Content = append(
+			root.Content,
+			yamlScalar("activePreset"),
+			yamlScalar(c.activePreset),
+		)
 	}
 
 	return yaml.Marshal(root)
@@ -825,12 +838,25 @@ func (b *BoardService) UpdateViewSettings(
 
 func (b *BoardService) SetTimelineOrder(expr string) error {
 	return b.updateCatalogLocked(func(cloned *TimelineCatalog) error {
+		trimmed := strings.TrimSpace(expr)
+
 		entries, err := cloned.orderFromExpression(expr)
 		if err != nil {
 			return err
 		}
 
-		return cloned.setOrder(entries)
+		if err := cloned.setOrder(entries); err != nil {
+			return err
+		}
+
+		// Only an expression that is exactly a preset name counts as
+		// applying a preset; every other order clears the record.
+		cloned.activePreset = ""
+		if _, ok := cloned.presets[trimmed]; ok {
+			cloned.activePreset = trimmed
+		}
+
+		return nil
 	})
 }
 
@@ -841,7 +867,13 @@ func (b *BoardService) SetTimelineOrderViews(views []string) error {
 			return err
 		}
 
-		return cloned.setOrder(entries)
+		if err := cloned.setOrder(entries); err != nil {
+			return err
+		}
+
+		cloned.activePreset = ""
+
+		return nil
 	})
 }
 

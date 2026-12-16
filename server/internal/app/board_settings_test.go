@@ -610,6 +610,85 @@ func TestBoardServiceSetTimelineOrderWithOverrides(t *testing.T) {
 	}
 }
 
+func TestBoardServiceActivePresetTracking(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board-timeline.yml")
+	board := NewBoardService("", nil, nil, BoardTimelineConfig{
+		Timeline:     nil,
+		Catalog:      nil,
+		TimelinePath: path,
+	})
+
+	if got := board.TimelineSettings().ActivePreset; got != "" {
+		t.Fatalf("default activePreset = %q, want empty", got)
+	}
+
+	if err := board.SetTimelineOrder("bus-focus"); err != nil {
+		t.Fatalf("SetTimelineOrder preset: %v", err)
+	}
+
+	if got := board.TimelineSettings().ActivePreset; got != "bus-focus" {
+		t.Fatalf("activePreset after applying a preset = %q, want %q", got, "bus-focus")
+	}
+
+	if data := string(mustReadFile(t, path)); !strings.Contains(data, "activePreset: bus-focus") {
+		t.Fatalf("timeline file should record the active preset:\n%s", data)
+	}
+
+	// The recorded name survives a file reload.
+	catalog, err := LoadTimelineCatalog(path)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+
+	if got := catalog.settings().ActivePreset; got != "bus-focus" {
+		t.Fatalf("reloaded activePreset = %q, want %q", got, "bus-focus")
+	}
+
+	// Setting an explicit order clears the record, in memory and in the file.
+	if err := board.SetTimelineOrderViews([]string{"weather", "bus.map"}); err != nil {
+		t.Fatalf("SetTimelineOrderViews: %v", err)
+	}
+
+	if got := board.TimelineSettings().ActivePreset; got != "" {
+		t.Fatalf("activePreset after an explicit order = %q, want empty", got)
+	}
+
+	if data := string(mustReadFile(t, path)); strings.Contains(data, "activePreset") {
+		t.Fatalf("cleared activePreset should not persist:\n%s", data)
+	}
+
+	// An order expression that is not a preset name also clears it.
+	if err := board.SetTimelineOrder("bus-focus"); err != nil {
+		t.Fatalf("SetTimelineOrder preset: %v", err)
+	}
+
+	if err := board.SetTimelineOrder("weather,bus.map"); err != nil {
+		t.Fatalf("SetTimelineOrder expression: %v", err)
+	}
+
+	if got := board.TimelineSettings().ActivePreset; got != "" {
+		t.Fatalf("activePreset after a non-preset expression = %q, want empty", got)
+	}
+}
+
+func TestLoadTimelineCatalogWithoutActivePreset(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board-timeline.yml")
+
+	data := []byte("order:\n  - weather\n  - bus.progress\n")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	catalog, err := LoadTimelineCatalog(path)
+	if err != nil {
+		t.Fatalf("LoadTimelineCatalog: %v", err)
+	}
+
+	if got := catalog.settings().ActivePreset; got != "" {
+		t.Fatalf("activePreset = %q, want empty for a file without the field", got)
+	}
+}
+
 func mustReadFile(t *testing.T, path string) []byte {
 	t.Helper()
 
