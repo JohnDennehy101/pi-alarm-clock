@@ -4,19 +4,18 @@ import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.
 import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
-/// The preset list with preset actions — apply a preset's order,
-/// update a preset from the current order, delete one — plus saving
-/// the current order as a new named preset. Built-in presets ship
-/// with the server and cannot be updated or deleted.
-class PresetsSection extends StatefulWidget {
+/// The preset list: tapping a tile activates its preset, and each
+/// tile offers a delete guarded by the server's reference constraint.
+/// Built-in presets ship with the server and offer activation only;
+/// delete is hidden while a loaded alarm references the preset.
+class PresetsSection extends StatelessWidget {
   const PresetsSection({
     super.key,
     required this.presets,
     required this.usageByPreset,
-    required this.onApply,
-    required this.onUpdate,
+    required this.activePreset,
+    required this.onActivate,
     required this.onDelete,
-    required this.onSaveAs,
   });
 
   final List<BoardPreset> presets;
@@ -24,87 +23,53 @@ class PresetsSection extends StatefulWidget {
   /// Alarm names referencing each preset, keyed by preset name.
   final Map<String, List<String>> usageByPreset;
 
-  final ValueChanged<String> onApply;
-  final ValueChanged<String> onUpdate;
+  /// The server-tracked active preset's name, or empty when the live
+  /// timeline matches no preset.
+  final String activePreset;
+
+  final ValueChanged<String> onActivate;
   final ValueChanged<String> onDelete;
-
-  /// Saves the current view order under [name].
-  final ValueChanged<String> onSaveAs;
-
-  @override
-  State<PresetsSection> createState() => _PresetsSectionState();
-}
-
-class _PresetsSectionState extends State<PresetsSection> {
-  final TextEditingController _nameController = TextEditingController();
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
+    if (presets.isEmpty) {
+      return const SectionCard(
+        icon: Icons.bookmarks_outlined,
+        title: 'Presets',
+        child: EmptyState(message: 'No presets saved yet'),
+      );
+    }
+
     return SectionCard(
       icon: Icons.bookmarks_outlined,
       title: 'Presets',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _nameController,
-                  decoration: const InputDecoration(
-                    hintText: 'New preset name',
-                    isDense: true,
-                  ),
-                  onSubmitted: _saveAs,
-                ),
-              ),
-              const SizedBox(width: 12),
-              FilledButton(
-                onPressed: () => _saveAs(_nameController.text),
-                child: const Text('Save current as preset'),
-              ),
-            ],
-          ),
-          if (widget.presets.isEmpty)
-            const EmptyState(message: 'No presets saved yet')
-          else
-            for (final preset in widget.presets)
-              PresetTile(
-                preset: preset,
-                usedBy: widget.usageByPreset[preset.name] ?? const [],
-                onApply: widget.onApply,
-                onUpdate: widget.onUpdate,
-                onDelete: widget.onDelete,
-              ),
+          for (final preset in presets)
+            PresetTile(
+              preset: preset,
+              usedBy: usageByPreset[preset.name] ?? const [],
+              isActive: preset.name == activePreset,
+              onActivate: onActivate,
+              onDelete: onDelete,
+            ),
         ],
       ),
     );
   }
-
-  void _saveAs(String name) {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) return;
-
-    _nameController.clear();
-    widget.onSaveAs(trimmed);
-  }
 }
 
-/// One preset's row: its name, the order it saves, and its actions.
-/// Built-in presets ship with the server and only offer Apply.
+/// One preset's tile: tapping it activates the preset. Shows its
+/// name, the composition it saves, its alarm usage, and an active
+/// indicator when the server tracks the preset as the live one.
 class PresetTile extends StatelessWidget {
   const PresetTile({
     super.key,
     required this.preset,
     required this.usedBy,
-    required this.onApply,
-    required this.onUpdate,
+    required this.isActive,
+    required this.onActivate,
     required this.onDelete,
   });
 
@@ -113,8 +78,10 @@ class PresetTile extends StatelessWidget {
   /// Alarm names referencing this preset; empty means unused.
   final List<String> usedBy;
 
-  final ValueChanged<String> onApply;
-  final ValueChanged<String> onUpdate;
+  /// Whether the server tracks this preset as the active one.
+  final bool isActive;
+
+  final ValueChanged<String> onActivate;
   final ValueChanged<String> onDelete;
 
   @override
@@ -123,57 +90,62 @@ class PresetTile extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(preset.name, style: theme.textTheme.bodyLarge),
-              ),
-              if (preset.builtIn)
-                Text(
-                  'Built-in',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+      child: InkWell(
+        onTap: () => onActivate(preset.name),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(preset.name, style: theme.textTheme.bodyLarge),
+                ),
+                if (isActive)
+                  Tooltip(
+                    message: 'Active preset',
+                    child: Icon(
+                      Icons.check_circle,
+                      size: 20,
+                      color: theme.colorScheme.primary,
+                    ),
                   ),
-                ),
-            ],
-          ),
-          Text(
-            preset.order.join(', '),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+                if (preset.builtIn) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    'Built-in',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
             ),
-          ),
-          Text(
-            usedBy.isEmpty
-                ? 'Not used by any alarm'
-                : 'Used by ${usedBy.join(', ')}',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              TextButton(
-                onPressed: () => onApply(preset.name),
-                child: const Text('Apply'),
+            Text(
+              preset.order.join(', '),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
-              if (!preset.builtIn) ...[
-                TextButton(
-                  onPressed: () => onUpdate(preset.name),
-                  child: const Text('Update'),
-                ),
-                TextButton(
+            ),
+            Text(
+              usedBy.isEmpty
+                  ? 'Not used by any alarm'
+                  : 'Used by ${usedBy.join(', ')}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            // The server refuses deleting a referenced preset, so the
+            // app offers the action only where the delete can land.
+            if (!preset.builtIn && usedBy.isEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
                   onPressed: () => onDelete(preset.name),
                   child: const Text('Delete'),
                 ),
-              ],
-            ],
-          ),
-        ],
+              ),
+          ],
+        ),
       ),
     );
   }

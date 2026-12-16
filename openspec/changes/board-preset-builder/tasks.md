@@ -115,7 +115,7 @@
 
 ## 6. Mobile board window: preset list
 
-- [ ] 6.1 Reduce the board window to the preset list: keep the
+- [x] 6.1 Reduce the board window to the preset list: keep the
       header, pull-to-refresh, and loading/error/empty states;
       each preset tile shows its composition summary and alarm
       usage as today, an active indicator driven by

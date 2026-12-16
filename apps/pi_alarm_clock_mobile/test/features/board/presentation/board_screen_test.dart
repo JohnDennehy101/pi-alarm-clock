@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
@@ -13,31 +14,11 @@ import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_segment.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
-import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_view_settings.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/board_screen.dart';
-import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
-import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/presets_section.dart';
-import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/timeline_views_section.dart';
+import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:provider/provider.dart';
-
-const _weather = BoardViewSettings(
-  durationSeconds: 30,
-  refreshSeconds: 60,
-  kind: 'weather',
-);
-
-const _clock = BoardViewSettings(
-  durationSeconds: 10,
-  refreshSeconds: 30,
-  kind: 'clock',
-);
-
-const _news = BoardViewSettings(
-  durationSeconds: 45,
-  refreshSeconds: 120,
-  kind: 'news',
-);
 
 const _presetMorning = BoardPreset(
   name: 'Morning',
@@ -53,23 +34,23 @@ const _presetEvening = BoardPreset(
 
 /// Builds a timeline response with the given pieces replaced.
 BoardTimelineResponse _timeline({
-  Map<String, BoardViewSettings>? views,
   List<BoardPreset>? presets,
   List<String>? order,
-  List<String>? intro,
+  String activePreset = '',
 }) {
   return BoardTimelineResponse(
-    views: views ?? const {'weather': _weather, 'clock': _clock, 'news': _news},
+    views: const {},
     presets: presets ?? const [_presetMorning, _presetEvening],
     order: order ?? const ['weather', 'clock', 'news'],
-    intro: intro ?? const ['Good morning'],
+    intro: const [],
     availableViews: const ['weather', 'clock', 'news'],
+    activePreset: activePreset,
   );
 }
 
 /// Fake [BoardApi] with per-endpoint errors, call counters, and the
 /// last dispatched arguments, so the screen tests can assert what
-/// each edit dispatches and how the screen settles on the
+/// each action dispatches and how the screen settles on the
 /// acknowledged response.
 class _FakeBoardApi implements BoardApi {
   BoardTimelineResponse timelineResponse = _timeline();
@@ -79,59 +60,19 @@ class _FakeBoardApi implements BoardApi {
   /// loading state.
   Completer<void>? hold;
 
-  Object? updateViewError;
-  Object? setOrderError;
+  /// The timeline the fake answers a preset activation with; tests
+  /// replace it to model the server tracking the activated preset.
+  BoardTimelineResponse presetOrderResponse = _timeline();
+
   Object? presetOrderError;
-  Object? introError;
-  Object? createPresetError;
-  Object? updatePresetError;
   Object? deletePresetError;
 
   int getTimelineCalls = 0;
-  int updateViewCalls = 0;
-  int setOrderCalls = 0;
   int presetOrderCalls = 0;
-  int introCalls = 0;
-  int createPresetCalls = 0;
-  int updatePresetCalls = 0;
   int deletePresetCalls = 0;
 
-  String? lastUpdatedView;
-  int? lastDurationRequested;
-  int? lastRefreshRequested;
-  List<String>? lastOrder;
   String? lastPresetOrderName;
-  List<String>? lastIntro;
-  String? lastCreateName;
-  List<String>? lastCreateOrder;
-  String? lastUpdateName;
-  List<String>? lastUpdateOrder;
   String? lastDeleteName;
-
-  /// The timeline the fake answers a view update with; the
-  /// acknowledged values differ from the requested ones so the
-  /// tests prove the screen settles on the server's state.
-  BoardTimelineResponse acknowledgedViewUpdate = _timeline(
-    views: {
-      'weather': BoardViewSettings(
-        durationSeconds: 40,
-        refreshSeconds: 90,
-        kind: 'weather',
-      ),
-      'clock': _clock,
-      'news': _news,
-    },
-  );
-
-  /// The timeline the fake answers a reorder with.
-  BoardTimelineResponse acknowledgedOrder = _timeline(
-    order: ['news', 'clock', 'weather'],
-  );
-
-  /// The timeline the fake answers an intro update with.
-  BoardTimelineResponse acknowledgedIntro = _timeline(
-    intro: const ['hello', 'world'],
-  );
 
   @override
   Future<BoardTimelineResponse> getTimeline() async {
@@ -141,41 +82,11 @@ class _FakeBoardApi implements BoardApi {
   }
 
   @override
-  Future<BoardTimelineResponse> updateTimelineView(
-    String view, {
-    int? durationSeconds,
-    int? refreshSeconds,
-  }) {
-    updateViewCalls++;
-    lastUpdatedView = view;
-    lastDurationRequested = durationSeconds;
-    lastRefreshRequested = refreshSeconds;
-    if (updateViewError != null) return Future.error(updateViewError!);
-    return Future.value(acknowledgedViewUpdate);
-  }
-
-  @override
-  Future<BoardTimelineResponse> setTimelineOrder(List<String> views) {
-    setOrderCalls++;
-    lastOrder = views;
-    if (setOrderError != null) return Future.error(setOrderError!);
-    return Future.value(acknowledgedOrder);
-  }
-
-  @override
   Future<BoardTimelineResponse> setTimelinePresetOrder(String presetName) {
     presetOrderCalls++;
     lastPresetOrderName = presetName;
     if (presetOrderError != null) return Future.error(presetOrderError!);
-    return Future.value(timelineResponse);
-  }
-
-  @override
-  Future<BoardTimelineResponse> setTimelineIntro(List<String> intro) {
-    introCalls++;
-    lastIntro = intro;
-    if (introError != null) return Future.error(introError!);
-    return Future.value(acknowledgedIntro);
+    return Future.value(presetOrderResponse);
   }
 
   @override
@@ -185,17 +96,7 @@ class _FakeBoardApi implements BoardApi {
   Future<BoardPreset> createPreset(
     String name,
     List<BoardPresetSegment> segments,
-  ) {
-    createPresetCalls++;
-    lastCreateName = name;
-    lastCreateOrder = segments
-        .map((segment) => segment.toExpression())
-        .toList();
-    if (createPresetError != null) return Future.error(createPresetError!);
-    return Future.value(
-      BoardPreset(name: name, order: lastCreateOrder!, builtIn: false),
-    );
-  }
+  ) => throw UnimplementedError();
 
   @override
   Future<BoardPreset> getPreset(String name) => throw UnimplementedError();
@@ -204,17 +105,7 @@ class _FakeBoardApi implements BoardApi {
   Future<BoardPreset> updatePreset(
     String name,
     List<BoardPresetSegment> segments,
-  ) {
-    updatePresetCalls++;
-    lastUpdateName = name;
-    lastUpdateOrder = segments
-        .map((segment) => segment.toExpression())
-        .toList();
-    if (updatePresetError != null) return Future.error(updatePresetError!);
-    return Future.value(
-      BoardPreset(name: name, order: lastUpdateOrder!, builtIn: false),
-    );
-  }
+  ) => throw UnimplementedError();
 
   @override
   Future<void> deletePreset(String name) {
@@ -226,12 +117,12 @@ class _FakeBoardApi implements BoardApi {
 }
 
 /// An alarm with overridable Chromecast settings, so a test decides
-/// whether it references a preset.
+/// whether it references a preset through its stored reference.
 Alarm _alarm({
   required String id,
   required String name,
   bool chromecastEnabled = false,
-  String boardTimeline = '',
+  String? boardTimelinePreset,
 }) {
   return Alarm(
     id: id,
@@ -261,8 +152,9 @@ Alarm _alarm({
       deviceId: '',
       displayOffsetMinutes: 0,
       displayDurationMinutes: 0,
-      boardTimeline: boardTimeline,
+      boardTimeline: '',
       boardIntro: '',
+      boardTimelinePreset: boardTimelinePreset,
     ),
   );
 }
@@ -291,7 +183,7 @@ class _FakeAlarmApi implements AlarmApi {
 AlarmController _alarmController(AlarmApi api) =>
     AlarmController(AlarmRepository(api: api));
 
-/// Pumps the board screen on a tall viewport so every section is
+/// Pumps the board screen on a tall viewport so the preset list is
 /// visible without scrolling, inside a Scaffold like the app shell
 /// hosts it in. The alarm controller defaults to an empty list; pass
 /// one to control which alarms reference the presets.
@@ -319,8 +211,6 @@ Future<void> _pumpScreen(
   await tester.pumpAndSettle();
 }
 
-Finder _section(String title) => find.widgetWithText(SectionCard, title);
-
 Finder _presetTile(String name) => find.widgetWithText(PresetTile, name);
 
 /// Taps one of a named preset's actions, scoping to that preset's
@@ -336,64 +226,37 @@ Future<void> _tapPresetAction(
   await tester.pumpAndSettle();
 }
 
-Finder _viewTile(String view) => find.descendant(
-  of: find.byType(TimelineViewsSection),
-  matching: find.byKey(ValueKey(view)),
-);
-
-/// The view names in the rendered order, top to bottom.
-List<String> _renderedOrder(WidgetTester tester) {
-  final tiles = [
-    for (final view in const ['weather', 'clock', 'news'])
-      (y: tester.getTopLeft(_viewTile(view)).dy, view: view),
-  ];
-  tiles.sort((a, b) => a.y.compareTo(b.y));
-  return [for (final tile in tiles) tile.view];
-}
-
-Future<void> _tapInSection(
-  WidgetTester tester,
-  String title,
-  String label,
-) async {
-  await tester.tap(
-    find.descendant(of: _section(title), matching: find.text(label)),
-  );
-  await tester.pumpAndSettle();
-}
-
-/// Opens the [index]-th dropdown inside [dialog] and picks the
-/// menu item labeled [item].
-Future<void> _pickDropdown(
-  WidgetTester tester,
-  Finder dialog,
-  int index,
-  String item,
-) async {
-  await tester.tap(
-    find
-        .descendant(
-          of: dialog,
-          matching: find.byType(DropdownButtonFormField<String>),
-        )
-        .at(index),
-  );
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(item).last);
-  await tester.pumpAndSettle();
-}
-
 void main() {
-  testWidgets('the screen renders the acknowledged timeline', (tester) async {
+  testWidgets('the screen renders the acknowledged preset list', (
+    tester,
+  ) async {
     await _pumpScreen(tester, _FakeBoardApi());
 
-    expect(find.text('weather'), findsOneWidget);
-    expect(find.text('clock'), findsOneWidget);
-    expect(find.text('news'), findsOneWidget);
-    expect(find.text('weather · 30s every 60s'), findsOneWidget);
-    expect(find.text('Good morning'), findsOneWidget);
     expect(find.text('Morning'), findsOneWidget);
     expect(find.text('Evening'), findsOneWidget);
+
+    // Each tile carries its composition summary and usage note.
+    expect(
+      find.descendant(
+        of: _presetTile('Morning'),
+        matching: find.text('weather, clock, news'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _presetTile('Evening'),
+        matching: find.text('news, clock'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _presetTile('Morning'),
+        matching: find.text('Not used by any alarm'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a pending load shows the shared loading indicator', (
@@ -424,7 +287,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(LoadingIndicator), findsNothing);
-    expect(find.text('weather'), findsOneWidget);
+    expect(find.text('Morning'), findsOneWidget);
   });
 
   testWidgets('a board with no presets shows the empty state', (tester) async {
@@ -470,315 +333,104 @@ void main() {
     expect(find.text('Board'), findsOneWidget);
   });
 
-  testWidgets(
-    'picking a common timing dispatches it and settles on the acknowledged values',
-    (tester) async {
-      final api = _FakeBoardApi();
-      await _pumpScreen(tester, api);
-
-      await tester.tap(find.byTooltip('Edit weather'));
-      await tester.pumpAndSettle();
-
-      // weather's 30s/60s timing opens on the matching common
-      // values, so the dialog needs no typing.
-      final dialog = find.byType(AlertDialog);
-      expect(find.text('30 seconds'), findsOneWidget);
-      expect(find.text('1 minute'), findsOneWidget);
-
-      await _pickDropdown(tester, dialog, 0, '5 minutes');
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-
-      expect(api.updateViewCalls, 1);
-      expect(api.lastUpdatedView, 'weather');
-      expect(api.lastDurationRequested, 300);
-      expect(api.lastRefreshRequested, 60);
-
-      // The tile settles on the values the server acknowledged, not
-      // the requested ones.
-      expect(find.text('weather · 40s every 90s'), findsOneWidget);
-      expect(find.text('weather · 300s every 60s'), findsNothing);
-
-      // The acknowledged edit is confirmed by a transient message.
-      expect(find.text('weather updated'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'editing a grouped view opens the dialog per full view name and dispatches the acknowledged timing',
-    (tester) async {
-      final api = _FakeBoardApi()
-        ..timelineResponse = _timeline(
-          views: const {
-            'bus.map': BoardViewSettings(
-              durationSeconds: 60,
-              refreshSeconds: 120,
-              kind: 'bus',
-            ),
-            'weather': _weather,
-          },
-          order: const ['bus.map', 'weather'],
-        )
-        ..acknowledgedViewUpdate = _timeline(
-          views: const {
-            'bus.map': BoardViewSettings(
-              durationSeconds: 45,
-              refreshSeconds: 150,
-              kind: 'bus',
-            ),
-            'weather': _weather,
-          },
-          order: const ['bus.map', 'weather'],
-        );
-      await _pumpScreen(tester, api);
-
-      // The grouped list shows the short tile name, but the edit
-      // action is still per full view.
-      expect(find.text('Map'), findsOneWidget);
-      expect(find.text('Bus'), findsOneWidget);
-      await tester.tap(find.byTooltip('Edit bus.map'));
-      await tester.pumpAndSettle();
-
-      // The dialog names the full view, not the tile's short name.
-      expect(find.text('Edit bus.map'), findsOneWidget);
-      expect(find.text('Edit Map'), findsNothing);
-
-      // The 60s/120s timing opens on the matching common values;
-      // changing only the duration dispatches the dialog's
-      // acknowledged timing under the full view name.
-      final dialog = find.byType(AlertDialog);
-      expect(find.text('1 minute'), findsOneWidget);
-      expect(find.text('2 minutes'), findsOneWidget);
-      await _pickDropdown(tester, dialog, 0, '5 minutes');
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-
-      expect(api.updateViewCalls, 1);
-      expect(api.lastUpdatedView, 'bus.map');
-      expect(api.lastDurationRequested, 300);
-      expect(api.lastRefreshRequested, 120);
-
-      // The tile settles on the values the server acknowledged, and
-      // the acknowledged edit is confirmed by a transient message.
-      expect(find.text('bus · 45s every 150s'), findsOneWidget);
-      expect(find.text('bus.map updated'), findsOneWidget);
-    },
-  );
-
-  testWidgets('a custom timing saves when valid', (tester) async {
+  testWidgets('tapping a preset activates it', (tester) async {
     final api = _FakeBoardApi();
     await _pumpScreen(tester, api);
 
-    await tester.tap(find.byTooltip('Edit weather'));
+    await tester.tap(find.text('Morning'));
     await tester.pumpAndSettle();
-
-    final dialog = find.byType(AlertDialog);
-    await _pickDropdown(tester, dialog, 0, 'Custom…');
-    await tester.enterText(
-      find.descendant(of: dialog, matching: find.byType(TextFormField)),
-      '45',
-    );
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-
-    // The custom duration dispatches; the refresh keeps its
-    // common value.
-    expect(api.updateViewCalls, 1);
-    expect(api.lastDurationRequested, 45);
-    expect(api.lastRefreshRequested, 60);
-    expect(find.text('weather · 40s every 90s'), findsOneWidget);
-  });
-
-  testWidgets('an invalid custom timing shows a message and sends no request', (
-    tester,
-  ) async {
-    final api = _FakeBoardApi();
-    await _pumpScreen(tester, api);
-
-    await tester.tap(find.byTooltip('Edit weather'));
-    await tester.pumpAndSettle();
-
-    final dialog = find.byType(AlertDialog);
-    await _pickDropdown(tester, dialog, 0, 'Custom…');
-    await tester.enterText(
-      find.descendant(of: dialog, matching: find.byType(TextFormField)),
-      'abc',
-    );
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-
-    // The field explains the rejection and the dialog stays
-    // open; no update was dispatched.
-    expect(
-      find.text('Enter a whole number of seconds above 0'),
-      findsOneWidget,
-    );
-    expect(api.updateViewCalls, 0);
-    expect(find.byType(AlertDialog), findsOneWidget);
-  });
-
-  testWidgets(
-    'a failing view edit shows an inline error without breaking the screen',
-    (tester) async {
-      final api = _FakeBoardApi()
-        ..updateViewError = const HttpException(
-          'API request failed (500): server rejected the update',
-        );
-      await _pumpScreen(tester, api);
-
-      await tester.tap(find.byTooltip('Edit weather'));
-      await tester.pumpAndSettle();
-
-      final dialog = find.byType(AlertDialog);
-      await _pickDropdown(tester, dialog, 0, '2 minutes');
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-
-      expect(api.updateViewCalls, 1);
-      expect(api.lastDurationRequested, 120);
-      expect(
-        find.text('The alarm clock server returned an error.'),
-        findsOneWidget,
-      );
-
-      // The screen still renders the last acknowledged timeline.
-      expect(find.text('weather · 30s every 60s'), findsOneWidget);
-      expect(find.text('Good morning'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'drag-to-reorder dispatches the dragged order and settles on the acknowledged one',
-    (tester) async {
-      final api = _FakeBoardApi();
-      await _pumpScreen(tester, api);
-
-      expect(_renderedOrder(tester), ['weather', 'clock', 'news']);
-
-      // Drag the first tile's handle past the last tile, across the
-      // group header rows the list interleaves. The drag needs
-      // pumped steps between the moves so the list tracks the
-      // gesture and commits the reorder on release.
-      final start = tester.getCenter(
-        find.descendant(
-          of: _viewTile('weather'),
-          matching: find.byIcon(Icons.drag_handle),
-        ),
-      );
-      final endY = tester.getBottomLeft(_viewTile('news')).dy + 40;
-      final gesture = await tester.startGesture(start);
-      await tester.pump();
-      // Move in small pumped steps so the list tracks the drag and
-      // settles the proxy before the release commits the reorder.
-      for (var step = 0; step < 8; step++) {
-        await gesture.moveBy(Offset(0, (endY - start.dy) / 8));
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-      await tester.pumpAndSettle();
-      await gesture.up();
-      await tester.pumpAndSettle();
-
-      expect(api.setOrderCalls, 1);
-      expect(api.lastOrder, ['clock', 'news', 'weather']);
-
-      // The list settles on the order the server acknowledged, and
-      // the acknowledged edit is confirmed by a transient message.
-      expect(_renderedOrder(tester), ['news', 'clock', 'weather']);
-      expect(find.text('Order updated'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'editing the intro dispatches the lines and settles on the acknowledged ones',
-    (tester) async {
-      final api = _FakeBoardApi();
-      await _pumpScreen(tester, api);
-
-      await _tapInSection(tester, 'Intro', 'Edit');
-
-      await tester.enterText(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.byType(TextField),
-        ),
-        'please\nand thanks',
-      );
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-
-      expect(api.introCalls, 1);
-      expect(api.lastIntro, ['please', 'and thanks']);
-
-      // The section settles on the lines the server acknowledged, and
-      // the acknowledged edit is confirmed by a transient message.
-      expect(find.text('hello'), findsOneWidget);
-      expect(find.text('world'), findsOneWidget);
-      expect(find.text('Good morning'), findsNothing);
-      expect(find.text('Intro updated'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'saving the current order as a preset dispatches with the current order',
-    (tester) async {
-      final api = _FakeBoardApi();
-      await _pumpScreen(tester, api);
-
-      await tester.enterText(
-        find.descendant(
-          of: _section('Presets'),
-          matching: find.byType(TextField),
-        ),
-        'Evening vibes',
-      );
-      await _tapInSection(tester, 'Presets', 'Save current as preset');
-
-      expect(api.createPresetCalls, 1);
-      expect(api.lastCreateName, 'Evening vibes');
-      expect(api.lastCreateOrder, ['weather', 'clock', 'news']);
-
-      // The acknowledged save is confirmed by a transient message.
-      expect(find.text('Preset saved'), findsOneWidget);
-    },
-  );
-
-  testWidgets('applying a preset dispatches its name', (tester) async {
-    final api = _FakeBoardApi();
-    await _pumpScreen(tester, api);
-
-    await _tapPresetAction(tester, 'Morning', 'Apply');
 
     expect(api.presetOrderCalls, 1);
     expect(api.lastPresetOrderName, 'Morning');
 
-    // The acknowledged order is confirmed by a transient message.
-    expect(find.text('Preset applied'), findsOneWidget);
+    // The acknowledged activation is confirmed by a transient message.
+    expect(find.text('Preset activated'), findsOneWidget);
   });
 
-  testWidgets('updating a preset dispatches the current order', (tester) async {
-    final api = _FakeBoardApi();
+  testWidgets('the active indicator follows the acknowledged response', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi()
+      ..presetOrderResponse = _timeline(activePreset: 'Evening');
     await _pumpScreen(tester, api);
 
-    // Only the non-built-in preset offers Update.
-    await _tapPresetAction(tester, 'Evening', 'Update');
+    // No preset is active before an activation is acknowledged.
+    expect(find.byIcon(Icons.check_circle), findsNothing);
 
-    expect(api.updatePresetCalls, 1);
-    expect(api.lastUpdateName, 'Evening');
-    expect(api.lastUpdateOrder, ['weather', 'clock', 'news']);
+    // The tile activates on a tap anywhere on it, not on an action
+    // label.
+    await tester.tap(find.text('Evening'));
+    await tester.pumpAndSettle();
 
-    // The acknowledged update is confirmed by a transient message.
-    expect(find.text('Preset updated'), findsOneWidget);
+    expect(api.presetOrderCalls, 1);
+    expect(api.lastPresetOrderName, 'Evening');
+
+    // The indicator lands on the preset the server acknowledged as
+    // active, not the tapped one blindly.
+    expect(
+      find.descendant(
+        of: _presetTile('Evening'),
+        matching: find.byIcon(Icons.check_circle),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _presetTile('Morning'),
+        matching: find.byIcon(Icons.check_circle),
+      ),
+      findsNothing,
+    );
   });
 
-  testWidgets('deleting a preset asks confirmation naming the preset; '
-      'built-ins have no delete', (tester) async {
-    final api = _FakeBoardApi();
+  testWidgets('an activated preset is identified as active on reload', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi()
+      ..timelineResponse = _timeline(activePreset: 'Morning');
     await _pumpScreen(tester, api);
 
     expect(
-      find.descendant(of: _section('Presets'), matching: find.text('Delete')),
+      find.descendant(
+        of: _presetTile('Morning'),
+        matching: find.byIcon(Icons.check_circle),
+      ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('an in-use preset offers no delete', (tester) async {
+    final alarms = _alarmController(
+      _FakeAlarmApi([
+        _alarm(
+          id: 'alarm-1',
+          name: 'Wake up',
+          chromecastEnabled: true,
+          boardTimelinePreset: 'Evening',
+        ),
+      ]),
+    );
+    await _pumpScreen(tester, _FakeBoardApi(), alarmController: alarms);
+
+    expect(
+      find.descendant(
+        of: _presetTile('Evening'),
+        matching: find.text('Used by Wake up'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _presetTile('Evening'),
+        matching: find.text('Delete'),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('an unused preset deletes after confirmation', (tester) async {
+    final api = _FakeBoardApi();
+    await _pumpScreen(tester, api);
 
     await _tapPresetAction(tester, 'Evening', 'Delete');
 
@@ -791,6 +443,10 @@ void main() {
 
     expect(api.deletePresetCalls, 1);
     expect(api.lastDeleteName, 'Evening');
+
+    // The tile's delete action must not fall through to the tap-to-
+    // activate gesture underneath it.
+    expect(api.presetOrderCalls, 0);
 
     // The acknowledged delete is confirmed by a transient message.
     expect(find.text('Preset deleted'), findsOneWidget);
@@ -811,78 +467,54 @@ void main() {
     expect(find.text('Evening'), findsOneWidget);
   });
 
-  testWidgets('a preset referenced by alarms names them', (tester) async {
-    final alarms = _alarmController(
-      _FakeAlarmApi([
-        _alarm(
-          id: 'alarm-1',
-          name: 'Wake up',
-          chromecastEnabled: true,
-          boardTimeline: 'Morning',
-        ),
-        _alarm(
-          id: 'alarm-2',
-          name: 'Weekend',
-          chromecastEnabled: true,
-          boardTimeline: 'Morning',
-        ),
-        // A disabled Chromecast never references a preset, so
-        // Evening stays unused despite the matching value.
-        _alarm(
-          id: 'alarm-3',
-          name: 'Night owl',
-          chromecastEnabled: false,
-          boardTimeline: 'Evening',
-        ),
-        // A custom order matches no preset name exactly.
-        _alarm(
-          id: 'alarm-4',
-          name: 'Custom',
-          chromecastEnabled: true,
-          boardTimeline: 'weather, clock',
-        ),
-      ]),
-    );
-    await _pumpScreen(tester, _FakeBoardApi(), alarmController: alarms);
-
-    expect(
-      find.descendant(
-        of: _presetTile('Morning'),
-        matching: find.text('Used by Wake up, Weekend'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: _presetTile('Evening'),
-        matching: find.text('Not used by any alarm'),
-      ),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('an unreferenced preset shows the not-in-use note', (
+  testWidgets('built-ins offer no edit or delete, only activation', (
     tester,
   ) async {
     await _pumpScreen(tester, _FakeBoardApi());
 
+    // Morning is the built-in: its tile carries no actions at all,
+    // and the only Delete on the screen belongs to Evening.
     expect(
       find.descendant(
         of: _presetTile('Morning'),
-        matching: find.text('Not used by any alarm'),
+        matching: find.text('Delete'),
       ),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(
-      find.descendant(
-        of: _presetTile('Evening'),
-        matching: find.text('Not used by any alarm'),
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('Delete'), findsOneWidget);
+    expect(find.text('Edit'), findsNothing);
   });
 
-  testWidgets('the annotation refreshes when the alarm list changes', (
+  testWidgets(
+    'a 409 delete rejection is explained inline with the server\'s message',
+    (tester) async {
+      final api = _FakeBoardApi()
+        ..deletePresetError = ServerErrorException.fromResponse(
+          http.Response(
+            '{"error":"preset Evening is used by alarm Wake up"}',
+            409,
+          ),
+        );
+      await _pumpScreen(tester, api);
+
+      await _tapPresetAction(tester, 'Evening', 'Delete');
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+
+      expect(api.deletePresetCalls, 1);
+
+      // The server's own sentence explains the rejection inline.
+      expect(
+        find.text('preset Evening is used by alarm Wake up'),
+        findsOneWidget,
+      );
+
+      // The screen still renders the preset list.
+      expect(find.text('Evening'), findsOneWidget);
+    },
+  );
+
+  testWidgets('the usage annotations refresh when the alarm list changes', (
     tester,
   ) async {
     final alarmApi = _FakeAlarmApi([]);
@@ -896,7 +528,14 @@ void main() {
         id: 'alarm-1',
         name: 'Wake up',
         chromecastEnabled: true,
-        boardTimeline: 'Morning',
+        boardTimelinePreset: 'Morning',
+      ),
+      // A disabled Chromecast never references a preset.
+      _alarm(
+        id: 'alarm-2',
+        name: 'Night owl',
+        chromecastEnabled: false,
+        boardTimelinePreset: 'Evening',
       ),
     ];
     await alarms.load();
@@ -919,7 +558,31 @@ void main() {
   });
 
   testWidgets(
-    'a failing preset action shows an inline error without breaking the screen',
+    'a failing activation shows an inline error without breaking the screen',
+    (tester) async {
+      final api = _FakeBoardApi()
+        ..presetOrderError = const HttpException(
+          'API request failed (500): server rejected the activation',
+        );
+      await _pumpScreen(tester, api);
+
+      await tester.tap(find.text('Morning'));
+      await tester.pumpAndSettle();
+
+      expect(api.presetOrderCalls, 1);
+      expect(
+        find.text('The alarm clock server returned an error.'),
+        findsOneWidget,
+      );
+
+      // The screen still renders the last acknowledged presets.
+      expect(find.text('Morning'), findsOneWidget);
+      expect(find.text('Evening'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a failing preset delete shows an inline error without breaking the screen',
     (tester) async {
       final api = _FakeBoardApi()
         ..deletePresetError = const HttpException(
@@ -937,9 +600,9 @@ void main() {
         findsOneWidget,
       );
 
-      // The screen still renders the timeline.
-      expect(find.text('weather'), findsOneWidget);
+      // The screen still renders the preset list.
       expect(find.text('Morning'), findsOneWidget);
+      expect(find.text('Evening'), findsOneWidget);
     },
   );
 }
@@ -956,22 +619,7 @@ class _FailingLoadApi implements BoardApi {
   }
 
   @override
-  Future<BoardTimelineResponse> updateTimelineView(
-    String view, {
-    int? durationSeconds,
-    int? refreshSeconds,
-  }) => throw UnimplementedError();
-
-  @override
-  Future<BoardTimelineResponse> setTimelineOrder(List<String> views) =>
-      throw UnimplementedError();
-
-  @override
   Future<BoardTimelineResponse> setTimelinePresetOrder(String presetName) =>
-      throw UnimplementedError();
-
-  @override
-  Future<BoardTimelineResponse> setTimelineIntro(List<String> intro) =>
       throw UnimplementedError();
 
   @override

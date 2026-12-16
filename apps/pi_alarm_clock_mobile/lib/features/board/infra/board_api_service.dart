@@ -22,31 +22,6 @@ class BoardApiService implements BoardApi {
   }
 
   @override
-  Future<BoardTimelineResponse> updateTimelineView(
-    String view, {
-    int? durationSeconds,
-    int? refreshSeconds,
-  }) async {
-    final response = await _apiClient.put(_viewPath(view), {
-      // The server rejects a body with neither field, so only send
-      // the ones the caller actually changed.
-      'durationSeconds': ?durationSeconds,
-      'refreshSeconds': ?refreshSeconds,
-    });
-
-    return BoardTimelineResponse.fromJson(_parseObject(response));
-  }
-
-  @override
-  Future<BoardTimelineResponse> setTimelineOrder(List<String> views) async {
-    final response = await _apiClient.put('/api/v1/board/timeline/order', {
-      'order': views,
-    });
-
-    return BoardTimelineResponse.fromJson(_parseObject(response));
-  }
-
-  @override
   Future<BoardTimelineResponse> setTimelinePresetOrder(
     String presetName,
   ) async {
@@ -54,15 +29,6 @@ class BoardApiService implements BoardApi {
     // view list.
     final response = await _apiClient.put('/api/v1/board/timeline/order', {
       'order': presetName,
-    });
-
-    return BoardTimelineResponse.fromJson(_parseObject(response));
-  }
-
-  @override
-  Future<BoardTimelineResponse> setTimelineIntro(List<String> intro) async {
-    final response = await _apiClient.put('/api/v1/board/timeline/intro', {
-      'intro': intro,
     });
 
     return BoardTimelineResponse.fromJson(_parseObject(response));
@@ -120,12 +86,6 @@ class BoardApiService implements BoardApi {
   /// preset endpoints post.
   List<String> _expressions(List<BoardPresetSegment> segments) =>
       segments.map((segment) => segment.toExpression()).toList();
-
-  String _viewPath(String view) {
-    final encodedView = Uri.encodeComponent(view);
-
-    return '/api/v1/board/timeline/views/$encodedView';
-  }
 
   String _presetPath(String name) {
     final encodedName = Uri.encodeComponent(name);

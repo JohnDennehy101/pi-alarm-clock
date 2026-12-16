@@ -164,50 +164,6 @@ void main() {
       expect(result.activePreset, '');
     });
 
-    test('updateTimelineView PUTs only the changed fields', () async {
-      final api = _RecordingApiClient(body: _timelineJson);
-      final service = BoardApiService(api);
-
-      final result = await service.updateTimelineView(
-        'weather',
-        durationSeconds: 45,
-      );
-
-      expect(api.requests, [
-        const _RecordedRequest('PUT', '/api/v1/board/timeline/views/weather', {
-          'durationSeconds': 45,
-        }),
-      ]);
-      expect(result.order, ['weather', 'bus']);
-    });
-
-    test('updateTimelineView percent-encodes the view name', () async {
-      final api = _RecordingApiClient(body: _timelineJson);
-      final service = BoardApiService(api);
-
-      await service.updateTimelineView('bus.map', refreshSeconds: 300);
-
-      expect(
-        api.requests.single.endpoint,
-        '/api/v1/board/timeline/views/bus.map',
-      );
-      expect(api.requests.single.body, {'refreshSeconds': 300});
-    });
-
-    test('setTimelineOrder PUTs the view list', () async {
-      final api = _RecordingApiClient(body: _timelineJson);
-      final service = BoardApiService(api);
-
-      final result = await service.setTimelineOrder(['bus', 'weather']);
-
-      expect(api.requests, [
-        const _RecordedRequest('PUT', '/api/v1/board/timeline/order', {
-          'order': ['bus', 'weather'],
-        }),
-      ]);
-      expect(result.order, ['weather', 'bus']);
-    });
-
     test('setTimelinePresetOrder PUTs the preset name as the order', () async {
       final api = _RecordingApiClient(body: _timelineJson);
       final service = BoardApiService(api);
@@ -219,29 +175,6 @@ void main() {
           'order': 'morning',
         }),
       ]);
-    });
-
-    test('setTimelineIntro PUTs the intro lines', () async {
-      final api = _RecordingApiClient(body: _timelineJson);
-      final service = BoardApiService(api);
-
-      final result = await service.setTimelineIntro(['Line one', 'Line two']);
-
-      expect(api.requests, [
-        const _RecordedRequest('PUT', '/api/v1/board/timeline/intro', {
-          'intro': ['Line one', 'Line two'],
-        }),
-      ]);
-      expect(result.intro, ['Good morning']);
-    });
-
-    test('setTimelineIntro sends an empty list to clear the intro', () async {
-      final api = _RecordingApiClient(body: _timelineJson);
-      final service = BoardApiService(api);
-
-      await service.setTimelineIntro([]);
-
-      expect(api.requests.single.body, {'intro': <String>[]});
     });
   });
 

@@ -13,22 +13,7 @@ class StubBoardApi implements BoardApi {
   Future<BoardTimelineResponse> getTimeline() => throw UnimplementedError();
 
   @override
-  Future<BoardTimelineResponse> updateTimelineView(
-    String view, {
-    int? durationSeconds,
-    int? refreshSeconds,
-  }) => throw UnimplementedError();
-
-  @override
-  Future<BoardTimelineResponse> setTimelineOrder(List<String> views) =>
-      throw UnimplementedError();
-
-  @override
   Future<BoardTimelineResponse> setTimelinePresetOrder(String presetName) =>
-      throw UnimplementedError();
-
-  @override
-  Future<BoardTimelineResponse> setTimelineIntro(List<String> intro) =>
       throw UnimplementedError();
 
   @override

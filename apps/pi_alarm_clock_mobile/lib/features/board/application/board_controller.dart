@@ -70,48 +70,10 @@ class BoardController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Update one view's timing and settle on the acknowledged timeline.
-  /// Returns true when the server acknowledged the edit.
-  Future<bool> updateView(
-    String view, {
-    int? durationSeconds,
-    int? refreshSeconds,
-  }) {
-    return _runTimelineEdit(
-      () => _boardApi.updateTimelineView(
-        view,
-        durationSeconds: durationSeconds,
-        refreshSeconds: refreshSeconds,
-      ),
-    );
-  }
-
-  /// Set the view order and settle on the order the server
-  /// acknowledged, not the dragged one. Returns true when the server
-  /// acknowledged the edit.
-  Future<bool> setOrder(List<String> views) {
-    return _runTimelineEdit(() => _boardApi.setTimelineOrder(views));
-  }
-
   /// Set the timeline order to a named preset. Returns true when the
   /// server acknowledged the edit.
   Future<bool> applyPreset(String presetName) {
     return _runTimelineEdit(() => _boardApi.setTimelinePresetOrder(presetName));
-  }
-
-  /// Replace the intro lines; an empty list clears them. Returns true
-  /// when the server acknowledged the edit.
-  Future<bool> setIntro(List<String> intro) {
-    return _runTimelineEdit(() => _boardApi.setTimelineIntro(intro));
-  }
-
-  /// Save the current view order into an existing preset. Returns true
-  /// when the server acknowledged the update.
-  Future<bool> updatePresetFromOrder(String name) async {
-    final segments = _currentOrderSegments();
-    if (segments == null) return false;
-
-    return _runPresetChange(() => _boardApi.updatePreset(name, segments));
   }
 
   /// Create a preset from an ordered segment list. Returns true when
@@ -126,28 +88,10 @@ class BoardController extends ChangeNotifier {
     return _runPresetChange(() => _boardApi.updatePreset(name, segments));
   }
 
-  /// Save the current view order as a named preset. Returns true when
-  /// the server acknowledged the save.
-  Future<bool> savePreset(String name) async {
-    final segments = _currentOrderSegments();
-    if (segments == null) return false;
-
-    return _runPresetChange(() => _boardApi.createPreset(name, segments));
-  }
-
   /// Delete a preset. Returns true when the server acknowledged the
   /// delete.
   Future<bool> deletePreset(String name) {
     return _runPresetChange(() => _boardApi.deletePreset(name));
-  }
-
-  /// The acknowledged timeline's order parsed into segments, or null
-  /// when no timeline has been acknowledged yet.
-  List<BoardPresetSegment>? _currentOrderSegments() {
-    final order = _timeline?.order;
-    if (order == null) return null;
-
-    return order.map(BoardPresetSegment.fromExpression).toList();
   }
 
   /// Runs a timeline mutation and adopts the acknowledged timeline
