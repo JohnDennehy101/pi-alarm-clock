@@ -158,6 +158,30 @@ void main() {
       expect(sent.hue.toJson(), original.hue.toJson());
     });
 
+    test('the board timeline selection is mutually exclusive', () {
+      final api = _FakeAlarmApi();
+      final controller = AlarmController(AlarmRepository(api: api));
+      final editor = AlarmEditorController(controller)
+        ..setName('Morning')
+        ..toggleDay('monday')
+        ..setSonosGroup('group-1')
+        ..setRadioStation('radio-uri', 'BBC')
+        ..setChromecastEnabled(true)
+        ..setChromecastBoardTimeline('board.weather,board.bus');
+
+      // A preset selection drops the custom order...
+      editor.setChromecastBoardTimelinePreset('Sunrise');
+      var chromecast = editor.buildAlarm().chromecast;
+      expect(chromecast.boardTimelinePreset, 'Sunrise');
+      expect(chromecast.boardTimeline, '');
+
+      // ...and a custom order drops the reference.
+      editor.setChromecastBoardTimeline('board.weather');
+      chromecast = editor.buildAlarm().chromecast;
+      expect(chromecast.boardTimeline, 'board.weather');
+      expect(chromecast.boardTimelinePreset, isNull);
+    });
+
     test('saving an alarm with no changes leaves it unchanged', () async {
       final api = _FakeAlarmApi()..alarms = [_remoteAlarm()];
       final controller = AlarmController(AlarmRepository(api: api));

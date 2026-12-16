@@ -55,6 +55,11 @@ class AlarmEditorController extends ChangeNotifier {
   String _selectedChromecastDeviceId = '';
   int _chromecastDisplayOffsetMinutes = 0;
   int _chromecastDisplayDurationMinutes = 0;
+
+  // The board timeline selection is mutually exclusive: either a
+  // stored preset reference or a custom-order expression, never both
+  // (the server rejects an alarm carrying both).
+  String? _chromecastBoardTimelinePreset;
   String _chromecastBoardTimeline = '';
   String _chromecastBoardIntro = '';
 
@@ -97,6 +102,7 @@ class AlarmEditorController extends ChangeNotifier {
   String get selectedChromecastDeviceId => _selectedChromecastDeviceId;
   int get chromecastDisplayOffsetMinutes => _chromecastDisplayOffsetMinutes;
   int get chromecastDisplayDurationMinutes => _chromecastDisplayDurationMinutes;
+  String? get chromecastBoardTimelinePreset => _chromecastBoardTimelinePreset;
   String get chromecastBoardTimeline => _chromecastBoardTimeline;
   String get chromecastBoardIntro => _chromecastBoardIntro;
 
@@ -239,8 +245,19 @@ class AlarmEditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Selects the custom-order expression, clearing any preset
+  /// reference: the two selections are mutually exclusive.
   void setChromecastBoardTimeline(String value) {
+    _chromecastBoardTimelinePreset = null;
     _chromecastBoardTimeline = value;
+    notifyListeners();
+  }
+
+  /// Selects the stored preset reference, clearing any custom-order
+  /// expression: the two selections are mutually exclusive.
+  void setChromecastBoardTimelinePreset(String? name) {
+    _chromecastBoardTimelinePreset = name;
+    _chromecastBoardTimeline = '';
     notifyListeners();
   }
 
@@ -335,6 +352,7 @@ class AlarmEditorController extends ChangeNotifier {
     _selectedChromecastDeviceId = chromecast.deviceId;
     _chromecastDisplayOffsetMinutes = chromecast.displayOffsetMinutes;
     _chromecastDisplayDurationMinutes = chromecast.displayDurationMinutes;
+    _chromecastBoardTimelinePreset = chromecast.boardTimelinePreset;
     _chromecastBoardTimeline = chromecast.boardTimeline;
     _chromecastBoardIntro = chromecast.boardIntro;
   }
@@ -408,6 +426,9 @@ class AlarmEditorController extends ChangeNotifier {
           ? _chromecastDisplayDurationMinutes
           : 0,
       boardTimeline: _chromecastEnabled ? _chromecastBoardTimeline : '',
+      boardTimelinePreset: _chromecastEnabled
+          ? _chromecastBoardTimelinePreset
+          : null,
       boardIntro: _chromecastEnabled ? _chromecastBoardIntro : '',
     );
 

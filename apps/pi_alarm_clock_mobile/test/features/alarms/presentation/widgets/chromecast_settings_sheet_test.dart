@@ -130,13 +130,17 @@ class _PresetBoardApi extends StubBoardApi {
 
 /// Pumps the sheet with both controllers provided and returns the editor
 /// so tests can assert on its state. The Sonos selection is set so
-/// `buildAlarm` can produce an alarm without touching Sonos UI.
+/// `buildAlarm` can produce an alarm without touching Sonos UI. The
+/// board timeline selection seeds either the custom-order expression
+/// (`boardTimeline`) or the preset reference (`boardTimelinePreset`),
+/// never both.
 Future<AlarmEditorController> _pumpSheet(
   WidgetTester tester, {
   ChromecastDevicesResponse chromecastResponse = _devices,
   Object? presetError,
   Object? timelineError,
   String boardTimeline = '',
+  String? boardTimelinePreset,
   String boardIntro = '',
   int displayOffset = 0,
   int displayDuration = 0,
@@ -152,6 +156,12 @@ Future<AlarmEditorController> _pumpSheet(
         ..setChromecastBoardIntro(boardIntro)
         ..setChromecastDisplayOffsetMinutes(displayOffset)
         ..setChromecastDisplayDurationMinutes(displayDuration);
+
+  // Seeding after the timeline: the preset setter clears the custom
+  // expression, and the two selections are mutually exclusive.
+  if (boardTimelinePreset != null) {
+    editor.setChromecastBoardTimelinePreset(boardTimelinePreset);
+  }
 
   final devices = DeviceOptionsController(
     _FakeDevicesApi()..chromecastResponse = chromecastResponse,
@@ -524,7 +534,7 @@ void main() {
     expect(find.text('Custom…'), findsWidgets);
   });
 
-  testWidgets('choosing a preset stores its name and hides the field', (
+  testWidgets('choosing a preset stores its reference and hides the field', (
     tester,
   ) async {
     final editor = await _pumpSheet(tester);
@@ -535,15 +545,23 @@ void main() {
     await tester.tap(find.text('Interleaved'));
     await tester.pumpAndSettle();
 
-    expect(editor.chromecastBoardTimeline, 'Interleaved');
+    expect(editor.chromecastBoardTimelinePreset, 'Interleaved');
+    expect(editor.chromecastBoardTimeline, '');
     expect(find.text(_timelineField), findsNothing);
-    expect(find.text('Custom…'), findsNothing);
+
+    // Saving then reloading the alarm shows the same preset selected.
+    final saved = editor.buildAlarm().chromecast;
+    expect(saved.boardTimelinePreset, 'Interleaved');
+    expect(saved.boardTimeline, '');
+
+    await _pumpSheet(tester, boardTimelinePreset: 'Interleaved');
+    await _toggleService(tester);
+    expect(_dropdownValue(tester, _presetDropdown), 'Interleaved');
+    expect(find.text(_timelineField), findsNothing);
   });
 
-  testWidgets('a saved order matching a preset reselects that preset', (
-    tester,
-  ) async {
-    await _pumpSheet(tester, boardTimeline: 'Sunrise');
+  testWidgets('a saved preset reference reselects that preset', (tester) async {
+    await _pumpSheet(tester, boardTimelinePreset: 'Sunrise');
 
     await _toggleService(tester);
 
@@ -575,17 +593,21 @@ void main() {
     await _openDropdown(tester, _presetDropdown);
     await tester.tap(find.text('Sunrise'));
     await tester.pumpAndSettle();
+    expect(editor.chromecastBoardTimelinePreset, 'Sunrise');
 
     await _openDropdown(tester, _presetDropdown);
     await tester.tap(find.text('Custom…'));
     await tester.pumpAndSettle();
 
+    // The reference is dropped for the custom order.
+    expect(editor.chromecastBoardTimelinePreset, isNull);
     expect(editor.chromecastBoardTimeline, '');
     expect(find.text('No views selected.'), findsOneWidget);
 
     await _addView(tester, 'board.bus');
     await _addView(tester, 'board.weather');
     expect(editor.chromecastBoardTimeline, 'board.bus,board.weather');
+    expect(editor.chromecastBoardTimelinePreset, isNull);
   });
 
   testWidgets(
@@ -734,6 +756,41 @@ void main() {
     expect(editor.chromecastBoardTimeline, 'board.bus,board.weather');
   });
 
+  testWidgets(
+    'a failed preset load retains and saves back a stored reference with '
+    'the failure shown',
+    (tester) async {
+      final editor = await _pumpSheet(
+        tester,
+        boardTimelinePreset: 'Sunrise',
+        presetError: const HttpException('503'),
+      );
+
+      await _toggleService(tester);
+
+      // Retry in the timeline section and in the intro field, each of
+      // which explains the failure where it matters.
+      expect(find.text('Retry'), findsNWidgets(2));
+
+      // The stored reference is its own entry, stays selected, and
+      // saves back unchanged; the custom picker stays hidden.
+      expect(_dropdownValue(tester, _presetDropdown), 'Sunrise');
+      expect(find.text(_timelineField), findsNothing);
+
+      final saved = editor.buildAlarm().chromecast;
+      expect(saved.boardTimelinePreset, 'Sunrise');
+      expect(saved.boardTimeline, '');
+
+      // The failure still offers a way to switch to a custom order.
+      await _openDropdown(tester, _presetDropdown);
+      await tester.tap(find.text('Custom…').last);
+      await tester.pumpAndSettle();
+
+      expect(editor.chromecastBoardTimelinePreset, isNull);
+      expect(find.text('No views selected.'), findsOneWidget);
+    },
+  );
+
   testWidgets('a failed catalog load leaves presets selectable and the stored '
       'timeline unchanged', (tester) async {
     final editor = await _pumpSheet(
@@ -786,6 +843,13 @@ void main() {
     await tester.pumpAndSettle();
 
     await _addView(tester, 'board.weather');
+
+    // A preset selection is dropped by the disabled toggle too.
+    await _openDropdown(tester, _presetDropdown);
+    await tester.tap(find.text('Sunrise'));
+    await tester.pumpAndSettle();
+    expect(editor.chromecastBoardTimelinePreset, 'Sunrise');
+
     await _openDropdown(tester, _introDropdown);
     await tester.tap(find.text('Sunrise').last);
     await tester.pumpAndSettle();
@@ -803,6 +867,7 @@ void main() {
     expect(alarm.chromecast.displayOffsetMinutes, 0);
     expect(alarm.chromecast.displayDurationMinutes, 0);
     expect(alarm.chromecast.boardTimeline, '');
+    expect(alarm.chromecast.boardTimelinePreset, isNull);
     expect(alarm.chromecast.boardIntro, '');
   });
 

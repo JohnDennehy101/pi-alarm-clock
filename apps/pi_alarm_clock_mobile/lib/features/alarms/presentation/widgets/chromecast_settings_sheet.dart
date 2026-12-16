@@ -137,9 +137,12 @@ class ChromecastSettingsSheet extends StatelessWidget {
     );
   }
 
-  /// The preset picker plus the order picker it reveals. A stored
-  /// order matching a preset name exactly selects that preset; anything
-  /// else is a custom order edited through [_TimelineOrderPicker].
+  /// The preset picker plus the order picker it reveals. The stored
+  /// preset reference selects a preset; a null reference is a custom
+  /// order edited through [_TimelineOrderPicker]. A stored reference
+  /// the loaded list does not contain (for example the list failed to
+  /// load) still gets its own entry, so it stays selected and saves
+  /// back unchanged.
   Widget _boardTimelineOptions(
     AlarmEditorController editor,
     DeviceOptionsController controller,
@@ -148,61 +151,68 @@ class ChromecastSettingsSheet extends StatelessWidget {
       return const LoadingIndicator();
     }
 
-    // Without presets there is nothing to choose, but a custom order is
-    // still enterable.
-    if (controller.boardPresetsError != null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    final savedPreset = editor.chromecastBoardTimelinePreset;
+    final isCustom = savedPreset == null;
+    final orphaned =
+        savedPreset != null &&
+        !controller.boardPresets.any((preset) => preset.name == savedPreset);
+
+    // Without a loaded list and without a stored reference there is
+    // nothing to choose from, so the dropdown stays hidden and the
+    // custom picker alone carries the section.
+    final showDropdown =
+        !isCustom || orphaned || controller.boardPresets.isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (controller.boardPresetsError != null) ...[
           InlineError(
             message: controller.boardPresetsError!,
             onRetry: () => controller.loadBoardPresets(force: true),
           ),
           const SizedBox(height: 16),
-          _boardTimelinePicker(editor, controller),
         ],
-      );
-    }
-
-    final isCustom = !controller.boardPresets.any(
-      (preset) => preset.name == editor.chromecastBoardTimeline,
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        DropdownButtonFormField<String>(
-          initialValue: isCustom
-              ? customTimelineValue
-              : editor.chromecastBoardTimeline,
-          decoration: const InputDecoration(
-            labelText: 'Board timeline preset',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            for (final preset in controller.boardPresets)
-              DropdownMenuItem<String>(
-                value: preset.name,
-                child: Text(preset.name),
-              ),
-            const DropdownMenuItem<String>(
-              value: customTimelineValue,
-              child: Text('Custom…'),
+        if (showDropdown) ...[
+          DropdownButtonFormField<String>(
+            initialValue: isCustom ? customTimelineValue : savedPreset,
+            decoration: const InputDecoration(
+              labelText: 'Board timeline preset',
+              border: OutlineInputBorder(),
             ),
-          ],
-          onChanged: (value) {
-            if (value == null) return;
-            // Moving to "Custom…" clears the stored order so the stored
-            // value keeps agreeing with the selection it implies.
-            editor.setChromecastBoardTimeline(
-              value == customTimelineValue ? '' : value,
-            );
-          },
-        ),
-        if (isCustom) ...[
-          const SizedBox(height: 16),
-          _boardTimelinePicker(editor, controller),
+            items: [
+              // A stored reference absent from the loaded list still
+              // has to be the selected value, so it gets its own entry.
+              if (savedPreset != null && orphaned)
+                DropdownMenuItem<String>(
+                  value: savedPreset,
+                  child: Text(savedPreset),
+                ),
+              for (final preset in controller.boardPresets)
+                DropdownMenuItem<String>(
+                  value: preset.name,
+                  child: Text(preset.name),
+                ),
+              const DropdownMenuItem<String>(
+                value: customTimelineValue,
+                child: Text('Custom…'),
+              ),
+            ],
+            onChanged: (value) {
+              if (value == null) return;
+              if (value == customTimelineValue) {
+                // Moving to "Custom…" clears the stored selection so
+                // the stored value keeps agreeing with the selection
+                // it implies.
+                editor.setChromecastBoardTimeline('');
+              } else {
+                editor.setChromecastBoardTimelinePreset(value);
+              }
+            },
+          ),
+          if (isCustom) const SizedBox(height: 16),
         ],
+        if (isCustom) _boardTimelinePicker(editor, controller),
       ],
     );
   }

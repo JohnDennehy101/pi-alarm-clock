@@ -167,7 +167,7 @@
 
 ## 8. Mobile alarm editor: preset reference and intro duration
 
-- [ ] 8.1 Store the alarm editor's board timeline selection through
+- [x] 8.1 Store the alarm editor's board timeline selection through
       the split fields, keeping the guided dropdown and structured
       picker as they are: choosing a preset saves the preset
       reference, and choosing the custom option saves the composed

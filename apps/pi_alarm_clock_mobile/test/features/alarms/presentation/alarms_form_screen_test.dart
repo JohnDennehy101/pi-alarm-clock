@@ -376,7 +376,9 @@ void main() {
     await tester.tap(find.text('Sunrise'));
     await tester.pumpAndSettle();
 
-    expect(editor.chromecastBoardTimeline, 'Sunrise');
+    // The selection stores as a preset reference, not an expression.
+    expect(editor.chromecastBoardTimelinePreset, 'Sunrise');
+    expect(editor.chromecastBoardTimeline, '');
 
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
@@ -384,7 +386,8 @@ void main() {
     await tester.tap(find.text('Create alarm'));
     await tester.pumpAndSettle();
 
-    expect(api.created!.chromecast.boardTimeline, 'Sunrise');
+    expect(api.created!.chromecast.boardTimelinePreset, 'Sunrise');
+    expect(api.created!.chromecast.boardTimeline, '');
 
     // Reopening the saved alarm selects the same preset rather than
     // falling back to a custom order.
@@ -443,6 +446,7 @@ void main() {
       api.created!.chromecast.boardTimeline,
       'board.calendar,board.weather',
     );
+    expect(api.created!.chromecast.boardTimelinePreset, isNull);
 
     // Reopening the saved alarm shows the same views selected in the
     // same order, still as a custom order.
