@@ -203,7 +203,9 @@ class KasaSettings {
 
 /// Mirrors the server's `alarm.ChromecastSettings`. `boardTimeline` and
 /// `boardIntro` are the board display texts the server carries verbatim;
-/// the app stores them unchanged.
+/// the app stores them unchanged. `boardTimelinePreset` is the alarm's
+/// reference to a stored board preset; the server rejects an alarm with
+/// both it and `boardTimeline` set.
 class ChromecastSettings {
   const ChromecastSettings({
     required this.enabled,
@@ -212,6 +214,7 @@ class ChromecastSettings {
     required this.displayDurationMinutes,
     required this.boardTimeline,
     required this.boardIntro,
+    this.boardTimelinePreset,
   });
 
   final bool enabled;
@@ -221,6 +224,10 @@ class ChromecastSettings {
   final String boardTimeline;
   final String boardIntro;
 
+  /// The stored preset the board timeline references, or null when the
+  /// alarm carries a custom order or no board timeline.
+  final String? boardTimelinePreset;
+
   factory ChromecastSettings.fromJson(Map<String, dynamic> json) {
     return ChromecastSettings(
       enabled: json['enabled'] as bool,
@@ -229,6 +236,7 @@ class ChromecastSettings {
       displayDurationMinutes: json['displayDurationMinutes'] as int,
       boardTimeline: json['boardTimeline'] as String? ?? '',
       boardIntro: json['boardIntro'] as String? ?? '',
+      boardTimelinePreset: json['boardTimelinePreset'] as String?,
     );
   }
 
@@ -238,6 +246,9 @@ class ChromecastSettings {
     'displayOffsetMinutes': displayOffsetMinutes,
     'displayDurationMinutes': displayDurationMinutes,
     'boardTimeline': boardTimeline,
+    // The server omits the empty reference, so an unset preset is
+    // left out of the save instead of sent as null.
+    'boardTimelinePreset': ?boardTimelinePreset,
     'boardIntro': boardIntro,
   };
 }

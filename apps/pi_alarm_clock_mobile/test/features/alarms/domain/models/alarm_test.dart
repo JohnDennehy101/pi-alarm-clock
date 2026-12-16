@@ -93,6 +93,23 @@ void main() {
       expect(alarm.chromecast.displayDurationMinutes, 10);
       expect(alarm.chromecast.boardTimeline, '6:00 sunrise\n7:00 breakfast');
       expect(alarm.chromecast.boardIntro, 'Good morning!');
+      expect(alarm.chromecast.boardTimelinePreset, isNull);
+    });
+
+    test('decodes a stored board timeline preset reference', () {
+      final alarm = Alarm.fromJson({
+        ...capturedAlarmJson,
+        'chromecast': {
+          'enabled': true,
+          'deviceId': '18a7e2c0',
+          'displayOffsetMinutes': 30,
+          'displayDurationMinutes': 10,
+          'boardTimelinePreset': 'Morning',
+        },
+      });
+
+      expect(alarm.chromecast.boardTimelinePreset, 'Morning');
+      expect(alarm.chromecast.boardTimeline, '');
     });
 
     test('re-encodes a captured payload without losing or renaming '
@@ -132,6 +149,7 @@ void main() {
       expect(alarm.chromecast.deviceId, '');
       expect(alarm.chromecast.boardTimeline, '');
       expect(alarm.chromecast.boardIntro, '');
+      expect(alarm.chromecast.boardTimelinePreset, isNull);
     });
   });
 
@@ -184,6 +202,33 @@ void main() {
 
       expect(json.containsKey('kasa'), isTrue);
       expect(json.containsKey('chromecast'), isTrue);
+    });
+
+    test('preserves a preset reference through a save that does not '
+        'touch it', () {
+      final alarm = Alarm.fromJson({
+        ...capturedAlarmJson,
+        'chromecast': {
+          'enabled': true,
+          'deviceId': '18a7e2c0',
+          'displayOffsetMinutes': 30,
+          'displayDurationMinutes': 10,
+          'boardTimelinePreset': 'Morning',
+        },
+      });
+
+      final reopened = Alarm.fromJson(alarm.toJson());
+
+      expect(reopened.chromecast.boardTimelinePreset, 'Morning');
+    });
+
+    test('omits the preset reference key when no preset is set', () {
+      // The server omits the empty reference (omitempty), so a save
+      // without one must not add the key.
+      final alarm = Alarm.fromJson(capturedAlarmJson);
+      final chromecast = alarm.toJson()['chromecast'] as Map;
+
+      expect(chromecast.containsKey('boardTimelinePreset'), isFalse);
     });
   });
 

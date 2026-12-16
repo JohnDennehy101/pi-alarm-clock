@@ -10,6 +10,7 @@ class BoardTimelineResponse {
     required this.order,
     required this.intro,
     required this.availableViews,
+    this.activePreset = '',
   });
 
   /// Per-view timing settings, keyed by view name.
@@ -25,6 +26,10 @@ class BoardTimelineResponse {
   /// Every view name the server knows how to render.
   final List<String> availableViews;
 
+  /// The name of the last applied preset, or empty when the live
+  /// timeline matches no preset.
+  final String activePreset;
+
   factory BoardTimelineResponse.fromJson(Map<String, dynamic> json) {
     return BoardTimelineResponse(
       views: (json['views'] as Map<String, dynamic>).map(
@@ -39,6 +44,7 @@ class BoardTimelineResponse {
       order: (json['order'] as List<dynamic>).cast<String>(),
       intro: (json['intro'] as List<dynamic>).cast<String>(),
       availableViews: (json['availableViews'] as List<dynamic>).cast<String>(),
+      activePreset: json['activePreset'] as String? ?? '',
     );
   }
 }

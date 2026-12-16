@@ -1,6 +1,7 @@
 import 'package:pi_alarm_clock_mobile/features/board/domain/interfaces/board_api.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_segment.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
 
 /// A [BoardApi] whose every endpoint throws [UnimplementedError], for
@@ -34,15 +35,19 @@ class StubBoardApi implements BoardApi {
   Future<BoardPresetListResponse> listPresets() => throw UnimplementedError();
 
   @override
-  Future<BoardPreset> createPreset(String name, List<String> order) =>
-      throw UnimplementedError();
+  Future<BoardPreset> createPreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  ) => throw UnimplementedError();
 
   @override
   Future<BoardPreset> getPreset(String name) => throw UnimplementedError();
 
   @override
-  Future<BoardPreset> updatePreset(String name, List<String> order) =>
-      throw UnimplementedError();
+  Future<BoardPreset> updatePreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  ) => throw UnimplementedError();
 
   @override
   Future<void> deletePreset(String name) => throw UnimplementedError();

@@ -1,5 +1,6 @@
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_segment.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
 
 /// Typed calls for the server's board timeline endpoints: the
@@ -26,11 +27,20 @@ abstract interface class BoardApi {
 
   Future<BoardPresetListResponse> listPresets();
 
-  Future<BoardPreset> createPreset(String name, List<String> order);
+  /// Creates a preset from an ordered segment list; each segment is
+  /// posted through the server's view expression grammar.
+  Future<BoardPreset> createPreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  );
 
   Future<BoardPreset> getPreset(String name);
 
-  Future<BoardPreset> updatePreset(String name, List<String> order);
+  /// Saves an ordered segment list into an existing preset.
+  Future<BoardPreset> updatePreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  );
 
   Future<void> deletePreset(String name);
 }

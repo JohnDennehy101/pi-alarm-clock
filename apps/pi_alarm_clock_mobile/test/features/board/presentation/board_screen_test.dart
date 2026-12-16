@@ -11,6 +11,7 @@ import 'package:pi_alarm_clock_mobile/features/board/application/board_controlle
 import 'package:pi_alarm_clock_mobile/features/board/domain/interfaces/board_api.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_segment.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_view_settings.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/board_screen.dart';
@@ -181,24 +182,38 @@ class _FakeBoardApi implements BoardApi {
   Future<BoardPresetListResponse> listPresets() => throw UnimplementedError();
 
   @override
-  Future<BoardPreset> createPreset(String name, List<String> order) {
+  Future<BoardPreset> createPreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  ) {
     createPresetCalls++;
     lastCreateName = name;
-    lastCreateOrder = order;
+    lastCreateOrder = segments
+        .map((segment) => segment.toExpression())
+        .toList();
     if (createPresetError != null) return Future.error(createPresetError!);
-    return Future.value(BoardPreset(name: name, order: order, builtIn: false));
+    return Future.value(
+      BoardPreset(name: name, order: lastCreateOrder!, builtIn: false),
+    );
   }
 
   @override
   Future<BoardPreset> getPreset(String name) => throw UnimplementedError();
 
   @override
-  Future<BoardPreset> updatePreset(String name, List<String> order) {
+  Future<BoardPreset> updatePreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  ) {
     updatePresetCalls++;
     lastUpdateName = name;
-    lastUpdateOrder = order;
+    lastUpdateOrder = segments
+        .map((segment) => segment.toExpression())
+        .toList();
     if (updatePresetError != null) return Future.error(updatePresetError!);
-    return Future.value(BoardPreset(name: name, order: order, builtIn: false));
+    return Future.value(
+      BoardPreset(name: name, order: lastUpdateOrder!, builtIn: false),
+    );
   }
 
   @override
@@ -963,15 +978,19 @@ class _FailingLoadApi implements BoardApi {
   Future<BoardPresetListResponse> listPresets() => throw UnimplementedError();
 
   @override
-  Future<BoardPreset> createPreset(String name, List<String> order) =>
-      throw UnimplementedError();
+  Future<BoardPreset> createPreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  ) => throw UnimplementedError();
 
   @override
   Future<BoardPreset> getPreset(String name) => throw UnimplementedError();
 
   @override
-  Future<BoardPreset> updatePreset(String name, List<String> order) =>
-      throw UnimplementedError();
+  Future<BoardPreset> updatePreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  ) => throw UnimplementedError();
 
   @override
   Future<void> deletePreset(String name) => throw UnimplementedError();

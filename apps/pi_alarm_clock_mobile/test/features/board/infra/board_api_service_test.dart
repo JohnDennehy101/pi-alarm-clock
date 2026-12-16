@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:pi_alarm_clock_mobile/features/board/infra/board_api_service.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_segment.dart';
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
 
 class _RecordedRequest {
@@ -124,6 +125,7 @@ const _timelineJson = {
   'order': ['weather', 'bus'],
   'intro': ['Good morning'],
   'availableViews': ['weather', 'bus', 'schedule'],
+  'activePreset': 'morning',
 };
 
 void main() {
@@ -147,8 +149,20 @@ void main() {
         expect(result.order, ['weather', 'bus']);
         expect(result.intro, ['Good morning']);
         expect(result.availableViews, contains('schedule'));
+        expect(result.activePreset, 'morning');
       },
     );
+
+    test('a timeline without activePreset parses as empty', () async {
+      final json = Map<String, dynamic>.from(_timelineJson)
+        ..remove('activePreset');
+      final api = _RecordingApiClient(body: json);
+      final service = BoardApiService(api);
+
+      final result = await service.getTimeline();
+
+      expect(result.activePreset, '');
+    });
 
     test('updateTimelineView PUTs only the changed fields', () async {
       final api = _RecordingApiClient(body: _timelineJson);
@@ -261,29 +275,35 @@ void main() {
       expect(result.presets[1].builtIn, isFalse);
     });
 
-    test('createPreset POSTs the name and order', () async {
+    test('createPreset POSTs the name and the serialized segments', () async {
       final api = _RecordingApiClient(
         body: {
           'name': 'holiday',
-          'order': ['calendar.grid', 'weather'],
+          'order': ['calendar.grid', 'weather:1m', 'bus.map:2m:5m'],
           'builtIn': false,
         },
       );
       final service = BoardApiService(api);
 
-      final result = await service.createPreset('holiday', [
-        'calendar.grid',
-        'weather',
+      final result = await service.createPreset('holiday', const [
+        BoardPresetSegment(view: 'calendar.grid'),
+        BoardPresetSegment(view: 'weather', durationSeconds: 60),
+        BoardPresetSegment(
+          view: 'bus.map',
+          durationSeconds: 120,
+          refreshSeconds: 300,
+        ),
       ]);
 
+      // Untimed segments post as bare view names; timed ones carry
+      // their duration and refresh through the expression grammar.
       expect(api.requests, [
         const _RecordedRequest('POST', '/api/v1/board/timeline/presets', {
           'name': 'holiday',
-          'order': ['calendar.grid', 'weather'],
+          'order': ['calendar.grid', 'weather:1m', 'bus.map:2m:5m'],
         }),
       ]);
       expect(result.name, 'holiday');
-      expect(result.order, ['calendar.grid', 'weather']);
       expect(result.builtIn, isFalse);
     });
 
@@ -328,28 +348,79 @@ void main() {
       );
     });
 
-    test('updatePreset PUTs the new order', () async {
+    test('updatePreset PUTs the serialized segments', () async {
       final api = _RecordingApiClient(
         body: {
           'name': 'holiday',
-          'order': ['weather'],
+          'order': ['weather:45s'],
           'builtIn': false,
         },
       );
       final service = BoardApiService(api);
 
-      final result = await service.updatePreset('holiday', ['weather']);
+      final result = await service.updatePreset('holiday', const [
+        BoardPresetSegment(view: 'weather', durationSeconds: 45),
+      ]);
 
       expect(api.requests, [
         const _RecordedRequest(
           'PUT',
           '/api/v1/board/timeline/presets/holiday',
           {
-            'order': ['weather'],
+            'order': ['weather:45s'],
           },
         ),
       ]);
-      expect(result.order, ['weather']);
+      expect(result.order, ['weather:45s']);
+    });
+
+    test(
+      "a stored preset's composition parses back into timed segments",
+      () async {
+        final api = _RecordingApiClient(
+          body: {
+            'name': 'morning',
+            'order': ['weather', 'bus.map:2m:30s', 'calendar.grid:90s'],
+            'builtIn': false,
+          },
+        );
+        final service = BoardApiService(api);
+
+        final result = await service.getPreset('morning');
+
+        expect(result.segments.map((segment) => segment.view), [
+          'weather',
+          'bus.map',
+          'calendar.grid',
+        ]);
+        expect(result.segments[0].durationSeconds, isNull);
+        expect(result.segments[0].refreshSeconds, isNull);
+        expect(result.segments[1].durationSeconds, 120);
+        expect(result.segments[1].refreshSeconds, 30);
+        expect(result.segments[2].durationSeconds, 90);
+        expect(result.segments[2].refreshSeconds, isNull);
+
+        // Re-serializing the parsed segments recovers the stored
+        // expressions unchanged.
+        expect(result.segments.map((segment) => segment.toExpression()), [
+          'weather',
+          'bus.map:2m:30s',
+          'calendar.grid:90s',
+        ]);
+      },
+    );
+
+    test('an expression with an empty duration field is rejected', () {
+      // The server refuses a missing duration, so a stored expression
+      // carrying an empty field must not parse into a silent zero.
+      expect(
+        () => BoardPresetSegment.fromExpression('weather:'),
+        throwsFormatException,
+      );
+      expect(
+        () => BoardPresetSegment.fromExpression('weather::30s'),
+        throwsFormatException,
+      );
     });
 
     test(

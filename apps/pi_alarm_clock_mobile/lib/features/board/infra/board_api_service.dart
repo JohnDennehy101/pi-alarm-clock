@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:pi_alarm_clock_mobile/features/board/domain/interfaces/board_api.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_segment.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
 import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
@@ -75,10 +76,13 @@ class BoardApiService implements BoardApi {
   }
 
   @override
-  Future<BoardPreset> createPreset(String name, List<String> order) async {
+  Future<BoardPreset> createPreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  ) async {
     final response = await _apiClient.post('/api/v1/board/timeline/presets', {
       'name': name,
-      'order': order,
+      'order': _expressions(segments),
     });
 
     return BoardPreset.fromJson(_parseObject(response));
@@ -92,8 +96,13 @@ class BoardApiService implements BoardApi {
   }
 
   @override
-  Future<BoardPreset> updatePreset(String name, List<String> order) async {
-    final response = await _apiClient.put(_presetPath(name), {'order': order});
+  Future<BoardPreset> updatePreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  ) async {
+    final response = await _apiClient.put(_presetPath(name), {
+      'order': _expressions(segments),
+    });
 
     return BoardPreset.fromJson(_parseObject(response));
   }
@@ -106,6 +115,11 @@ class BoardApiService implements BoardApi {
     // nothing to parse.
     _ensureOk(response);
   }
+
+  /// Serializes each segment through the view expression grammar the
+  /// preset endpoints post.
+  List<String> _expressions(List<BoardPresetSegment> segments) =>
+      segments.map((segment) => segment.toExpression()).toList();
 
   String _viewPath(String view) {
     final encodedView = Uri.encodeComponent(view);

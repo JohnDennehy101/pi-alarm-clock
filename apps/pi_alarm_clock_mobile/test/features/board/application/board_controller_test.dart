@@ -5,23 +5,41 @@ import 'package:pi_alarm_clock_mobile/features/board/application/board_controlle
 import 'package:pi_alarm_clock_mobile/features/board/domain/interfaces/board_api.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_segment.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
 
 class _FakeBoardApi implements BoardApi {
-  _FakeBoardApi({this.timeline, this.failure});
+  _FakeBoardApi({this.timeline = _timeline});
 
-  final BoardTimelineResponse? timeline;
-  final Object? failure;
+  /// What getTimeline answers with; tests replace it to model the
+  /// server's acknowledged state after a mutation.
+  BoardTimelineResponse timeline;
+
+  /// What the preset-order endpoint answers with.
+  BoardTimelineResponse presetOrderResponse = _timeline;
+
+  /// What create and update preset answer with.
+  BoardPreset presetResponse = const BoardPreset(
+    name: 'holiday',
+    order: ['weather'],
+    builtIn: false,
+  );
+
+  /// When set, create and update preset fail with it.
+  Object? presetError;
 
   int timelineCalls = 0;
+
+  String? lastPresetOrderName;
+  String? lastCreateName;
+  List<BoardPresetSegment>? lastCreateSegments;
+  String? lastUpdateName;
+  List<BoardPresetSegment>? lastUpdateSegments;
 
   @override
   Future<BoardTimelineResponse> getTimeline() async {
     timelineCalls++;
-
-    if (failure != null) throw failure!;
-
-    return timeline!;
+    return timeline;
   }
 
   @override
@@ -40,7 +58,8 @@ class _FakeBoardApi implements BoardApi {
 
   @override
   Future<BoardTimelineResponse> setTimelinePresetOrder(String presetName) {
-    throw UnimplementedError();
+    lastPresetOrderName = presetName;
+    return Future.value(presetOrderResponse);
   }
 
   @override
@@ -54,8 +73,14 @@ class _FakeBoardApi implements BoardApi {
   }
 
   @override
-  Future<BoardPreset> createPreset(String name, List<String> order) {
-    throw UnimplementedError();
+  Future<BoardPreset> createPreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  ) {
+    lastCreateName = name;
+    lastCreateSegments = segments;
+    if (presetError != null) return Future.error(presetError!);
+    return Future.value(presetResponse);
   }
 
   @override
@@ -64,8 +89,13 @@ class _FakeBoardApi implements BoardApi {
   }
 
   @override
-  Future<BoardPreset> updatePreset(String name, List<String> order) {
-    throw UnimplementedError();
+  Future<BoardPreset> updatePreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  ) {
+    lastUpdateName = name;
+    lastUpdateSegments = segments;
+    return Future.value(presetResponse);
   }
 
   @override
@@ -80,6 +110,20 @@ const _timeline = BoardTimelineResponse(
   order: ['weather'],
   intro: [],
   availableViews: ['weather'],
+);
+
+/// The timeline the server acknowledges after a preset is applied or
+/// created: the preset list carries the preset and the server names
+/// it as active.
+const _presetTimeline = BoardTimelineResponse(
+  views: {},
+  presets: [
+    BoardPreset(name: 'holiday', order: ['weather'], builtIn: false),
+  ],
+  order: ['weather'],
+  intro: [],
+  availableViews: ['weather'],
+  activePreset: 'holiday',
 );
 
 void main() {
@@ -97,7 +141,7 @@ void main() {
 
   test('a failed load records the error without a timeline', () async {
     final failure = HttpException('server offline');
-    final api = _FakeBoardApi(failure: failure);
+    final api = _FailingApi(failure);
     final controller = BoardController(api);
 
     await controller.load();
@@ -108,7 +152,7 @@ void main() {
   });
 
   test('load notifies listeners while loading and when settled', () async {
-    final api = _FakeBoardApi(timeline: _timeline);
+    final api = _FakeBoardApi();
     final controller = BoardController(api);
 
     var notifications = 0;
@@ -118,4 +162,131 @@ void main() {
 
     expect(notifications, 2);
   });
+
+  test('applyPreset adopts the acknowledged timeline', () async {
+    final api = _FakeBoardApi()..presetOrderResponse = _presetTimeline;
+    final controller = BoardController(api);
+
+    final acknowledged = await controller.applyPreset('holiday');
+
+    expect(acknowledged, isTrue);
+    expect(api.lastPresetOrderName, 'holiday');
+    expect(controller.timeline, same(_presetTimeline));
+    expect(controller.actionError, isNull);
+  });
+
+  test('createPreset posts the segments and adopts the acknowledged '
+      'preset list', () async {
+    final api = _FakeBoardApi()..timeline = _presetTimeline;
+    final controller = BoardController(api);
+
+    final acknowledged = await controller.createPreset('holiday', const [
+      BoardPresetSegment(view: 'weather'),
+      BoardPresetSegment(
+        view: 'bus.map',
+        durationSeconds: 120,
+        refreshSeconds: 300,
+      ),
+    ]);
+
+    expect(acknowledged, isTrue);
+    expect(api.lastCreateName, 'holiday');
+    expect(api.lastCreateSegments!.map((segment) => segment.toExpression()), [
+      'weather',
+      'bus.map:2m:5m',
+    ]);
+
+    // The create reloads the timeline so the preset list reflects the
+    // server's acknowledged state.
+    expect(api.timelineCalls, 1);
+    expect(controller.timeline, same(_presetTimeline));
+  });
+
+  test('updatePreset posts the segments and adopts the acknowledged '
+      'preset list', () async {
+    final api = _FakeBoardApi()..timeline = _presetTimeline;
+    final controller = BoardController(api);
+
+    final acknowledged = await controller.updatePreset('holiday', const [
+      BoardPresetSegment(view: 'weather', durationSeconds: 45),
+    ]);
+
+    expect(acknowledged, isTrue);
+    expect(api.lastUpdateName, 'holiday');
+    expect(api.lastUpdateSegments!.map((segment) => segment.toExpression()), [
+      'weather:45s',
+    ]);
+    expect(api.timelineCalls, 1);
+    expect(controller.timeline, same(_presetTimeline));
+  });
+
+  test(
+    'a failed create keeps the last timeline and records its error',
+    () async {
+      final api = _FakeBoardApi()
+        ..presetError = const HttpException('preset already exists');
+      final controller = BoardController(api);
+      await controller.load();
+      final before = controller.timeline;
+
+      final acknowledged = await controller.createPreset('holiday', const [
+        BoardPresetSegment(view: 'weather'),
+      ]);
+
+      expect(acknowledged, isFalse);
+      expect(controller.timeline, same(before));
+      expect(controller.actionError, isNotNull);
+    },
+  );
+}
+
+/// A board API whose only call — the timeline load — fails with
+/// [failure].
+class _FailingApi implements BoardApi {
+  _FailingApi(this.failure);
+
+  final Object failure;
+
+  @override
+  Future<BoardTimelineResponse> getTimeline() => Future.error(failure);
+
+  @override
+  Future<BoardTimelineResponse> updateTimelineView(
+    String view, {
+    int? durationSeconds,
+    int? refreshSeconds,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<BoardTimelineResponse> setTimelineOrder(List<String> views) =>
+      throw UnimplementedError();
+
+  @override
+  Future<BoardTimelineResponse> setTimelinePresetOrder(String presetName) =>
+      throw UnimplementedError();
+
+  @override
+  Future<BoardTimelineResponse> setTimelineIntro(List<String> intro) =>
+      throw UnimplementedError();
+
+  @override
+  Future<BoardPresetListResponse> listPresets() => throw UnimplementedError();
+
+  @override
+  Future<BoardPreset> createPreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<BoardPreset> getPreset(String name) => throw UnimplementedError();
+
+  @override
+  Future<BoardPreset> updatePreset(
+    String name,
+    List<BoardPresetSegment> segments,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<void> deletePreset(String name) => throw UnimplementedError();
 }

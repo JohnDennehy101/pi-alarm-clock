@@ -159,7 +159,7 @@ class _BoardScreenState extends State<BoardScreen> {
   Future<void> _updatePreset(String name) async {
     final controller = context.read<BoardController>();
 
-    if (await controller.updatePreset(name) && mounted) {
+    if (await controller.updatePresetFromOrder(name) && mounted) {
       showSuccessSnack(context, 'Preset updated');
     }
   }
