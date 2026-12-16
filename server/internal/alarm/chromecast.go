@@ -17,4 +17,9 @@ type ChromecastSettings struct {
 	BoardTimelinePreset string `json:"boardTimelinePreset,omitempty"`
 
 	BoardIntro string `json:"boardIntro,omitempty"`
+
+	// BoardIntroDuration overrides how long the board intro plays,
+	// in whole seconds. When nil, the resolved intro views' default
+	// durations apply.
+	BoardIntroDuration *int `json:"boardIntroDuration,omitempty"`
 }

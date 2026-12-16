@@ -154,6 +154,143 @@ func TestAlarmAPIBoardTimelineCustomOrderRoundTrip(t *testing.T) {
 	}
 }
 
+// boardIntroDurationBody builds an alarm payload whose Chromecast
+// settings carry the given board intro duration as raw JSON (which may
+// be a number or null).
+func boardIntroDurationBody(durationJSON string) string {
+	return `{"name":"intro board","time":"07:00","days":["monday"],` +
+		`"chromecast":{"enabled":true,"deviceId":"cast-uuid",` +
+		`"boardIntro":"weather",` +
+		`"boardIntroDuration":` + durationJSON + `}}`
+}
+
+func TestAlarmAPIBoardIntroDurationRoundTrip(t *testing.T) {
+	handler := newAlarmTestAPI(t)
+
+	created := performBoardRequest(
+		t, handler, "POST", "/api/v1/alarms",
+		boardIntroDurationBody("45"),
+	)
+
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create = %d, want 201: %s", created.Code, created.Body)
+	}
+
+	var createResponse struct {
+		Alarm map[string]any `json:"alarm"`
+	}
+
+	if err := json.Unmarshal(created.Body.Bytes(), &createResponse); err != nil {
+		t.Fatalf("decoding create response: %v", err)
+	}
+
+	id, _ := createResponse.Alarm["id"].(string)
+
+	fetched := performBoardRequest(t, handler, "GET", "/api/v1/alarms/"+id, "")
+
+	if fetched.Code != http.StatusOK {
+		t.Fatalf("get = %d, want 200: %s", fetched.Code, fetched.Body)
+	}
+
+	var getResponse struct {
+		Alarm struct {
+			Chromecast struct {
+				BoardIntroDuration *int `json:"boardIntroDuration"`
+			} `json:"chromecast"`
+		} `json:"alarm"`
+	}
+
+	if err := json.Unmarshal(fetched.Body.Bytes(), &getResponse); err != nil {
+		t.Fatalf("decoding get response: %v", err)
+	}
+
+	if getResponse.Alarm.Chromecast.BoardIntroDuration == nil ||
+		*getResponse.Alarm.Chromecast.BoardIntroDuration != 45 {
+		t.Errorf("boardIntroDuration = %v, want 45", getResponse.Alarm.Chromecast.BoardIntroDuration)
+	}
+
+	// An unset duration round-trips as null: the payload's null
+	// survives create and GET reports no duration.
+	unset := performBoardRequest(
+		t, handler, "POST", "/api/v1/alarms",
+		boardIntroDurationBody("null"),
+	)
+
+	if unset.Code != http.StatusCreated {
+		t.Fatalf("create null = %d, want 201: %s", unset.Code, unset.Body)
+	}
+
+	var unsetResponse struct {
+		Alarm map[string]any `json:"alarm"`
+	}
+
+	if err := json.Unmarshal(unset.Body.Bytes(), &unsetResponse); err != nil {
+		t.Fatalf("decoding create response: %v", err)
+	}
+
+	unsetID, _ := unsetResponse.Alarm["id"].(string)
+
+	unsetFetched := performBoardRequest(t, handler, "GET", "/api/v1/alarms/"+unsetID, "")
+
+	if unsetFetched.Code != http.StatusOK {
+		t.Fatalf("get null = %d, want 200: %s", unsetFetched.Code, unsetFetched.Body)
+	}
+
+	var unsetGet struct {
+		Alarm struct {
+			Chromecast struct {
+				BoardIntroDuration *int `json:"boardIntroDuration"`
+			} `json:"chromecast"`
+		} `json:"alarm"`
+	}
+
+	if err := json.Unmarshal(unsetFetched.Body.Bytes(), &unsetGet); err != nil {
+		t.Fatalf("decoding get response: %v", err)
+	}
+
+	if unsetGet.Alarm.Chromecast.BoardIntroDuration != nil {
+		t.Errorf("boardIntroDuration = %v, want null", *unsetGet.Alarm.Chromecast.BoardIntroDuration)
+	}
+}
+
+func TestAlarmAPIBoardIntroDurationValidation(t *testing.T) {
+	handler := newAlarmTestAPI(t)
+
+	tests := []struct {
+		name     string
+		duration string
+	}{
+		{name: "zero is rejected", duration: "0"},
+		{name: "negative is rejected", duration: "-5"},
+		{name: "beyond the timeline max duration is rejected", duration: "3601"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := performBoardRequest(
+				t, handler, "POST", "/api/v1/alarms",
+				boardIntroDurationBody(tt.duration),
+			)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("create = %d, want 400: %s", rec.Code, rec.Body)
+			}
+
+			var errResponse struct {
+				Error string `json:"error"`
+			}
+
+			if err := json.Unmarshal(rec.Body.Bytes(), &errResponse); err != nil {
+				t.Fatalf("decoding error response: %v", err)
+			}
+
+			if !strings.Contains(errResponse.Error, "board intro duration") {
+				t.Fatalf("create error = %q, want naming board intro duration", errResponse.Error)
+			}
+		})
+	}
+}
+
 func TestAlarmAPIBoardTimelineValidation(t *testing.T) {
 	handler := newAlarmTestAPI(t)
 

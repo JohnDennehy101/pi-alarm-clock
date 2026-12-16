@@ -397,6 +397,16 @@ func validateChromecastTiming(settings alarm.ChromecastSettings) error {
 		)
 	}
 
+	if settings.BoardIntroDuration != nil {
+		maxSeconds := int(timelineMaxDuration.Seconds())
+		if *settings.BoardIntroDuration <= 0 || *settings.BoardIntroDuration > maxSeconds {
+			return fmt.Errorf(
+				"Chromecast board intro duration must be between 1 and %d seconds",
+				maxSeconds,
+			)
+		}
+	}
+
 	return nil
 }
 

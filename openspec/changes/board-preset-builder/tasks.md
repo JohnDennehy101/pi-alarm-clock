@@ -69,7 +69,7 @@
 
 ## 4. Server: per-alarm intro duration
 
-- [ ] 4.1 Add a nullable `boardIntroDuration` (whole seconds) to the
+- [x] 4.1 Add a nullable `boardIntroDuration` (whole seconds) to the
       alarm's Chromecast settings: SQLite migration
       `000010_alarm_board_intro_duration` (up/down), repository
       round-trip, and API payload acceptance with validation

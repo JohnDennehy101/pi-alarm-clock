@@ -376,3 +376,114 @@ func TestChromecastBoardTimelinePresetRepoRoundTrip(t *testing.T) {
 		t.Errorf("BoardTimeline = %q, want empty", repointed.Chromecast.BoardTimeline)
 	}
 }
+
+func TestChromecastBoardIntroDurationRepoRoundTrip(t *testing.T) {
+	ctx := context.Background()
+
+	db, err := New(ctx, t.TempDir())
+	if err != nil {
+		t.Fatalf("db: %v", err)
+	}
+	defer db.Close()
+
+	a := &alarm.Alarm{
+		Name:    "intro board",
+		Time:    "07:00",
+		Enabled: true,
+		Days:    []alarm.Weekday{alarm.Monday},
+		Chromecast: alarm.ChromecastSettings{
+			Enabled:    true,
+			DeviceID:   "cast-uuid",
+			BoardIntro: "weather",
+		},
+	}
+
+	if err := db.AlarmRepository.Create(ctx, a); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Unset round-trips as NULL, leaving the resolved views' default
+	// durations in play.
+	got, err := db.AlarmRepository.Get(ctx, a.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+
+	if got.Chromecast.BoardIntroDuration != nil {
+		t.Errorf("BoardIntroDuration = %v, want nil", *got.Chromecast.BoardIntroDuration)
+	}
+
+	var columnNULL bool
+	err = db.DB.QueryRowContext(ctx,
+		"SELECT board_intro_duration IS NULL FROM alarms WHERE id = ?", a.ID,
+	).Scan(&columnNULL)
+	if err != nil {
+		t.Fatalf("checking column: %v", err)
+	}
+
+	if !columnNULL {
+		t.Error("board_intro_duration column is not NULL")
+	}
+
+	duration := 45
+	a.Chromecast.BoardIntroDuration = &duration
+
+	if err := db.AlarmRepository.Update(ctx, a); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+
+	updated, err := db.AlarmRepository.Get(ctx, a.ID)
+	if err != nil {
+		t.Fatalf("get after update: %v", err)
+	}
+
+	if updated.Chromecast.BoardIntroDuration == nil ||
+		*updated.Chromecast.BoardIntroDuration != 45 {
+		t.Errorf("BoardIntroDuration = %v, want 45", updated.Chromecast.BoardIntroDuration)
+	}
+
+	// The create path stores the duration too.
+	presetDuration := 120
+	withDuration := &alarm.Alarm{
+		Name:    "timed intro board",
+		Time:    "07:05",
+		Enabled: true,
+		Days:    []alarm.Weekday{alarm.Monday},
+		Chromecast: alarm.ChromecastSettings{
+			Enabled:            true,
+			DeviceID:           "cast-uuid",
+			BoardIntro:         "weather",
+			BoardIntroDuration: &presetDuration,
+		},
+	}
+
+	if err := db.AlarmRepository.Create(ctx, withDuration); err != nil {
+		t.Fatalf("create with duration: %v", err)
+	}
+
+	created, err := db.AlarmRepository.Get(ctx, withDuration.ID)
+	if err != nil {
+		t.Fatalf("get created: %v", err)
+	}
+
+	if created.Chromecast.BoardIntroDuration == nil ||
+		*created.Chromecast.BoardIntroDuration != 120 {
+		t.Errorf("created BoardIntroDuration = %v, want 120", created.Chromecast.BoardIntroDuration)
+	}
+
+	// Clearing the duration stores NULL again.
+	created.Chromecast.BoardIntroDuration = nil
+
+	if err := db.AlarmRepository.Update(ctx, created); err != nil {
+		t.Fatalf("update to clear: %v", err)
+	}
+
+	cleared, err := db.AlarmRepository.Get(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("get cleared: %v", err)
+	}
+
+	if cleared.Chromecast.BoardIntroDuration != nil {
+		t.Errorf("cleared BoardIntroDuration = %v, want nil", *cleared.Chromecast.BoardIntroDuration)
+	}
+}
