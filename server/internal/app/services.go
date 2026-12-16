@@ -95,7 +95,7 @@ func NewServices(
 				Presets:      cfg.BoardPresets,
 			},
 		),
-		Alarm: NewAlarmService(cfg.AlarmRepository),
+		Alarm: NewAlarmService(cfg.AlarmRepository, cfg.BoardPresets),
 	}
 
 	weatherClient := NewWeatherService(cfg.Location.Latitude, cfg.Location.Longitude)

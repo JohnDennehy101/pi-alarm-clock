@@ -43,6 +43,7 @@ func TestPrewarmAlarmBoardEncodesCeremonyClips(t *testing.T) {
 		context.Background(),
 		sessionStart,
 		"",
+		"",
 		"advent-intro",
 	)
 
@@ -53,7 +54,7 @@ func TestPrewarmAlarmBoardEncodesCeremonyClips(t *testing.T) {
 	waitForInvocations(t, encoder, 2)
 
 	// A second prewarm of the same session hits the cache.
-	board.PrewarmAlarmBoard(context.Background(), sessionStart, "", "advent-intro")
+	board.PrewarmAlarmBoard(context.Background(), sessionStart, "", "", "advent-intro")
 
 	time.Sleep(100 * time.Millisecond)
 
@@ -72,6 +73,7 @@ func TestPrewarmAlarmBoardSkipsWhenVideoUnavailable(t *testing.T) {
 	board.PrewarmAlarmBoard(
 		context.Background(),
 		time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC),
+		"",
 		"",
 		"advent-intro",
 	)

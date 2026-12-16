@@ -28,7 +28,7 @@
       protected from update and delete, and the settings response
       lists the stored presets with their composition and timing
       segments
-- [ ] 1.3 Split the alarm's board timeline storage: the repository
+- [x] 1.3 Split the alarm's board timeline storage: the repository
       persists `boardTimelinePreset` (a stored preset name or null)
       separately from the custom-order expression, the alarm API
       accepts both with validation (rejecting both set, an unknown

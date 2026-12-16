@@ -265,6 +265,7 @@ type BoardService struct {
 type BoardProvider interface {
 	ResolveTimeline(order string) (*Timeline, error)
 	ResolveTimelineForCast(order, intro string) (*Timeline, error)
+	ResolvePresetTimelineForCast(preset, intro string) (*Timeline, error)
 	BoardURLForTimeline(context.Context, BoardRenderRequest, string) (string, error)
 	BoardVideoURLForTimeline(context.Context, BoardRenderRequest) (string, error)
 	PrewarmVideoForTimeline(context.Context, BoardRenderRequest) error
@@ -331,6 +332,49 @@ func (b *BoardService) ResolveTimelineForCast(order, intro string) (*Timeline, e
 	}
 
 	return catalog.ResolveForCast(order, intro)
+}
+
+// ResolvePresetTimelineForCast resolves an alarm's stored preset
+// reference: the preset's composition is read from the board_presets
+// table and parsed as a timeline expression, so the cast follows the
+// preset the reference names without name-matching an order expression.
+// The intro keeps its expression semantics, including preset name
+// matching.
+func (b *BoardService) ResolvePresetTimelineForCast(preset, intro string) (*Timeline, error) {
+	b.mu.Lock()
+	catalog := b.catalog
+	store := b.presets
+	b.mu.Unlock()
+
+	normalizedName, err := normalizePresetName(strings.TrimSpace(preset))
+	if err != nil {
+		return nil, err
+	}
+
+	if store == nil {
+		return nil, fmt.Errorf("board preset store is not configured")
+	}
+
+	row, err := store.Get(normalizedName)
+	if err != nil {
+		return nil, err
+	}
+
+	if catalog == nil {
+		catalog = DefaultTimelineCatalog()
+	}
+
+	entries, err := entriesFromStrings(strings.Split(row.Composition, ","))
+	if err != nil {
+		return nil, fmt.Errorf("preset %q: parsing composition: %w", row.Name, err)
+	}
+
+	introEntries, err := catalog.introFromExpression(intro)
+	if err != nil {
+		return nil, fmt.Errorf("board intro %q: %w", intro, err)
+	}
+
+	return catalog.build(entries, introEntries)
 }
 
 func (b *BoardService) setRenderer(renderer *display.BoardRenderer) {

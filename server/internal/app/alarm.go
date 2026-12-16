@@ -2,20 +2,32 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 )
 
 type AlarmService struct {
 	repository alarm.Repository
+	presets    boardPresetStore
 }
 
-func NewAlarmService(repository alarm.Repository) *AlarmService {
+// boardPresetStore looks up stored board presets by name. The alarm
+// service uses it to reject unknown board timeline preset references
+// before the database's foreign key would refuse the write with an
+// opaque error. A nil store skips the check.
+type boardPresetStore interface {
+	Get(name string) (database.BoardPreset, error)
+}
+
+func NewAlarmService(repository alarm.Repository, presets boardPresetStore) *AlarmService {
 	return &AlarmService{
 		repository: repository,
+		presets:    presets,
 	}
 }
 
@@ -24,6 +36,10 @@ func (s *AlarmService) Create(
 	a *alarm.Alarm,
 ) error {
 	if err := validateAlarm(a); err != nil {
+		return err
+	}
+
+	if err := s.validateBoardTimelinePreset(a); err != nil {
 		return err
 	}
 
@@ -60,6 +76,10 @@ func (s *AlarmService) Update(
 	}
 
 	if err := validateAlarm(a); err != nil {
+		return err
+	}
+
+	if err := s.validateBoardTimelinePreset(a); err != nil {
 		return err
 	}
 
@@ -385,7 +405,42 @@ func validateChromecastText(settings alarm.ChromecastSettings) error {
 		return err
 	}
 
+	if strings.TrimSpace(settings.BoardTimeline) != "" &&
+		strings.TrimSpace(settings.BoardTimelinePreset) != "" {
+		return fmt.Errorf(
+			"Chromecast board timeline preset and custom board timeline cannot both be set",
+		)
+	}
+
 	return validateSingleLineField(settings.BoardIntro, 200, "Chromecast board intro")
+}
+
+// validateBoardTimelinePreset checks the alarm's preset reference
+// against the stored presets, naming the field when the name is
+// unknown, so a bad reference fails at save instead of casting a stale
+// or default timeline.
+func (s *AlarmService) validateBoardTimelinePreset(a *alarm.Alarm) error {
+	if !a.Chromecast.Enabled {
+		return nil
+	}
+
+	preset := strings.TrimSpace(a.Chromecast.BoardTimelinePreset)
+	if preset == "" || s.presets == nil {
+		return nil
+	}
+
+	if _, err := s.presets.Get(preset); err != nil {
+		if errors.Is(err, database.ErrBoardPresetNotFound) {
+			return fmt.Errorf(
+				"Chromecast board timeline preset %q is unknown",
+				preset,
+			)
+		}
+
+		return fmt.Errorf("Chromecast board timeline preset: %w", err)
+	}
+
+	return nil
 }
 
 func validateSingleLineField(val string, maxLen int, label string) error {

@@ -256,3 +256,123 @@ func TestSonosEnabledRepoRoundTrip(t *testing.T) {
 		t.Errorf("updated Sonos.Enabled = false, want true: %+v", updated.Sonos)
 	}
 }
+
+func TestChromecastBoardTimelinePresetRepoRoundTrip(t *testing.T) {
+	ctx := context.Background()
+
+	db, err := New(ctx, t.TempDir())
+	if err != nil {
+		t.Fatalf("db: %v", err)
+	}
+	defer db.Close()
+
+	// The migrations seed the built-in presets; a user preset goes
+	// through the preset repository.
+	if err := db.BoardPresetRepository.Create("morning", "weather,bus.map"); err != nil {
+		t.Fatalf("creating preset: %v", err)
+	}
+
+	a := &alarm.Alarm{
+		Name:    "preset board",
+		Time:    "07:00",
+		Enabled: true,
+		Days:    []alarm.Weekday{alarm.Monday},
+		Chromecast: alarm.ChromecastSettings{
+			Enabled:             true,
+			DeviceID:            "cast-uuid",
+			BoardTimelinePreset: "morning",
+		},
+	}
+
+	if err := db.AlarmRepository.Create(ctx, a); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	got, err := db.AlarmRepository.Get(ctx, a.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+
+	if got.Chromecast.BoardTimelinePreset != "morning" {
+		t.Errorf("BoardTimelinePreset = %q, want %q", got.Chromecast.BoardTimelinePreset, "morning")
+	}
+
+	if got.Chromecast.BoardTimeline != "" {
+		t.Errorf("BoardTimeline = %q, want empty", got.Chromecast.BoardTimeline)
+	}
+
+	// A padded reference stores trimmed, matching the cast path's
+	// lookup, so the foreign key never sees a padded name.
+	padded := &alarm.Alarm{
+		Name:    "padded preset board",
+		Time:    "07:05",
+		Enabled: true,
+		Days:    []alarm.Weekday{alarm.Monday},
+		Chromecast: alarm.ChromecastSettings{
+			Enabled:             true,
+			DeviceID:            "cast-uuid",
+			BoardTimelinePreset: " morning ",
+		},
+	}
+
+	if err := db.AlarmRepository.Create(ctx, padded); err != nil {
+		t.Fatalf("create padded: %v", err)
+	}
+
+	paddedGot, err := db.AlarmRepository.Get(ctx, padded.ID)
+	if err != nil {
+		t.Fatalf("get padded: %v", err)
+	}
+
+	if paddedGot.Chromecast.BoardTimelinePreset != "morning" {
+		t.Errorf("padded BoardTimelinePreset = %q, want %q", paddedGot.Chromecast.BoardTimelinePreset, "morning")
+	}
+
+	// Switching to a custom order clears the reference.
+	got.Chromecast.BoardTimelinePreset = ""
+	got.Chromecast.BoardTimeline = "weather:30s,bus.map"
+
+	if err := db.AlarmRepository.Update(ctx, got); err != nil {
+		t.Fatalf("update to custom order: %v", err)
+	}
+
+	custom, err := db.AlarmRepository.Get(ctx, got.ID)
+	if err != nil {
+		t.Fatalf("get custom: %v", err)
+	}
+
+	if custom.Chromecast.BoardTimeline != "weather:30s,bus.map" {
+		t.Errorf("BoardTimeline = %q, want %q", custom.Chromecast.BoardTimeline, "weather:30s,bus.map")
+	}
+
+	if custom.Chromecast.BoardTimelinePreset != "" {
+		t.Errorf("BoardTimelinePreset = %q, want empty", custom.Chromecast.BoardTimelinePreset)
+	}
+
+	list, err := db.AlarmRepository.List(ctx)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("list with a NULL preset reference: %v %d", err, len(list))
+	}
+
+	// Switching back stores the reference again; a seeded built-in is a
+	// valid target.
+	custom.Chromecast.BoardTimeline = ""
+	custom.Chromecast.BoardTimelinePreset = "bus-focus"
+
+	if err := db.AlarmRepository.Update(ctx, custom); err != nil {
+		t.Fatalf("update to preset: %v", err)
+	}
+
+	repointed, err := db.AlarmRepository.Get(ctx, custom.ID)
+	if err != nil {
+		t.Fatalf("get repointed: %v", err)
+	}
+
+	if repointed.Chromecast.BoardTimelinePreset != "bus-focus" {
+		t.Errorf("BoardTimelinePreset = %q, want %q", repointed.Chromecast.BoardTimelinePreset, "bus-focus")
+	}
+
+	if repointed.Chromecast.BoardTimeline != "" {
+		t.Errorf("BoardTimeline = %q, want empty", repointed.Chromecast.BoardTimeline)
+	}
+}

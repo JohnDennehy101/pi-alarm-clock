@@ -112,6 +112,7 @@ func (e *AlarmExecutor) StartBoardDisplay(
 			a.Chromecast.DeviceID,
 			a.Chromecast.DisplayDurationMinutes,
 			"",
+			a.Chromecast.BoardTimelinePreset,
 			a.Chromecast.BoardTimeline,
 			a.Chromecast.BoardIntro,
 			time.Time{},

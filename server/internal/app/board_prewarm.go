@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
@@ -98,6 +99,7 @@ func (p *BoardPrewarmer) prewarm(ctx context.Context, now time.Time) {
 			p.board.PrewarmAlarmBoard(
 				ctx,
 				sessionStart,
+				a.Chromecast.BoardTimelinePreset,
 				a.Chromecast.BoardTimeline,
 				a.Chromecast.BoardIntro,
 			)
@@ -119,24 +121,41 @@ func (p *BoardPrewarmer) prewarm(ctx context.Context, now time.Time) {
 func (b *BoardService) PrewarmAlarmBoard(
 	ctx context.Context,
 	sessionStart time.Time,
-	order, intro string,
+	preset, order, intro string,
 ) {
 	if !b.VideoEnabled() {
 		return
 	}
 
-	timeline, err := b.ResolveTimelineForCast(order, intro)
+	timeline, err := b.resolveAlarmTimeline(preset, order, intro)
 	if err != nil {
-		log.Printf("Board prewarm: timeline %q + intro %q invalid: %v", order, intro, err)
+		log.Printf(
+			"Board prewarm: board preset %q, timeline %q + intro %q invalid: %v",
+			preset,
+			order,
+			intro,
+			err,
+		)
 
-		if timeline, err = b.ResolveTimelineForCast(order, ""); err != nil {
-			if timeline, err = b.ResolveTimelineForCast("", ""); err != nil {
+		if timeline, err = b.resolveAlarmTimeline(preset, order, ""); err != nil {
+			if timeline, err = b.resolveAlarmTimeline("", "", ""); err != nil {
 				return
 			}
 		}
 	}
 
 	b.prewarmTimelineCycle(ctx, sessionStart, timeline)
+}
+
+// resolveAlarmTimeline resolves an alarm's board selection: a preset
+// reference resolves through the preset store; without one, the order
+// expression resolves as before.
+func (b *BoardService) resolveAlarmTimeline(preset, order, intro string) (*Timeline, error) {
+	if strings.TrimSpace(preset) != "" {
+		return b.ResolvePresetTimelineForCast(preset, intro)
+	}
+
+	return b.ResolveTimelineForCast(order, intro)
 }
 
 func (b *BoardService) prewarmTimelineCycle(

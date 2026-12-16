@@ -211,7 +211,7 @@ func (s *ChromecastService) CastBoard(
 	intro string,
 	sessionStart time.Time,
 ) error {
-	timeline, err := s.timelineFor(order, intro)
+	timeline, err := s.timelineFor("", order, intro)
 	if err != nil {
 		return err
 	}
@@ -259,11 +259,16 @@ func (s *ChromecastService) CastBoard(
 	return nil
 }
 
+// RunBoardCast casts an alarm's board session. The board selection is
+// the alarm's stored preset reference (resolved through the preset
+// store) or, when no reference is set, its custom-order expression;
+// exactly one is set.
 func (s *ChromecastService) RunBoardCast(
 	ctx context.Context,
 	deviceID string,
 	windowMinutes int,
 	stopNumber string,
+	preset string,
 	order string,
 	intro string,
 	sessionStart time.Time,
@@ -272,23 +277,25 @@ func (s *ChromecastService) RunBoardCast(
 		windowMinutes = chromecastDefaultDisplayDurationMinutes
 	}
 
-	timeline, err := s.timelineFor(order, intro)
+	timeline, err := s.timelineFor(preset, order, intro)
 	if err != nil {
 		log.Printf(
-			"Chromecast: board timeline %q or intro %q invalid, adapting: %v",
+			"Chromecast: board preset %q, timeline %q or intro %q invalid, adapting: %v",
+			preset,
 			order,
 			intro,
 			err,
 		)
 
-		if timeline, err = s.timelineFor(order, ""); err != nil {
+		if timeline, err = s.timelineFor(preset, order, ""); err != nil {
 			log.Printf(
-				"Chromecast: board timeline %q invalid, using default: %v",
+				"Chromecast: board preset %q or timeline %q invalid, using default: %v",
+				preset,
 				order,
 				err,
 			)
 
-			if timeline, err = s.timelineFor("", ""); err != nil {
+			if timeline, err = s.timelineFor("", "", ""); err != nil {
 				return err
 			}
 		}
@@ -321,13 +328,20 @@ func (s *ChromecastService) RunBoardCast(
 	)
 }
 
-func (s *ChromecastService) timelineFor(order, intro string) (*Timeline, error) {
+// timelineFor resolves an alarm's board selection for casting: a
+// preset reference resolves through the preset store directly; without
+// one, the order expression resolves as before.
+func (s *ChromecastService) timelineFor(preset, order, intro string) (*Timeline, error) {
 	s.mu.Lock()
 	provider := s.boardProvider
 	s.mu.Unlock()
 
 	if provider == nil {
 		return nil, fmt.Errorf("board provider is not configured")
+	}
+
+	if strings.TrimSpace(preset) != "" {
+		return provider.ResolvePresetTimelineForCast(preset, intro)
 	}
 
 	return provider.ResolveTimelineForCast(order, intro)
