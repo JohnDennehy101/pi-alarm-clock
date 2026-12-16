@@ -137,6 +137,7 @@ Future<AlarmEditorController> _pumpSheet(
   Object? presetError,
   Object? timelineError,
   String boardTimeline = '',
+  String boardIntro = '',
   int displayOffset = 0,
   int displayDuration = 0,
 }) async {
@@ -148,6 +149,7 @@ Future<AlarmEditorController> _pumpSheet(
         ..setSonosGroup('group-1')
         ..setRadioStation('radio-uri', 'Radio')
         ..setChromecastBoardTimeline(boardTimeline)
+        ..setChromecastBoardIntro(boardIntro)
         ..setChromecastDisplayOffsetMinutes(displayOffset)
         ..setChromecastDisplayDurationMinutes(displayDuration);
 
@@ -256,6 +258,7 @@ Future<void> _removeSegment(WidgetTester tester, String segment) async {
 const _deviceDropdown = 'Chromecast device';
 const _presetDropdown = 'Board timeline preset';
 const _timelineField = 'Board timeline';
+const _introDropdown = 'Board intro';
 const _offsetDropdown = 'Display offset (minutes)';
 const _durationDropdown = 'Display duration (minutes)';
 
@@ -301,18 +304,99 @@ void main() {
     expect(editor.selectedChromecastDeviceId, 'device-2');
   });
 
-  testWidgets('text edits update the editor state', (tester) async {
+  testWidgets('choosing None saves an empty intro', (tester) async {
+    final editor = await _pumpSheet(tester, boardIntro: 'Sunrise');
+
+    await _toggleService(tester);
+
+    expect(_dropdownValue(tester, _introDropdown), 'Sunrise');
+
+    await _openDropdown(tester, _introDropdown);
+    await tester.tap(find.text('None').last);
+    await tester.pumpAndSettle();
+
+    expect(editor.chromecastBoardIntro, '');
+    expect(editor.buildAlarm().chromecast.boardIntro, '');
+
+    // Reloading with the empty intro reselects "None".
+    await _pumpSheet(tester);
+    await _toggleService(tester);
+    expect(_dropdownValue(tester, _introDropdown), '');
+  });
+
+  testWidgets('choosing a preset or view saves its name and reloads selected', (
+    tester,
+  ) async {
     final editor = await _pumpSheet(tester);
 
     await _toggleService(tester);
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Board intro'),
-      'Good morning',
-    );
+    await _openDropdown(tester, _introDropdown);
+    await tester.tap(find.text('Interleaved').last);
     await tester.pumpAndSettle();
-    expect(editor.chromecastBoardIntro, 'Good morning');
+    expect(editor.chromecastBoardIntro, 'Interleaved');
+
+    await _openDropdown(tester, _introDropdown);
+    await tester.tap(find.text('map').last);
+    await tester.pumpAndSettle();
+    expect(editor.chromecastBoardIntro, 'map');
+    expect(editor.buildAlarm().chromecast.boardIntro, 'map');
+
+    await _pumpSheet(tester, boardIntro: 'map');
+    await _toggleService(tester);
+    expect(_dropdownValue(tester, _introDropdown), 'map');
   });
+
+  testWidgets(
+    'a stored multi-view intro appears as its own entry and round-trips '
+    'unchanged',
+    (tester) async {
+      final editor = await _pumpSheet(
+        tester,
+        boardIntro: 'board.weather,board.bus',
+      );
+
+      await _toggleService(tester);
+
+      expect(_dropdownValue(tester, _introDropdown), 'board.weather,board.bus');
+
+      // The unmatched expression is offered as its own entry.
+      await _openDropdown(tester, _introDropdown);
+      expect(find.text('board.weather,board.bus'), findsNWidgets(2));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      expect(
+        editor.buildAlarm().chromecast.boardIntro,
+        'board.weather,board.bus',
+      );
+    },
+  );
+
+  testWidgets(
+    'a failed options load retains and saves back the stored intro with '
+    'the failure shown',
+    (tester) async {
+      final editor = await _pumpSheet(
+        tester,
+        boardIntro: 'weather,bus.map',
+        presetError: const HttpException('503'),
+        timelineError: const HttpException('503'),
+      );
+
+      await _toggleService(tester);
+
+      // Retry twice in the timeline section (presets, then the picker's
+      // catalog) and twice in the intro field, each explaining the
+      // failure where it matters.
+      expect(find.text('Retry'), findsNWidgets(4));
+
+      // With no options loaded, the stored intro is its own entry and
+      // saves back unchanged.
+      expect(_dropdownValue(tester, _introDropdown), 'weather,bus.map');
+      expect(editor.buildAlarm().chromecast.boardIntro, 'weather,bus.map');
+    },
+  );
 
   testWidgets(
     'choosing offered minute options stores them and reloads selected',
@@ -639,7 +723,9 @@ void main() {
 
     await _toggleService(tester);
 
-    expect(find.text('Retry'), findsOneWidget);
+    // Retry in the timeline section and in the intro field, each of
+    // which explains the failure where it matters.
+    expect(find.text('Retry'), findsNWidgets(2));
     expect(find.text(_presetDropdown), findsNothing);
 
     await _addView(tester, 'board.bus');
@@ -658,7 +744,9 @@ void main() {
 
     await _toggleService(tester);
 
-    expect(find.text('Retry'), findsOneWidget);
+    // Retry in the picker and in the intro field, each of which
+    // explains the failure where it matters.
+    expect(find.text('Retry'), findsNWidgets(2));
     // No views can be added while the catalog is unavailable.
     expect(find.text('Add view…'), findsNothing);
 
@@ -698,10 +786,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await _addView(tester, 'board.weather');
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Board intro'),
-      'Good morning',
-    );
+    await _openDropdown(tester, _introDropdown);
+    await tester.tap(find.text('Sunrise').last);
     await tester.pumpAndSettle();
 
     await _toggleService(tester);

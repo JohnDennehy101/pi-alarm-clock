@@ -56,7 +56,7 @@
 
 ## 4. Guided board intro
 
-- [ ] 4.1 Replace the board intro free-text field with a dropdown
+- [x] 4.1 Replace the board intro free-text field with a dropdown
       offering "None", the loaded preset names, and the loaded view
       names: an exact match selects that entry, an unmatched stored
       value appears as its own selected entry, and saving stores the

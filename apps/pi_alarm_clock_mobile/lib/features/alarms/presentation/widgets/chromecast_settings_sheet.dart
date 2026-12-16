@@ -130,14 +130,7 @@ class ChromecastSettingsSheet extends StatelessWidget {
 
             const SizedBox(height: 16),
 
-            TextFormField(
-              initialValue: editor.chromecastBoardIntro,
-              decoration: const InputDecoration(
-                labelText: 'Board intro',
-                border: OutlineInputBorder(),
-              ),
-              onChanged: editor.setChromecastBoardIntro,
-            ),
+            _boardIntroOptions(editor, controller),
           ],
         ],
       ],
@@ -210,6 +203,70 @@ class ChromecastSettingsSheet extends StatelessWidget {
           const SizedBox(height: 16),
           _boardTimelinePicker(editor, controller),
         ],
+      ],
+    );
+  }
+
+  /// The intro picker: "None", the loaded preset names, and the
+  /// loaded view names, each stored as the entry's own string (empty
+  /// for "None"). A stored intro equal to an entry selects it; anything
+  /// else gets its own entry holding the raw value, so an unmatched
+  /// expression stays selected and saves back unchanged.
+  Widget _boardIntroOptions(
+    AlarmEditorController editor,
+    DeviceOptionsController controller,
+  ) {
+    if (controller.isLoadingBoardPresets || controller.isLoadingBoardViews) {
+      return const LoadingIndicator();
+    }
+
+    final presetError = controller.boardPresetsError;
+    final viewError = controller.boardViewsError;
+
+    // Presets first, then views, deduplicated: a name in both lists
+    // resolves to the same stored string, so a collision cannot change
+    // behavior either way.
+    final options = <String>{
+      ...controller.boardPresets.map((preset) => preset.name),
+      ...controller.boardViews,
+    }.toList();
+
+    final stored = editor.chromecastBoardIntro;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (presetError != null)
+          InlineError(
+            message: presetError,
+            onRetry: () => controller.loadBoardPresets(force: true),
+          ),
+        if (viewError != null)
+          InlineError(
+            message: viewError,
+            onRetry: () => controller.loadBoardViews(force: true),
+          ),
+        if (presetError != null || viewError != null)
+          const SizedBox(height: 16),
+        DropdownButtonFormField<String>(
+          initialValue: stored,
+          decoration: const InputDecoration(
+            labelText: 'Board intro',
+            border: OutlineInputBorder(),
+          ),
+          items: [
+            const DropdownMenuItem<String>(value: '', child: Text('None')),
+            for (final option in options)
+              DropdownMenuItem<String>(value: option, child: Text(option)),
+            // A stored intro matching no entry still has to be the
+            // selected value, so it gets its own entry.
+            if (stored.isNotEmpty && !options.contains(stored))
+              DropdownMenuItem<String>(value: stored, child: Text(stored)),
+          ],
+          onChanged: (value) {
+            if (value != null) editor.setChromecastBoardIntro(value);
+          },
+        ),
       ],
     );
   }
