@@ -134,7 +134,7 @@ func TestChromecastTimelineForCastResolvesPresetReference(t *testing.T) {
 	// "morning" is not a catalog preset, so the cast follows the stored
 	// reference's composition directly rather than name-matching an
 	// order expression.
-	timeline, err := cast.timelineFor("morning", "", "")
+	timeline, err := cast.timelineFor("morning", "", "", nil)
 	if err != nil {
 		t.Fatalf("timelineFor(preset): %v", err)
 	}
@@ -148,7 +148,7 @@ func TestChromecastTimelineForCastResolvesPresetReference(t *testing.T) {
 
 	// An unknown reference fails instead of silently casting the default;
 	// the cast path adapts to a default timeline itself.
-	if _, err := cast.timelineFor("no-such-preset", "", ""); err == nil {
+	if _, err := cast.timelineFor("no-such-preset", "", "", nil); err == nil {
 		t.Fatal("timelineFor(unknown preset) = nil, want error")
 	}
 }
@@ -191,6 +191,7 @@ func TestMigratedPresetAlarmCastsItsPreset(t *testing.T) {
 		got.Chromecast.BoardTimelinePreset,
 		got.Chromecast.BoardTimeline,
 		got.Chromecast.BoardIntro,
+		nil,
 	)
 	if err != nil {
 		t.Fatalf("timelineFor(migrated alarm): %v", err)

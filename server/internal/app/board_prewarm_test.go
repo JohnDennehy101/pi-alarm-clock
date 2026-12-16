@@ -45,6 +45,7 @@ func TestPrewarmAlarmBoardEncodesCeremonyClips(t *testing.T) {
 		"",
 		"",
 		"advent-intro",
+		nil,
 	)
 
 	encoder := board.video.encoder.(*fakeStoryboardEncoder)
@@ -54,7 +55,7 @@ func TestPrewarmAlarmBoardEncodesCeremonyClips(t *testing.T) {
 	waitForInvocations(t, encoder, 2)
 
 	// A second prewarm of the same session hits the cache.
-	board.PrewarmAlarmBoard(context.Background(), sessionStart, "", "", "advent-intro")
+	board.PrewarmAlarmBoard(context.Background(), sessionStart, "", "", "advent-intro", nil)
 
 	time.Sleep(100 * time.Millisecond)
 
@@ -76,6 +77,7 @@ func TestPrewarmAlarmBoardSkipsWhenVideoUnavailable(t *testing.T) {
 		"",
 		"",
 		"advent-intro",
+		nil,
 	)
 
 	encoder := board.video.encoder.(*fakeStoryboardEncoder)
@@ -141,7 +143,7 @@ func TestBoardPrewarmerPrewarmsUpcomingAlarm(t *testing.T) {
 func TestAdventIntroPresetContainsCeremony(t *testing.T) {
 	catalog := DefaultTimelineCatalog()
 
-	timeline, err := catalog.ResolveForCast("default", "advent-intro")
+	timeline, err := catalog.ResolveForCast("default", "advent-intro", nil)
 	if err != nil {
 		t.Fatalf("resolving advent-intro: %v", err)
 	}

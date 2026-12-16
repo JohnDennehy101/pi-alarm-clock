@@ -115,6 +115,7 @@ func (e *AlarmExecutor) StartBoardDisplay(
 			a.Chromecast.BoardTimelinePreset,
 			a.Chromecast.BoardTimeline,
 			a.Chromecast.BoardIntro,
+			boardIntroDuration(a.Chromecast),
 			time.Time{},
 		); err != nil {
 			log.Printf(

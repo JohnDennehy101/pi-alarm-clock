@@ -79,7 +79,7 @@
       validation tests: unset round-trips as null, set values
       round-trip, and out-of-range values are rejected with the
       field named
-- [ ] 4.2 Apply the intro duration when a cast timeline resolves:
+- [x] 4.2 Apply the intro duration when a cast timeline resolves:
       when set, the resolved intro steps' durations are scaled so
       the intro totals the chosen duration (a single-view intro
       plays exactly that long); when unset, the resolved views'

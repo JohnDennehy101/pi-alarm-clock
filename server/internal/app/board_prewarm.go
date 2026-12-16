@@ -102,6 +102,7 @@ func (p *BoardPrewarmer) prewarm(ctx context.Context, now time.Time) {
 				a.Chromecast.BoardTimelinePreset,
 				a.Chromecast.BoardTimeline,
 				a.Chromecast.BoardIntro,
+				boardIntroDuration(a.Chromecast),
 			)
 
 			next, ok := scheduler.NextOccurrence(
@@ -122,12 +123,13 @@ func (b *BoardService) PrewarmAlarmBoard(
 	ctx context.Context,
 	sessionStart time.Time,
 	preset, order, intro string,
+	introDuration *time.Duration,
 ) {
 	if !b.VideoEnabled() {
 		return
 	}
 
-	timeline, err := b.resolveAlarmTimeline(preset, order, intro)
+	timeline, err := b.resolveAlarmTimeline(preset, order, intro, introDuration)
 	if err != nil {
 		log.Printf(
 			"Board prewarm: board preset %q, timeline %q + intro %q invalid: %v",
@@ -137,8 +139,8 @@ func (b *BoardService) PrewarmAlarmBoard(
 			err,
 		)
 
-		if timeline, err = b.resolveAlarmTimeline(preset, order, ""); err != nil {
-			if timeline, err = b.resolveAlarmTimeline("", "", ""); err != nil {
+		if timeline, err = b.resolveAlarmTimeline(preset, order, "", nil); err != nil {
+			if timeline, err = b.resolveAlarmTimeline("", "", "", nil); err != nil {
 				return
 			}
 		}
@@ -150,12 +152,15 @@ func (b *BoardService) PrewarmAlarmBoard(
 // resolveAlarmTimeline resolves an alarm's board selection: a preset
 // reference resolves through the preset store; without one, the order
 // expression resolves as before.
-func (b *BoardService) resolveAlarmTimeline(preset, order, intro string) (*Timeline, error) {
+func (b *BoardService) resolveAlarmTimeline(
+	preset, order, intro string,
+	introDuration *time.Duration,
+) (*Timeline, error) {
 	if strings.TrimSpace(preset) != "" {
-		return b.ResolvePresetTimelineForCast(preset, intro)
+		return b.ResolvePresetTimelineForCast(preset, intro, introDuration)
 	}
 
-	return b.ResolveTimelineForCast(order, intro)
+	return b.ResolveTimelineForCast(order, intro, introDuration)
 }
 
 func (b *BoardService) prewarmTimelineCycle(

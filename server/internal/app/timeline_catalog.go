@@ -826,7 +826,14 @@ func (c *TimelineCatalog) Resolve(order string) (*Timeline, error) {
 	return c.build(entries, c.intro)
 }
 
-func (c *TimelineCatalog) ResolveForCast(order, intro string) (*Timeline, error) {
+// ResolveForCast resolves an alarm's cast board selection: the order
+// expression and the per-alarm intro expression, plus an optional
+// intro duration that rescales the resolved intro steps so the intro
+// totals it.
+func (c *TimelineCatalog) ResolveForCast(
+	order, intro string,
+	introDuration *time.Duration,
+) (*Timeline, error) {
 	entries, err := c.orderEntries(order)
 	if err != nil {
 		return nil, err
@@ -837,5 +844,16 @@ func (c *TimelineCatalog) ResolveForCast(order, intro string) (*Timeline, error)
 		return nil, fmt.Errorf("board intro %q: %w", intro, err)
 	}
 
-	return c.build(entries, introEntries)
+	timeline, err := c.build(entries, introEntries)
+	if err != nil {
+		return nil, err
+	}
+
+	if introDuration != nil {
+		if err := timeline.scaleIntroToDuration(*introDuration); err != nil {
+			return nil, err
+		}
+	}
+
+	return timeline, nil
 }

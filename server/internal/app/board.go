@@ -264,8 +264,8 @@ type BoardService struct {
 
 type BoardProvider interface {
 	ResolveTimeline(order string) (*Timeline, error)
-	ResolveTimelineForCast(order, intro string) (*Timeline, error)
-	ResolvePresetTimelineForCast(preset, intro string) (*Timeline, error)
+	ResolveTimelineForCast(order, intro string, introDuration *time.Duration) (*Timeline, error)
+	ResolvePresetTimelineForCast(preset, intro string, introDuration *time.Duration) (*Timeline, error)
 	BoardURLForTimeline(context.Context, BoardRenderRequest, string) (string, error)
 	BoardVideoURLForTimeline(context.Context, BoardRenderRequest) (string, error)
 	PrewarmVideoForTimeline(context.Context, BoardRenderRequest) error
@@ -314,7 +314,10 @@ func (b *BoardService) ResolveTimeline(order string) (*Timeline, error) {
 	return catalog.Resolve(order)
 }
 
-func (b *BoardService) ResolveTimelineForCast(order, intro string) (*Timeline, error) {
+func (b *BoardService) ResolveTimelineForCast(
+	order, intro string,
+	introDuration *time.Duration,
+) (*Timeline, error) {
 	b.mu.Lock()
 	catalog := b.catalog
 	timeline := b.timeline
@@ -331,7 +334,7 @@ func (b *BoardService) ResolveTimelineForCast(order, intro string) (*Timeline, e
 		catalog = DefaultTimelineCatalog()
 	}
 
-	return catalog.ResolveForCast(order, intro)
+	return catalog.ResolveForCast(order, intro, introDuration)
 }
 
 // ResolvePresetTimelineForCast resolves an alarm's stored preset
@@ -339,8 +342,12 @@ func (b *BoardService) ResolveTimelineForCast(order, intro string) (*Timeline, e
 // table and parsed as a timeline expression, so the cast follows the
 // preset the reference names without name-matching an order expression.
 // The intro keeps its expression semantics, including preset name
-// matching.
-func (b *BoardService) ResolvePresetTimelineForCast(preset, intro string) (*Timeline, error) {
+// matching, and an optional intro duration rescales the resolved intro
+// steps so the intro totals it.
+func (b *BoardService) ResolvePresetTimelineForCast(
+	preset, intro string,
+	introDuration *time.Duration,
+) (*Timeline, error) {
 	b.mu.Lock()
 	catalog := b.catalog
 	store := b.presets
@@ -374,7 +381,18 @@ func (b *BoardService) ResolvePresetTimelineForCast(preset, intro string) (*Time
 		return nil, fmt.Errorf("board intro %q: %w", intro, err)
 	}
 
-	return catalog.build(entries, introEntries)
+	timeline, err := catalog.build(entries, introEntries)
+	if err != nil {
+		return nil, err
+	}
+
+	if introDuration != nil {
+		if err := timeline.scaleIntroToDuration(*introDuration); err != nil {
+			return nil, err
+		}
+	}
+
+	return timeline, nil
 }
 
 func (b *BoardService) setRenderer(renderer *display.BoardRenderer) {

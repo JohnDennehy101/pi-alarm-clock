@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecast"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
@@ -211,7 +212,7 @@ func (s *ChromecastService) CastBoard(
 	intro string,
 	sessionStart time.Time,
 ) error {
-	timeline, err := s.timelineFor("", order, intro)
+	timeline, err := s.timelineFor("", order, intro, nil)
 	if err != nil {
 		return err
 	}
@@ -262,7 +263,8 @@ func (s *ChromecastService) CastBoard(
 // RunBoardCast casts an alarm's board session. The board selection is
 // the alarm's stored preset reference (resolved through the preset
 // store) or, when no reference is set, its custom-order expression;
-// exactly one is set.
+// exactly one is set. introDuration, when set, rescales the resolved
+// intro steps so the intro totals it.
 func (s *ChromecastService) RunBoardCast(
 	ctx context.Context,
 	deviceID string,
@@ -271,13 +273,14 @@ func (s *ChromecastService) RunBoardCast(
 	preset string,
 	order string,
 	intro string,
+	introDuration *time.Duration,
 	sessionStart time.Time,
 ) error {
 	if windowMinutes <= 0 {
 		windowMinutes = chromecastDefaultDisplayDurationMinutes
 	}
 
-	timeline, err := s.timelineFor(preset, order, intro)
+	timeline, err := s.timelineFor(preset, order, intro, introDuration)
 	if err != nil {
 		log.Printf(
 			"Chromecast: board preset %q, timeline %q or intro %q invalid, adapting: %v",
@@ -287,7 +290,7 @@ func (s *ChromecastService) RunBoardCast(
 			err,
 		)
 
-		if timeline, err = s.timelineFor(preset, order, ""); err != nil {
+		if timeline, err = s.timelineFor(preset, order, "", nil); err != nil {
 			log.Printf(
 				"Chromecast: board preset %q or timeline %q invalid, using default: %v",
 				preset,
@@ -295,7 +298,7 @@ func (s *ChromecastService) RunBoardCast(
 				err,
 			)
 
-			if timeline, err = s.timelineFor("", "", ""); err != nil {
+			if timeline, err = s.timelineFor("", "", "", nil); err != nil {
 				return err
 			}
 		}
@@ -331,7 +334,10 @@ func (s *ChromecastService) RunBoardCast(
 // timelineFor resolves an alarm's board selection for casting: a
 // preset reference resolves through the preset store directly; without
 // one, the order expression resolves as before.
-func (s *ChromecastService) timelineFor(preset, order, intro string) (*Timeline, error) {
+func (s *ChromecastService) timelineFor(
+	preset, order, intro string,
+	introDuration *time.Duration,
+) (*Timeline, error) {
 	s.mu.Lock()
 	provider := s.boardProvider
 	s.mu.Unlock()
@@ -341,10 +347,22 @@ func (s *ChromecastService) timelineFor(preset, order, intro string) (*Timeline,
 	}
 
 	if strings.TrimSpace(preset) != "" {
-		return provider.ResolvePresetTimelineForCast(preset, intro)
+		return provider.ResolvePresetTimelineForCast(preset, intro, introDuration)
 	}
 
-	return provider.ResolveTimelineForCast(order, intro)
+	return provider.ResolveTimelineForCast(order, intro, introDuration)
+}
+
+// boardIntroDuration converts an alarm's stored intro duration (whole
+// seconds, nullable) to the duration form the timeline resolution takes.
+func boardIntroDuration(settings alarm.ChromecastSettings) *time.Duration {
+	if settings.BoardIntroDuration == nil {
+		return nil
+	}
+
+	seconds := time.Duration(*settings.BoardIntroDuration) * time.Second
+
+	return &seconds
 }
 
 func (s *ChromecastService) refreshBoardCast(
