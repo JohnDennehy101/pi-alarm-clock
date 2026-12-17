@@ -110,7 +110,11 @@ func NewServices(
 
 	weatherClient := NewWeatherService(cfg.Location.Latitude, cfg.Location.Longitude)
 
-	calendar := NewCalendarService(cfg.DataDir)
+	calendar := NewCalendarServiceWithContent(
+		cfg.DataDir,
+		cfg.CalendarRepository,
+		cfg.MediaRepository,
+	)
 	services.Board.SetCalendar(calendar)
 	services.Calendar = calendar
 

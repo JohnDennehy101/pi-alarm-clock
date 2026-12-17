@@ -81,7 +81,7 @@
 
 ## 3. Server: content resolution against the active calendar
 
-- [ ] 3.1 Rework `CalendarService` to resolve content from the
+- [x] 3.1 Rework `CalendarService` to resolve content from the
       repositories instead of the YAML: a date inside the active
       calendar's range resolves pinned entry first, then an existing
       assignment, then a no-repeat shuffle draw from the calendar's

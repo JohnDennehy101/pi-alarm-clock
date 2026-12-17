@@ -19,6 +19,7 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/basemap"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/config"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
@@ -111,7 +112,24 @@ func run(minutes int, stop string, order string, video string, date string) erro
 		},
 	)
 
-	board.SetCalendar(app.NewCalendarService(cfg.DataDir))
+	// Calendar content resolves from the calendar rows, so the preview
+	// opens the same database the API server runs against; without it the
+	// board falls back to its off-season calendar renders.
+	calendar := app.NewCalendarService(cfg.DataDir)
+
+	if db, err := database.New(ctx, cfg.DataDir); err != nil {
+		log.Printf("Calendar content unavailable: %v", err)
+	} else {
+		defer db.Close()
+
+		calendar = app.NewCalendarServiceWithContent(
+			cfg.DataDir,
+			db.CalendarRepository,
+			db.MediaRepository,
+		)
+	}
+
+	board.SetCalendar(calendar)
 
 	var basemapProvider display.BasemapProvider
 	if cfg.MapboxToken != "" {

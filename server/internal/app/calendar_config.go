@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 	"gopkg.in/yaml.v3"
 )
@@ -29,52 +30,35 @@ type calendarThemeConfig struct {
 	Hue        *calendarHueConfig `yaml:"hue"`
 }
 
-type calendarAdventConfig struct {
-	// Active overrides the advent season date range (inclusive). Defaults
-	// to December 1-24, which keeps the real season untouched; setting a
-	// wider range lets the full flow be tested outside December.
-	Active []string `yaml:"active"`
-}
-
 type calendarGridConfig struct {
 	Style string `yaml:"style"`
 }
 
-type calendarImagesConfig struct {
-	Advent string `yaml:"advent"`
-}
-
-type calendarEntryConfig struct {
-	Image   string `yaml:"image"`
-	Message string `yaml:"message"`
-}
-
+// calendarFile is the display-styling section of the calendar config.
+// Content (range, pool, entries, assignments) lives in the calendar
+// repositories; the file's advent, images, and entries sections are no
+// longer read.
 type calendarFile struct {
-	Themes  map[string]calendarThemeConfig `yaml:"themes"`
-	Grid    calendarGridConfig             `yaml:"grid"`
-	Advent  calendarAdventConfig           `yaml:"advent"`
-	Images  calendarImagesConfig           `yaml:"images"`
-	Entries map[string]calendarEntryConfig `yaml:"entries"`
-}
-
-type CalendarEntry struct {
-	Date    string `json:"date"`
-	Image   string `json:"image"`
-	Message string `json:"message"`
+	Themes map[string]calendarThemeConfig `yaml:"themes"`
+	Grid   calendarGridConfig             `yaml:"grid"`
 }
 
 type CalendarService struct {
 	configPath string
-	adventDir  string
 	cacheDir   string
+
+	// calendars and media are the content stores; a nil calendars
+	// service resolves every date to no content.
+	calendars *database.CalendarRepository
+	media     *database.MediaRepository
 
 	mu       sync.Mutex
 	config   *calendarFile
 	modTime  time.Time
 	resolved *resolvedCalendar
 
-	ledgerMu sync.Mutex
-	ledger   *adventLedger
+	// drawMu serialises the pool draw and its assignment recording.
+	drawMu sync.Mutex
 
 	mediaMu   sync.Mutex
 	mediaByID map[string]*mediaEntry
@@ -95,20 +79,37 @@ type backgroundEntry struct {
 }
 
 type resolvedCalendar struct {
-	AdventDir string
 	GridStyle display.CalendarGridStyle
 	Accent    color.RGBA
-	Entries   map[string]calendarEntryConfig
 }
 
+// NewCalendarService builds the styling-only calendar service: themes,
+// grid style, and Hue lighting resolve from the YAML file, while content
+// resolution finds no active calendar and every date resolves to no
+// content. Use NewCalendarServiceWithContent to resolve content against
+// the calendar repositories.
 func NewCalendarService(dataDir string) *CalendarService {
 	return &CalendarService{
 		configPath:      filepath.Join(dataDir, "calendar", "calendar.yml"),
-		adventDir:       filepath.Join(dataDir, "calendar", "advent"),
 		cacheDir:        filepath.Join(dataDir, "calendar", "cache", "media"),
 		backgroundCache: map[string]*backgroundEntry{},
 		mediaByID:       map[string]*mediaEntry{},
 	}
+}
+
+// NewCalendarServiceWithContent builds the calendar service against the
+// calendar and media repositories: day content resolves from the active
+// calendar's rows.
+func NewCalendarServiceWithContent(
+	dataDir string,
+	calendars *database.CalendarRepository,
+	media *database.MediaRepository,
+) *CalendarService {
+	service := NewCalendarService(dataDir)
+	service.calendars = calendars
+	service.media = media
+
+	return service
 }
 
 func (s *CalendarService) resolve() (*resolvedCalendar, error) {
@@ -154,22 +155,11 @@ func (s *CalendarService) resolve() (*resolvedCalendar, error) {
 
 func buildResolvedCalendar(file *calendarFile) (*resolvedCalendar, error) {
 	resolved := &resolvedCalendar{
-		AdventDir: "media/images/advent_calendar",
-		Accent:    display.DefaultCalendarAccent(),
-		Entries:   map[string]calendarEntryConfig{},
+		Accent: display.DefaultCalendarAccent(),
 	}
 
 	if file == nil {
 		return resolved, nil
-	}
-
-	for date, entry := range file.Entries {
-		normalized, err := normalizeDateKey(date)
-		if err != nil {
-			return nil, err
-		}
-
-		resolved.Entries[normalized] = entry
 	}
 
 	if file.Grid.Style != "" {
@@ -181,20 +171,7 @@ func buildResolvedCalendar(file *calendarFile) (*resolvedCalendar, error) {
 		resolved.GridStyle = style
 	}
 
-	if file.Images.Advent != "" {
-		resolved.AdventDir = file.Images.Advent
-	}
-
 	return resolved, nil
-}
-
-func normalizeDateKey(value string) (string, error) {
-	parsed, err := time.Parse("2006-01-02", strings.TrimSpace(value))
-	if err != nil {
-		return "", fmt.Errorf("calendar entry %q: expected date YYYY-MM-DD", value)
-	}
-
-	return parsed.Format("2006-01-02"), nil
 }
 
 func (s *CalendarService) themeFor(now time.Time) *display.CalendarTheme {

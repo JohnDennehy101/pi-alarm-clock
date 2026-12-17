@@ -1,17 +1,17 @@
 package app
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
@@ -41,24 +41,6 @@ func writeTestJPEG(t *testing.T, path string, w, h int) {
 	}
 }
 
-func calendarServiceWithImages(t *testing.T, names ...string) (*CalendarService, string) {
-	t.Helper()
-
-	dataDir := t.TempDir()
-	imagesDir := filepath.Join(dataDir, "images", "advent_calendar")
-
-	for _, name := range names {
-		writeTestJPEG(t, filepath.Join(imagesDir, name), 400, 300)
-	}
-
-	writeCalendarConfig(t, dataDir, `
-images:
-  advent: `+imagesDir+`
-`)
-
-	return NewCalendarService(dataDir), imagesDir
-}
-
 func writeCalendarConfig(t *testing.T, dataDir, content string) {
 	t.Helper()
 
@@ -75,136 +57,121 @@ func writeCalendarConfig(t *testing.T, dataDir, content string) {
 	}
 }
 
-// The app's first load races the day call that warms the config cache,
-// so ConfigSettings must resolve the file itself and always project an
-// entries list, never null.
-func TestCalendarConfigSettingsColdCache(t *testing.T) {
+// contentCalendarService builds a calendar service against a fresh
+// database: content resolves from the calendar rows, not the YAML file.
+func contentCalendarService(t *testing.T) (*CalendarService, *database.Database) {
+	t.Helper()
+
 	dataDir := t.TempDir()
-	imagesDir := filepath.Join(dataDir, "images", "advent_calendar")
 
-	writeCalendarConfig(t, dataDir, "images:\n  advent: "+imagesDir+"\n")
-
-	configured := NewCalendarService(dataDir)
-
-	settings, err := configured.ConfigSettings()
+	db, err := database.New(context.Background(), dataDir)
 	if err != nil {
-		t.Fatalf("ConfigSettings: %v", err)
+		t.Fatalf("database.New: %v", err)
 	}
+	t.Cleanup(func() { db.Close() })
 
-	if settings.Advent != imagesDir {
-		t.Errorf("adventImages = %q, want the configured %q", settings.Advent, imagesDir)
-	}
-
-	fresh := NewCalendarService(t.TempDir())
-
-	freshSettings, err := fresh.ConfigSettings()
-	if err != nil {
-		t.Fatalf("ConfigSettings on a fresh service: %v", err)
-	}
-
-	data, err := json.Marshal(freshSettings)
-	if err != nil {
-		t.Fatalf("marshaling settings: %v", err)
-	}
-
-	var decoded struct {
-		Entries *[]CalendarEntry `json:"entries"`
-	}
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		t.Fatalf("unmarshaling settings: %v", err)
-	}
-
-	if decoded.Entries == nil {
-		t.Errorf("entries = null, want an empty list: %s", data)
-	}
-}
-
-func TestCalendarAdventAssignmentsNeverRepeat(t *testing.T) {
-	service, _ := calendarServiceWithImages(t, "a.jpg", "b.jpg", "c.jpg")
-
-	seen := map[string]bool{}
-
-	for day := 1; day <= 3; day++ {
-		now := time.Date(2025, 12, day, 7, 0, 0, 0, time.UTC)
-
-		content, err := service.DayContent(context.Background(), now)
-		if err != nil {
-			t.Fatalf("day %d: %v", day, err)
-		}
-
-		if content == nil {
-			t.Fatalf("day %d: expected content", day)
-		}
-
-		if seen[content.Title] {
-			t.Fatalf("content repeated on day %d", day)
-		}
-
-		seen[content.Title] = true
-	}
-
-	ledgerData, err := os.ReadFile(
-		filepath.Join(service.adventDir, "2025.json"),
+	service := NewCalendarServiceWithContent(
+		dataDir,
+		db.CalendarRepository,
+		db.MediaRepository,
 	)
-	if err != nil {
-		t.Fatalf("reading ledger: %v", err)
-	}
 
-	if !strings.Contains(string(ledgerData), `"assignments"`) {
-		t.Fatalf("ledger %s does not contain assignments", ledgerData)
-	}
+	return service, db
 }
 
-func TestCalendarAdventAssignmentsSurviveRestart(t *testing.T) {
-	dataDir := t.TempDir()
-	imagesDir := filepath.Join(dataDir, "images", "advent_calendar")
+// insertTestMedia stores a generated JPEG in the media library.
+func insertTestMedia(
+	t *testing.T,
+	db *database.Database,
+	name string,
+	w, h int,
+) database.MediaItem {
+	t.Helper()
 
-	for _, name := range []string{"a.jpg", "b.jpg"} {
-		writeTestJPEG(t, filepath.Join(imagesDir, name), 320, 240)
+	var buf bytes.Buffer
+
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.Set(x, y, color.RGBA{R: uint8(x % 255), G: uint8(y % 255), B: 90, A: 255})
+		}
 	}
 
-	writeCalendarConfig(t, dataDir, `images:
-  advent: `+imagesDir)
+	if err := jpeg.Encode(&buf, img, nil); err != nil {
+		t.Fatalf("encoding %s: %v", name, err)
+	}
 
-	now := time.Date(2025, 12, 7, 7, 0, 0, 0, time.UTC)
-
-	first := NewCalendarService(dataDir)
-	contentA, err := first.DayContent(context.Background(), now)
+	item, err := db.MediaRepository.Insert(name, buf.Bytes())
 	if err != nil {
-		t.Fatalf("first run: %v", err)
+		t.Fatalf("inserting %s: %v", name, err)
 	}
 
-	second := NewCalendarService(dataDir)
-	contentB, err := second.DayContent(context.Background(), now)
+	return item
+}
+
+// activateCalendar creates a calendar with the given pool and makes it
+// the active one.
+func activateCalendar(
+	t *testing.T,
+	db *database.Database,
+	name, start, end string,
+	pool []string,
+) database.Calendar {
+	t.Helper()
+
+	calendar, err := db.CalendarRepository.Create(name, start, end, pool)
 	if err != nil {
-		t.Fatalf("second run: %v", err)
+		t.Fatalf("creating calendar %q: %v", name, err)
 	}
 
-	if contentA.Title != contentB.Title {
-		t.Fatalf(
-			"assignment changed across restart: %s vs %s",
-			contentA.Title,
-			contentB.Title,
-		)
+	if err := db.CalendarRepository.Activate(calendar.ID); err != nil {
+		t.Fatalf("activating calendar %q: %v", name, err)
 	}
+
+	return calendar
+}
+
+// imageFingerprint hashes a decoded image's pixels, so two resolutions
+// of the same media item can be compared exactly.
+func imageFingerprint(img image.Image) uint64 {
+	var sum uint64
+
+	bounds := img.Bounds()
+
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r, g, blue, a := img.At(x, y).RGBA()
+			sum = sum*31 + uint64(r) + uint64(g)<<8 + uint64(blue)<<16 + uint64(a)<<24
+		}
+	}
+
+	return sum
 }
 
 func TestCalendarPinnedEntryWins(t *testing.T) {
-	dataDir := t.TempDir()
-	imagesDir := filepath.Join(dataDir, "images", "advent_calendar")
+	service, db := contentCalendarService(t)
 
-	writeTestJPEG(t, filepath.Join(imagesDir, "a.jpg"), 320, 240)
-	writeTestJPEG(t, filepath.Join(imagesDir, "b.jpg"), 320, 240)
+	pinned := insertTestMedia(t, db, "pinned.jpg", 320, 240)
+	other := insertTestMedia(t, db, "other.jpg", 320, 240)
 
-	writeCalendarConfig(t, dataDir, `
-images:
-  advent: `+imagesDir+`
-entries:
-  "2025-12-07":
-    message: christmas number one
-`)
+	calendar := activateCalendar(
+		t, db, "Winter Advent", "2025-12-01", "2025-12-24",
+		[]string{other.ID},
+	)
 
-	service := NewCalendarService(dataDir)
+	if err := db.CalendarRepository.SetEntry(
+		calendar.ID, "2025-12-07", pinned.ID, "christmas number one",
+	); err != nil {
+		t.Fatalf("pinning entry: %v", err)
+	}
+
+	// A message-only entry (no media link) keeps its message.
+	if err := db.CalendarRepository.SetEntry(
+		calendar.ID, "2025-12-08", "", "words only",
+	); err != nil {
+		t.Fatalf("pinning message-only entry: %v", err)
+	}
 
 	now := time.Date(2025, 12, 7, 7, 0, 0, 0, time.UTC)
 
@@ -220,14 +187,175 @@ entries:
 	if content.Message != "christmas number one" {
 		t.Fatalf("message = %q, want the pinned entry message", content.Message)
 	}
+
+	if content.Image == nil {
+		t.Fatal("expected the pinned entry's media")
+	}
+
+	wordsOnly, err := service.DayContent(
+		context.Background(),
+		time.Date(2025, 12, 8, 7, 0, 0, 0, time.UTC),
+	)
+	if err != nil {
+		t.Fatalf("message-only day content: %v", err)
+	}
+
+	if wordsOnly == nil || wordsOnly.Message != "words only" {
+		t.Fatalf("message-only entry = %+v, want the message with no image", wordsOnly)
+	}
+
+	if wordsOnly.Image != nil {
+		t.Fatal("message-only entry rendered an image")
+	}
 }
 
-func TestCalendarOutsideAdvent(t *testing.T) {
-	service, _ := calendarServiceWithImages(t, "a.jpg")
+// The first resolution of a date draws from the pool and records the
+// assignment; a re-read (even from a fresh service over the same rows)
+// returns the same content and records nothing further.
+func TestCalendarDrawnAssignmentRecordedOnce(t *testing.T) {
+	service, db := contentCalendarService(t)
+
+	a := insertTestMedia(t, db, "a.jpg", 320, 240)
+	b := insertTestMedia(t, db, "b.jpg", 320, 240)
+
+	calendar := activateCalendar(
+		t, db, "Winter Advent", "2025-12-01", "2025-12-24",
+		[]string{a.ID, b.ID},
+	)
+
+	now := time.Date(2025, 12, 3, 7, 0, 0, 0, time.UTC)
+
+	content, err := service.DayContent(context.Background(), now)
+	if err != nil {
+		t.Fatalf("day content: %v", err)
+	}
+
+	if content == nil || content.Image == nil {
+		t.Fatal("expected content with an image on the drawn day")
+	}
+
+	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	if err != nil {
+		t.Fatalf("listing assignments: %v", err)
+	}
+
+	if len(assignments) != 1 || assignments[0].Date != "2025-12-03" {
+		t.Fatalf("assignments = %+v, want exactly the one drawn assignment", assignments)
+	}
+
+	// A second service over the same rows re-reads the assignment.
+	reread := NewCalendarServiceWithContent(
+		t.TempDir(),
+		db.CalendarRepository,
+		db.MediaRepository,
+	)
+
+	again, err := reread.DayContent(context.Background(), now)
+	if err != nil {
+		t.Fatalf("re-read day content: %v", err)
+	}
+
+	if again == nil || again.Image == nil {
+		t.Fatal("expected content on the re-read")
+	}
+
+	if imageFingerprint(again.Image) != imageFingerprint(content.Image) {
+		t.Fatal("re-read drew different content than the recorded assignment")
+	}
+
+	after, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	if err != nil {
+		t.Fatalf("listing assignments after re-read: %v", err)
+	}
+
+	if len(after) != 1 {
+		t.Fatalf("assignments after re-read = %+v, want still exactly one", after)
+	}
+}
+
+func TestCalendarDrawsNeverRepeat(t *testing.T) {
+	service, db := contentCalendarService(t)
+
+	var pool []string
+	for _, name := range []string{"a.jpg", "b.jpg", "c.jpg"} {
+		item := insertTestMedia(t, db, name, 320, 240)
+		pool = append(pool, item.ID)
+	}
+
+	calendar := activateCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", pool)
+
+	drawn := map[string]bool{}
+
+	for day := 1; day <= 3; day++ {
+		now := time.Date(2025, 12, day, 7, 0, 0, 0, time.UTC)
+
+		if _, err := service.DayContent(context.Background(), now); err != nil {
+			t.Fatalf("day %d: %v", day, err)
+		}
+	}
+
+	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	if err != nil {
+		t.Fatalf("listing assignments: %v", err)
+	}
+
+	if len(assignments) != 3 {
+		t.Fatalf("assignments = %+v, want one per drawn day", assignments)
+	}
+
+	for _, assignment := range assignments {
+		if drawn[assignment.MediaID] {
+			t.Fatalf("media %s drawn twice across the season", assignment.MediaID)
+		}
+		drawn[assignment.MediaID] = true
+	}
+}
+
+// Once every pool item sits in an assignment, a further date has nothing
+// left to draw and resolves to no content.
+func TestCalendarPoolExhaustedResolvesWithoutContent(t *testing.T) {
+	service, db := contentCalendarService(t)
+
+	only := insertTestMedia(t, db, "only.jpg", 320, 240)
+
+	activateCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{only.ID})
+
+	first, err := service.DayContent(
+		context.Background(),
+		time.Date(2025, 12, 1, 7, 0, 0, 0, time.UTC),
+	)
+	if err != nil {
+		t.Fatalf("first day: %v", err)
+	}
+
+	if first == nil {
+		t.Fatal("expected content on the first drawn day")
+	}
+
+	second, err := service.DayContent(
+		context.Background(),
+		time.Date(2025, 12, 2, 7, 0, 0, 0, time.UTC),
+	)
+	if err != nil {
+		t.Fatalf("second day: %v", err)
+	}
+
+	if second != nil {
+		t.Fatalf("expected no content once the pool is exhausted, got %+v", second)
+	}
+}
+
+func TestCalendarOutsideRangeResolvesWithoutContent(t *testing.T) {
+	service, db := contentCalendarService(t)
+
+	only := insertTestMedia(t, db, "a.jpg", 320, 240)
+
+	activateCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{only.ID})
 
 	tests := []time.Time{
 		time.Date(2025, 7, 4, 7, 0, 0, 0, time.UTC),
-		time.Date(2025, 12, 26, 7, 0, 0, 0, time.UTC),
+		time.Date(2025, 11, 30, 7, 0, 0, 0, time.UTC),
+		time.Date(2025, 12, 25, 7, 0, 0, 0, time.UTC),
 	}
 
 	for _, now := range tests {
@@ -242,8 +370,78 @@ func TestCalendarOutsideAdvent(t *testing.T) {
 	}
 }
 
+// DayContent follows the active calendar: activation moves both the
+// content and the range that gates it.
+func TestCalendarDayContentFollowsActivation(t *testing.T) {
+	service, db := contentCalendarService(t)
+
+	north := activateCalendar(
+		t, db, "North", "2025-12-01", "2025-12-24", nil,
+	)
+	south := activateCalendar(
+		t, db, "South", "2026-01-01", "2026-01-31", nil,
+	)
+
+	// North is active first, then swapped for South.
+	if err := db.CalendarRepository.Activate(north.ID); err != nil {
+		t.Fatalf("activating north: %v", err)
+	}
+
+	if err := db.CalendarRepository.SetEntry(
+		north.ID, "2025-12-07", "", "north pole",
+	); err != nil {
+		t.Fatalf("pinning north entry: %v", err)
+	}
+
+	if err := db.CalendarRepository.SetEntry(
+		south.ID, "2026-01-15", "", "south pole",
+	); err != nil {
+		t.Fatalf("pinning south entry: %v", err)
+	}
+
+	december := time.Date(2025, 12, 7, 7, 0, 0, 0, time.UTC)
+
+	content, err := service.DayContent(context.Background(), december)
+	if err != nil {
+		t.Fatalf("north day content: %v", err)
+	}
+
+	if content == nil || content.Message != "north pole" {
+		t.Fatalf("north day content = %+v, want the north entry", content)
+	}
+
+	if err := db.CalendarRepository.Activate(south.ID); err != nil {
+		t.Fatalf("activating south: %v", err)
+	}
+
+	// The same December date now falls outside South's range.
+	content, err = service.DayContent(context.Background(), december)
+	if err != nil {
+		t.Fatalf("south day content: %v", err)
+	}
+
+	if content != nil {
+		t.Fatalf("expected no content under the south calendar in December, got %+v", content)
+	}
+
+	january := time.Date(2026, 1, 15, 7, 0, 0, 0, time.UTC)
+
+	content, err = service.DayContent(context.Background(), january)
+	if err != nil {
+		t.Fatalf("south january content: %v", err)
+	}
+
+	if content == nil || content.Message != "south pole" {
+		t.Fatalf("south january content = %+v, want the south entry", content)
+	}
+}
+
 func TestCalendarNormalisesImages(t *testing.T) {
-	service, _ := calendarServiceWithImages(t, "wide.jpg")
+	service, db := contentCalendarService(t)
+
+	item := insertTestMedia(t, db, "wide.jpg", 640, 360)
+
+	activateCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{item.ID})
 
 	now := time.Date(2025, 12, 9, 7, 0, 0, 0, time.UTC)
 
@@ -271,10 +469,11 @@ func TestCalendarNormalisesImages(t *testing.T) {
 func TestCalendarNormalisationLetterboxesPortraitImages(t *testing.T) {
 	// A 300x400 portrait photo: contain-fit must keep the whole image and
 	// letterbox the sides with the board background instead of cropping.
-	service, imagesDir := calendarServiceWithImages(t, "portrait.jpg")
+	service, db := contentCalendarService(t)
 
-	// calendarServiceWithImages writes 400x300; replace with a portrait.
-	writeTestJPEG(t, filepath.Join(imagesDir, "portrait.jpg"), 300, 400)
+	item := insertTestMedia(t, db, "portrait.jpg", 300, 400)
+
+	activateCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{item.ID})
 
 	now := time.Date(2025, 12, 9, 7, 0, 0, 0, time.UTC)
 
@@ -325,8 +524,10 @@ func abs(value int) int {
 	return value
 }
 
+// Without a content store the doors grid keeps its historic December
+// default: doors inside December 1-24, month outside.
 func TestCalendarGridStyleByMonth(t *testing.T) {
-	service, _ := calendarServiceWithImages(t, "a.jpg")
+	service := NewCalendarService(t.TempDir())
 
 	january := service.gridData(time.Date(2026, 1, 14, 7, 0, 0, 0, time.UTC))
 	if january.Style != display.CalendarGridMonth {
@@ -339,50 +540,31 @@ func TestCalendarGridStyleByMonth(t *testing.T) {
 	}
 }
 
-func TestCalendarReassignReturnsImageToPool(t *testing.T) {
-	service, _ := calendarServiceWithImages(t, "a.jpg", "b.jpg")
+// A calendar whose range reaches outside December serves content and the
+// doors grid inside its own range.
+func TestCalendarGridDoorsInsideCalendarRange(t *testing.T) {
+	service, db := contentCalendarService(t)
 
-	day1 := time.Date(2025, 12, 1, 7, 0, 0, 0, time.UTC)
+	item := insertTestMedia(t, db, "hot chocolate.jpeg", 400, 300)
 
-	if _, err := service.DayContent(context.Background(), day1); err != nil {
-		t.Fatalf("day 1: %v", err)
-	}
+	activateCalendar(
+		t, db, "Winter", "2026-11-20", "2026-12-27",
+		[]string{item.ID},
+	)
 
-	first, ok := service.assignmentFor("2025-12-01")
-	if !ok {
-		t.Fatal("day 1 was never assigned")
-	}
+	november := time.Date(2026, 11, 30, 7, 0, 0, 0, time.UTC)
 
-	replacement := "b.jpg"
-	if first == "b.jpg" {
-		replacement = "a.jpg"
-	}
-
-	previous, err := service.ReassignAdventImage("2025-12-01", replacement)
+	content, err := service.DayContent(context.Background(), november)
 	if err != nil {
-		t.Fatalf("reassign: %v", err)
+		t.Fatalf("november day content: %v", err)
 	}
 
-	if previous != first {
-		t.Fatalf("previous = %q, want %q", previous, first)
+	if content == nil || content.Image == nil {
+		t.Fatal("expected content inside the calendar's range")
 	}
 
-	if assigned, _ := service.assignmentFor("2025-12-01"); assigned != replacement {
-		t.Fatalf("day 1 = %q, want %q", assigned, replacement)
-	}
-
-	day2 := time.Date(2025, 12, 2, 7, 0, 0, 0, time.UTC)
-
-	if _, err := service.DayContent(context.Background(), day2); err != nil {
-		t.Fatalf("day 2: %v", err)
-	}
-
-	if assigned, _ := service.assignmentFor("2025-12-02"); assigned != first {
-		t.Fatalf(
-			"day 2 = %q, want the released image %q back in the pool",
-			assigned,
-			first,
-		)
+	if grid := service.gridData(november); grid.Style != display.CalendarGridDoors {
+		t.Fatalf("november grid style = %v, want doors inside the range", grid.Style)
 	}
 }
 
@@ -453,89 +635,5 @@ themes:
 	theme := service.themeFor(time.Date(2026, 7, 1, 7, 0, 0, 0, time.UTC))
 	if theme.Style != display.CalendarStylePlain {
 		t.Fatalf("style = %v, want plain fallback for an unknown style", theme.Style)
-	}
-}
-
-func TestAdventSeasonConfigurableRange(t *testing.T) {
-	dataDir := t.TempDir()
-	imagesDir := filepath.Join(dataDir, "images", "advent_calendar")
-	writeTestJPEG(t, filepath.Join(imagesDir, "hot chocolate.jpeg"), 400, 300)
-
-	writeCalendarConfig(t, dataDir, `
-advent:
-  active: [2026-11-20, 2026-12-27]
-images:
-  advent: `+imagesDir+`
-`)
-
-	service := NewCalendarService(dataDir)
-
-	// November 30 is inside the configured range: the full flow serves
-	// content and the doors grid, instead of the December-only default.
-	november := time.Date(2026, 11, 30, 7, 0, 0, 0, time.UTC)
-
-	content, err := service.DayContent(context.Background(), november)
-	if err != nil {
-		t.Fatalf("november day content: %v", err)
-	}
-
-	if content == nil || content.Image == nil {
-		t.Fatal("expected content inside the configured advent range")
-	}
-
-	if grid := service.gridData(november); grid.Style != display.CalendarGridDoors {
-		t.Fatalf("november grid style = %v, want doors inside the season", grid.Style)
-	}
-}
-
-func TestAdventSeasonDefaultIsDecember(t *testing.T) {
-	service, _ := calendarServiceWithImages(t, "a.jpg")
-
-	november := time.Date(2026, 11, 30, 7, 0, 0, 0, time.UTC)
-	content, err := service.DayContent(context.Background(), november)
-	if err != nil {
-		t.Fatalf("november day content: %v", err)
-	}
-
-	if content != nil {
-		t.Fatal("expected no content in November without a configured season range")
-	}
-
-	december := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
-	content, err = service.DayContent(context.Background(), december)
-	if err != nil {
-		t.Fatalf("december day content: %v", err)
-	}
-
-	if content == nil || content.Image == nil {
-		t.Fatal("expected content on a default December advent day")
-	}
-}
-
-func TestAdventSeasonConfiguredRangeExcludes(t *testing.T) {
-	dataDir := t.TempDir()
-	imagesDir := filepath.Join(dataDir, "images", "advent_calendar")
-	writeTestJPEG(t, filepath.Join(imagesDir, "a.jpg"), 400, 300)
-
-	writeCalendarConfig(t, dataDir, `
-advent:
-  active: [2026-12-01, 2026-12-24]
-images:
-  advent: `+imagesDir+`
-`)
-
-	service := NewCalendarService(dataDir)
-
-	// Christmas Day falls outside the configured range: no content.
-	content, err := service.DayContent(
-		context.Background(),
-		time.Date(2026, 12, 25, 7, 0, 0, 0, time.UTC),
-	)
-	if err != nil {
-		t.Fatalf("day after season end content: %v", err)
-	}
-
-	if content != nil {
-		t.Fatal("expected no content after the configured season end")
 	}
 }

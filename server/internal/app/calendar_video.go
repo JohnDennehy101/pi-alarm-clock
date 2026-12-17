@@ -353,8 +353,8 @@ func (b *BoardService) boardVideoURLForTimeline(
 		return "", fmt.Errorf("calendar service is not configured")
 	}
 
-	// Resolve the day content first: the first request of a date creates
-	// the ledger assignment, and the cache key must include it so the clip
+	// Resolve the day content first: the first request of a date records
+	// the day's assignment, and the cache key must include it so the clip
 	// and its key agree.
 	if _, err := b.calendar.DayContent(ctx, stepStart); err != nil {
 		log.Printf("Calendar: resolving day content for video cache key: %v", err)
@@ -463,19 +463,11 @@ func (b *BoardService) videoCacheKey(
 	clip *StoryboardClip,
 	stepStart time.Time,
 ) (string, error) {
-	resolved, err := b.calendar.resolve()
-	if err != nil {
-		return "", err
-	}
-
 	date := stepStart.Format("2006-01-02")
 
-	content := ""
-	if entry, ok := resolved.Entries[date]; ok {
-		content = entry.Image + "|" + entry.Message
-	} else if name, ok := b.calendar.assignmentFor(date); ok {
-		content = name
-	}
+	// The day content was resolved (and any draw recorded) just before
+	// this key is computed, so the assignment read reflects the clip.
+	content := b.calendar.contentKeyFor(date)
 
 	grid := b.calendar.gridData(stepStart)
 	theme := b.calendar.themeFor(stepStart)

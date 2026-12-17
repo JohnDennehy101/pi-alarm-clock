@@ -22,26 +22,19 @@ const (
 	mediaCacheMaxAge = 30 * 24 * time.Hour
 )
 
-// normalisedImage returns the advent image decoded as a 1280x720
+// normalisedImage returns the media file decoded as a 1280x720
 // contain-fit (letterboxed) JPEG, converting once per file version into a
 // disk cache.
-func (s *CalendarService) normalisedImage(name string) (image.Image, error) {
+func (s *CalendarService) normalisedImage(path string) (image.Image, error) {
 	s.mediaMu.Lock()
 	defer s.mediaMu.Unlock()
 
-	resolved, err := s.resolve()
+	info, err := os.Stat(path)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("media image %q: %w", path, err)
 	}
 
-	source := filepath.Join(resolved.AdventDir, name)
-
-	info, err := os.Stat(source)
-	if err != nil {
-		return nil, fmt.Errorf("advent image %q: %w", name, err)
-	}
-
-	key := mediaCacheKey(name, info)
+	key := mediaCacheKey(path, info)
 
 	cached, ok := s.mediaByID[key]
 	if ok && cached.modTime == info.ModTime() && cached.size == info.Size() {
@@ -57,7 +50,7 @@ func (s *CalendarService) normalisedImage(name string) (image.Image, error) {
 	target := filepath.Join(s.cacheDir, key)
 
 	if _, err := os.Stat(target); err != nil {
-		if err := normaliseAdventImage(source, target); err != nil {
+		if err := normaliseMediaFile(path, target); err != nil {
 			return nil, err
 		}
 	}
@@ -128,7 +121,7 @@ func sanitizeCacheName(name string) string {
 	return b.String()
 }
 
-func normaliseAdventImage(source, target string) error {
+func normaliseMediaFile(source, target string) error {
 	img, err := decodeImageFile(source)
 	if err != nil {
 		return fmt.Errorf("decoding %s: %w", source, err)
