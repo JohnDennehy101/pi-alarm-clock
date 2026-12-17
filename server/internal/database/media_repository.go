@@ -238,6 +238,20 @@ func (r *MediaRepository) CalendarsReferencingMedia(id string) ([]string, error)
 	return names, nil
 }
 
+// StoredPaths returns the item's stored original and thumbnail paths
+// for the media server to serve under /media/. An imported item's
+// original is the user's own advent file outside the media data
+// directory, so serving resolves through the repository instead of a
+// directory root.
+func (r *MediaRepository) StoredPaths(id string) (original, thumbnail string, err error) {
+	item, err := r.get(id)
+	if err != nil {
+		return "", "", err
+	}
+
+	return item.FilePath, item.ThumbPath, nil
+}
+
 func (r *MediaRepository) get(id string) (MediaItem, error) {
 	var item MediaItem
 	var createdAt string

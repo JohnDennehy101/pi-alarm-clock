@@ -39,20 +39,28 @@
 
 ## 2. Server: media and calendar API
 
-- [ ] 2.1 Add the media endpoints: `GET /api/v1/media` lists every
-      item with its preview URL and referencing calendars,
-      `POST /api/v1/media` accepts a multipart image upload
-      (rejecting an unsupported or over-cap file with a named
-      explanation), and `DELETE /api/v1/media/{id}` answers 409
-      naming the referencing calendars when the database refuses the
-      delete, 204 otherwise. Serve library originals and thumbnails
-      from the existing media server under `/media/`. Verify with
-      API tests (`server/internal/api/`): a listing answers items
-      with reference info, an upload round-trips into the listing, a
-      bad upload is rejected with the reason, and a referenced delete
-      answers 409 naming the calendar while an unused delete
-      succeeds
-- [ ] 2.2 Replace the calendar endpoints with the calendar-scoped
+- [x] 2.1 Add the media listing and serving: `GET /api/v1/media`
+      lists every item with its preview URL and referencing
+      calendars, and the existing media server serves library
+      originals and thumbnails under `/media/` (same pattern as the
+      existing `/display/` file serving). Verify with API tests
+      (`server/internal/api/`): a listing answers items with their
+      reference info, and a library original and its thumbnail are
+      fetchable from the media server
+- [ ] 2.2 Add the media upload endpoint: `POST /api/v1/media`
+      accepts a multipart image upload and stores it through the
+      media repository, rejecting an unsupported or over-cap file
+      with a named explanation. Verify with API tests
+      (`server/internal/api/`): an upload round-trips into the
+      listing with a served preview, and a bad upload is rejected
+      with the reason and stores nothing
+- [ ] 2.3 Add the media delete endpoint: `DELETE /api/v1/media/{id}`
+      answers 409 naming the referencing calendars when the database
+      refuses the delete, 204 otherwise. Verify with API tests
+      (`server/internal/api/`): a referenced delete answers 409
+      naming the calendar and keeps the item, while an unused delete
+      answers 204 and removes the item and its files
+- [ ] 2.4 Replace the calendar endpoints with the calendar-scoped
       surface: `GET /api/v1/calendars` (list with active flag and
       content summary), `POST /api/v1/calendars`, `PUT
       /api/v1/calendars/{id}`, `DELETE /api/v1/calendars/{id}` (409

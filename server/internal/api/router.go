@@ -29,6 +29,7 @@ func NewRouter(services *app.Services, devices *auth.Store, pairing *PairingHand
 	a.registerChromecastRoutes(mux)
 	a.registerAudioRoutes(mux)
 	a.registerBoardTimelineRoutes(mux)
+	a.registerMediaRoutes(mux)
 	a.registerCalendarRoutes(mux)
 	a.registerAlarmRoutes(mux)
 
@@ -99,6 +100,10 @@ func (a *API) registerBoardTimelineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/board/timeline/presets/{name}", a.getBoardTimelinePreset)
 	mux.HandleFunc("PUT /api/v1/board/timeline/presets/{name}", a.updateBoardTimelinePreset)
 	mux.HandleFunc("DELETE /api/v1/board/timeline/presets/{name}", a.deleteBoardTimelinePreset)
+}
+
+func (a *API) registerMediaRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/media", a.listMedia)
 }
 
 func (a *API) registerCalendarRoutes(mux *http.ServeMux) {

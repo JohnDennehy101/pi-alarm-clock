@@ -21,9 +21,14 @@ type Services struct {
 	Chromecast *ChromecastService
 	Board      *BoardService
 	Calendar   *CalendarService
+	Media      *database.MediaRepository
 	Audio      *audio.AudioManager
 	Alarm      *AlarmService
 	Executor   *AlarmExecutor
+
+	// mediaBaseURL is the media server's base URL, used to build the
+	// absolute library-media URLs the listing answers.
+	mediaBaseURL string
 }
 
 type DeviceConfig struct {
@@ -51,6 +56,7 @@ type ServicesConfig struct {
 	MediaPort       int
 	AlarmRepository alarm.Repository
 	BoardPresets    *database.BoardPresetRepository
+	MediaRepository *database.MediaRepository
 	Devices         DeviceConfig
 	Location        LocationConfig
 	BusBoard        BusBoardConfig
@@ -96,6 +102,7 @@ func NewServices(
 			},
 		),
 		Alarm: NewAlarmService(cfg.AlarmRepository, cfg.BoardPresets),
+		Media: cfg.MediaRepository,
 	}
 
 	weatherClient := NewWeatherService(cfg.Location.Latitude, cfg.Location.Longitude)
@@ -152,6 +159,8 @@ func (s *Services) initMedia(
 	boardRenderer.SetCalendarSource(s.Board.LiveCalendarView)
 }
 
+// initBoardURL records the media server's base URL and derives the board
+// URLs the Chromecast sessions fetch.
 func (s *Services) initBoardURL(mediaPort int) {
 	ip, err := audio.GetLocalIP()
 	if err != nil {
@@ -162,11 +171,20 @@ func (s *Services) initBoardURL(mediaPort int) {
 		return
 	}
 
-	s.Board.setBaseURL(fmt.Sprintf(
-		"http://%s:%d/display/boards",
-		ip,
-		mediaPort,
-	))
+	s.mediaBaseURL = fmt.Sprintf("http://%s:%d", ip, mediaPort)
+	s.Board.setBaseURL(s.mediaBaseURL + "/display/boards")
+}
+
+// MediaURL resolves a media-server path (for example
+// "/media/thumbs/<id>.jpg") to an absolute URL clients fetch directly,
+// the same way the video endpoints answer. It falls back to the bare
+// path when the local IP lookup failed at startup.
+func (s *Services) MediaURL(path string) string {
+	if s.mediaBaseURL == "" {
+		return path
+	}
+
+	return s.mediaBaseURL + path
 }
 
 func (s *Services) initSonos(ctx context.Context, enabled bool) {

@@ -85,6 +85,7 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 			MediaPort:       cfg.MediaPort,
 			AlarmRepository: db.AlarmRepository,
 			BoardPresets:    db.BoardPresetRepository,
+			MediaRepository: db.MediaRepository,
 			Devices: app.DeviceConfig{
 				SonosEnabled:      cfg.SonosEnabled,
 				HueAPIKey:         cfg.HueAPIKey,
@@ -202,6 +203,14 @@ func newMediaHandler(services *app.Services) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/audio/", http.StripPrefix("/audio/", audio.Handler()))
 	mux.Handle("/display/", services.Board.Handler())
+
+	if services.Media != nil {
+		mux.Handle(
+			"/media/",
+			http.StripPrefix("/media/", app.NewMediaHandler(services.Media)),
+		)
+	}
+
 	return mux
 }
 
