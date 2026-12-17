@@ -159,6 +159,7 @@ Future<_Harness> _pumpNavigationApp(WidgetTester tester) async {
         ),
         ChangeNotifierProvider<AlarmController>.value(value: alarmController),
         ChangeNotifierProvider(create: (_) => BoardController(boardApi)),
+        Provider<CalendarApi>.value(value: calendarApi),
         ChangeNotifierProvider(create: (_) => CalendarController(calendarApi)),
         ChangeNotifierProvider(create: (_) => ServicesController(servicesApi)),
         ChangeNotifierProvider(

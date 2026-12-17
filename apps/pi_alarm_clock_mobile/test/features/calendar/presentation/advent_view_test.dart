@@ -1,0 +1,944 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/application/advent_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/application/media_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/media_api.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_assignment.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_day_status.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_draft.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_entry.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_info.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_render.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/media_item.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/presentation/advent_view_screen.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/presentation/calendar_screen.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/presentation/media_library_screen.dart'
+    show PickedImage;
+import 'package:pi_alarm_clock_mobile/widgets/shared/date_field.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
+
+const _advent = CalendarInfo(
+  id: 'advent',
+  name: 'Advent',
+  startDate: '2025-12-01',
+  endDate: '2025-12-24',
+  active: true,
+  summary: CalendarContentSummary(poolItems: 3, entries: 1, assignments: 2),
+);
+
+/// The day the fake loads with: the selected date shows nothing and
+/// has no pinned entry.
+const _bareDay = CalendarDayStatus(date: '2025-12-01', available: true);
+
+/// The day the fake answers an entry put (and its reload) with. Its
+/// message and media link differ from the values the dialog requests
+/// so the tests prove the screen settles on the server's state.
+const _acknowledgedEntryDay = CalendarDayStatus(
+  date: '2025-12-01',
+  available: true,
+  entry: CalendarEntry(
+    date: '2025-12-01',
+    mediaId: 'media-server',
+    message: 'server acknowledged message',
+  ),
+);
+
+/// A day for another date, used by the browse test: the acknowledged
+/// answer carries an entry with a library media link and a message.
+const _browsedDay = CalendarDayStatus(
+  date: '2025-12-15',
+  available: true,
+  entry: CalendarEntry(
+    date: '2025-12-15',
+    mediaId: 'media-15',
+    message: 'door fifteen',
+  ),
+);
+
+MediaItem _item(String id, String name) => MediaItem(
+  id: id,
+  name: name,
+  byteSize: 1024,
+  createdAt: DateTime.utc(2025, 12, 1),
+  url: 'https://server/media/$id',
+  previewUrl: 'https://server/media/thumbs/$id',
+  referencedBy: const ['Advent'],
+);
+
+/// Fake [CalendarApi] covering the advent view's scoped content
+/// endpoints and the calendar list (for the navigation test), with
+/// per-endpoint errors, call counters, last dispatched arguments,
+/// and stateful answers that mirror the server: an entry put and a
+/// delete clear or set the day, an assignment put merges into the
+/// ledger, and the video status answers a queued list of statuses.
+class _FakeCalendarApi implements CalendarApi {
+  CalendarDayStatus day = _bareDay;
+
+  List<CalendarAssignment> assignments = const [
+    CalendarAssignment(date: '2025-12-01', mediaId: 'media-01'),
+    CalendarAssignment(date: '2025-12-24', mediaId: 'media-24'),
+  ];
+
+  /// When set, the load's answers are held until the completer
+  /// completes, so a test can observe the screen's loading state.
+  Completer<void>? hold;
+
+  Object? dayError;
+  Object? putEntryError;
+  Object? deleteEntryError;
+  Object? putAssignmentsError;
+
+  int dayCalls = 0;
+  int assignmentCalls = 0;
+  int putEntryCalls = 0;
+  int deleteEntryCalls = 0;
+  int putAssignmentsCalls = 0;
+  int listCalls = 0;
+
+  String? lastDayCalendarId;
+  String? lastDayDate;
+  String? lastEntryCalendarId;
+  String? lastEntryDate;
+  String? lastEntryMessage;
+  String? lastEntryMediaId;
+  String? lastDeletedEntryCalendarId;
+  String? lastDeletedEntryDate;
+  String? lastAssignCalendarId;
+  Map<String, String>? lastAssignments;
+
+  /// The statuses the fake answers render-status polls with, in
+  /// order; the last one repeats once the list runs out. Empty means
+  /// nothing is rendering, the way the status endpoint answers a
+  /// cold start.
+  List<CalendarVideoStatus> videoStatuses = const [];
+
+  Object? videoRenderError;
+  Object? videoStatusError;
+
+  int videoRenderCalls = 0;
+  int videoStatusCalls = 0;
+
+  /// How many times a non-empty [videoStatuses] list was consumed,
+  /// so the load's adoption call (which sees the empty list) does
+  /// not shift the answers the render test lines up.
+  int _videoStatusIndex = 0;
+
+  @override
+  Future<CalendarDayStatus> getDay(String calendarId, {required String date}) {
+    dayCalls++;
+    lastDayCalendarId = calendarId;
+    lastDayDate = date;
+
+    if (hold != null) return hold!.future.then((_) => Future.value(day));
+    if (dayError != null) return Future.error(dayError!);
+
+    return Future.value(day);
+  }
+
+  @override
+  Future<List<CalendarAssignment>> listAssignments(String calendarId) {
+    assignmentCalls++;
+
+    if (hold != null) {
+      return hold!.future.then((_) => Future.value(assignments));
+    }
+
+    return Future.value(assignments);
+  }
+
+  @override
+  Future<CalendarEntry> putEntry(
+    String calendarId,
+    String date, {
+    required String message,
+    String? mediaId,
+  }) {
+    putEntryCalls++;
+    lastEntryCalendarId = calendarId;
+    lastEntryDate = date;
+    lastEntryMessage = message;
+    lastEntryMediaId = mediaId;
+
+    if (putEntryError != null) return Future.error(putEntryError!);
+
+    day = _acknowledgedEntryDay;
+
+    return Future.value(
+      CalendarEntry(date: date, mediaId: mediaId, message: message),
+    );
+  }
+
+  @override
+  Future<void> deleteEntry(String calendarId, String date) {
+    deleteEntryCalls++;
+    lastDeletedEntryCalendarId = calendarId;
+    lastDeletedEntryDate = date;
+
+    if (deleteEntryError != null) return Future.error(deleteEntryError!);
+
+    day = _bareDay;
+
+    return Future.value();
+  }
+
+  @override
+  Future<List<CalendarAssignment>> putAssignments(
+    String calendarId,
+    Map<String, String> assignments,
+  ) {
+    putAssignmentsCalls++;
+    lastAssignCalendarId = calendarId;
+    lastAssignments = Map.of(assignments);
+
+    if (putAssignmentsError != null) {
+      return Future.error(putAssignmentsError!);
+    }
+
+    this.assignments = [
+      for (final entry in assignments.entries)
+        CalendarAssignment(date: entry.key, mediaId: entry.value),
+    ]..sort((a, b) => a.date.compareTo(b.date));
+
+    return Future.value(this.assignments);
+  }
+
+  @override
+  Future<CalendarVideoRender?> renderVideo({String? panel, String? date}) {
+    videoRenderCalls++;
+
+    if (videoRenderError != null) return Future.error(videoRenderError!);
+
+    return Future.value(
+      CalendarVideoRender(panel: 'calendar.reveal', url: 'https://server/v/1'),
+    );
+  }
+
+  @override
+  Future<CalendarVideoStatus> getVideoStatus({String? panel, String? date}) {
+    videoStatusCalls++;
+
+    if (videoStatusError != null) return Future.error(videoStatusError!);
+
+    if (videoStatuses.isEmpty) {
+      return Future.value(
+        const CalendarVideoStatus(
+          panel: 'calendar.reveal',
+          date: '2025-12-01',
+          url: '',
+          state: 'missing',
+        ),
+      );
+    }
+
+    final index = _videoStatusIndex.clamp(0, videoStatuses.length - 1);
+    _videoStatusIndex++;
+
+    return Future.value(videoStatuses[index]);
+  }
+
+  @override
+  Future<List<CalendarInfo>> listCalendars() {
+    listCalls++;
+
+    return Future.value(const [_advent]);
+  }
+
+  @override
+  Future<CalendarInfo> getCalendar(String id) => throw UnimplementedError();
+
+  @override
+  Future<CalendarInfo> createCalendar(CalendarDraft draft) =>
+      throw UnimplementedError();
+
+  @override
+  Future<CalendarInfo> updateCalendar(String id, CalendarDraft draft) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> deleteCalendar(String id) => throw UnimplementedError();
+
+  @override
+  Future<List<CalendarInfo>> activateCalendar(String id) =>
+      throw UnimplementedError();
+}
+
+/// Fake [MediaApi] serving the picker's listing and an upload that
+/// adopts the acknowledged item, so a picker test can assert the
+/// upload and the refusal paths without the platform gallery.
+class _FakeMediaApi implements MediaApi {
+  List<MediaItem> items = [
+    _item('media-01', 'door01.png'),
+    _item('media-15', 'door15.png'),
+    _item('media-24', 'door24.png'),
+    _item('media-server', 'server-door.png'),
+  ];
+
+  MediaItem uploaded = _item('media-new', 'new-door.png');
+
+  Object? uploadError;
+
+  int uploadCalls = 0;
+
+  String? lastUploadFilename;
+
+  @override
+  Future<List<MediaItem>> listMedia() => Future.value(items);
+
+  @override
+  Future<MediaItem> uploadMedia({
+    required String filename,
+    required List<int> bytes,
+  }) {
+    uploadCalls++;
+    lastUploadFilename = filename;
+
+    if (uploadError != null) return Future.error(uploadError!);
+
+    items = [uploaded, ...items.where((item) => item.id != uploaded.id)];
+
+    return Future.value(uploaded);
+  }
+
+  @override
+  Future<void> deleteMedia(String id) => throw UnimplementedError();
+}
+
+/// Pumps the advent view on a tall viewport so every section is
+/// visible without scrolling, with the controllers the screen reads
+/// provided the way the app provides them.
+Future<void> _pumpScreen(
+  WidgetTester tester, {
+  required _FakeCalendarApi calendarApi,
+  _FakeMediaApi? mediaApi,
+  Future<PickedImage?> Function()? pickImage,
+}) async {
+  tester.view.physicalSize = const Size(1000, 2400);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
+  final media = MediaController(mediaApi ?? _FakeMediaApi());
+
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AdventController>.value(
+          value: AdventController(
+            calendarApi,
+            calendarId: 'advent',
+            videoPollInterval: const Duration(milliseconds: 50),
+          ),
+        ),
+        ChangeNotifierProvider<MediaController>.value(value: media),
+      ],
+      child: MaterialApp(
+        home: Scaffold(body: AdventViewScreen(pickImage: pickImage)),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Finder _section(String title) => find.widgetWithText(SectionCard, title);
+
+/// Matches plain [Text] widgets with [text]. The date field's
+/// displayed value is a plain [Text], so it matches too.
+Finder _label(String text) =>
+    find.byWidgetPredicate((widget) => widget is Text && widget.data == text);
+
+/// Opens the date field inside [section] and commits [compactDate]
+/// (the picker's US m/d/yyyy input format) through its input mode,
+/// which is exact regardless of the day the calendar grid opens on.
+Future<void> _pickDate(
+  WidgetTester tester,
+  Finder section,
+  String compactDate,
+) async {
+  await tester.tap(
+    find.descendant(of: section, matching: find.byType(DateField)),
+  );
+  await tester.pumpAndSettle();
+
+  final dialog = find.byType(DatePickerDialog);
+  expect(dialog, findsOneWidget);
+
+  // Switch from the calendar grid to the input field.
+  await tester.tap(
+    find.descendant(of: dialog, matching: find.byIcon(Icons.edit_outlined)),
+  );
+  await tester.pumpAndSettle();
+
+  await tester.enterText(
+    find.descendant(of: dialog, matching: find.byType(TextField)),
+    compactDate,
+  );
+  await tester.tap(find.text('OK'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapInSection(
+  WidgetTester tester,
+  String title,
+  String label,
+) async {
+  await tester.tap(
+    find.descendant(of: _section(title), matching: find.text(label)),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Opens the media picker from [section]'s pick button and taps the
+/// library item named [itemName] in the sheet.
+Future<void> _pickMediaFrom(
+  WidgetTester tester,
+  Finder section,
+  String itemName,
+) async {
+  await tester.tap(
+    find.descendant(of: section, matching: find.text('Pick image')),
+  );
+  await tester.pumpAndSettle();
+
+  await tester.tap(
+    find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.text(itemName),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets(
+    'the view renders the day, entry, ledger, and video sections with the '
+    'ledger resolving media names',
+    (tester) async {
+      await _pumpScreen(tester, calendarApi: _FakeCalendarApi());
+
+      expect(find.text('Advent'), findsOneWidget);
+      expect(_section('Day'), findsOneWidget);
+      expect(_section('Entry'), findsOneWidget);
+      expect(_section('Advent assignments'), findsOneWidget);
+      expect(_section('Video render'), findsOneWidget);
+
+      // The acknowledged day: nothing shows and no entry is pinned.
+      expect(_label('2025-12-01'), findsNWidgets(3));
+      expect(find.text('Nothing shows on this date'), findsOneWidget);
+      expect(find.text('No entry pinned for 2025-12-01'), findsOneWidget);
+
+      // The ledger rows resolve their media IDs to library names.
+      expect(find.text('door01.png'), findsOneWidget);
+      expect(find.text('door24.png'), findsOneWidget);
+
+      // The render starts from its trigger button.
+      expect(find.text('Render video'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a pending load shows the shared loading indicator', (
+    tester,
+  ) async {
+    final api = _FakeCalendarApi()..hold = Completer<void>();
+    tester.view.physicalSize = const Size(1000, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AdventController>.value(
+            value: AdventController(api, calendarId: 'advent'),
+          ),
+          ChangeNotifierProvider<MediaController>.value(
+            value: MediaController(_FakeMediaApi()),
+          ),
+        ],
+        child: MaterialApp(home: Scaffold(body: AdventViewScreen())),
+      ),
+    );
+    await tester.pump();
+
+    // The spinner animates forever, so the test advances with a
+    // plain pump while the screen waits on the load.
+    expect(find.byType(LoadingIndicator), findsOneWidget);
+    expect(find.text('Loading calendar'), findsOneWidget);
+
+    api.hold!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LoadingIndicator), findsNothing);
+    expect(_section('Advent assignments'), findsOneWidget);
+  });
+
+  testWidgets('a failing load shows the error without breaking the screen', (
+    tester,
+  ) async {
+    final api = _FakeCalendarApi()..dayError = const HttpException('offline');
+    await _pumpScreen(tester, calendarApi: api);
+
+    expect(
+      find.text('The alarm clock server returned an error.'),
+      findsOneWidget,
+    );
+    expect(find.text('Advent'), findsOneWidget);
+  });
+
+  testWidgets('picking a date dispatches the scoped day read and renders the '
+      'acknowledged day', (tester) async {
+    final api = _FakeCalendarApi();
+    await _pumpScreen(tester, calendarApi: api);
+    api.day = _browsedDay;
+
+    await _pickDate(tester, _section('Day'), '12/15/2025');
+
+    expect(api.dayCalls, 2);
+    expect(api.lastDayCalendarId, 'advent');
+    expect(api.lastDayDate, '2025-12-15');
+
+    // The screen settles on the day the server acknowledged, not
+    // the requested date's guess: the resolved media name and the
+    // entry's message show.
+    expect(_label('2025-12-15'), findsNWidgets(2));
+    expect(find.text('door15.png'), findsOneWidget);
+    expect(find.text('door fifteen'), findsOneWidget);
+    expect(find.text('Nothing shows on this date'), findsNothing);
+  });
+
+  testWidgets('a failing browse shows an inline error and keeps the last day', (
+    tester,
+  ) async {
+    final api = _FakeCalendarApi();
+    await _pumpScreen(tester, calendarApi: api);
+
+    api.dayError = const HttpException(
+      'API request failed (400): date must be YYYY-MM-DD',
+    );
+
+    await _pickDate(tester, _section('Day'), '12/15/2025');
+
+    expect(api.dayCalls, 2);
+    expect(
+      find.text('The alarm clock server returned an error.'),
+      findsOneWidget,
+    );
+
+    // The screen still renders the last acknowledged day.
+    expect(_label('2025-12-01'), findsNWidgets(3));
+  });
+
+  testWidgets(
+    'pinning an entry dispatches the picked media item and message for the '
+    'selected date and settles on the acknowledged day',
+    (tester) async {
+      final api = _FakeCalendarApi();
+      await _pumpScreen(tester, calendarApi: api);
+
+      await _tapInSection(tester, 'Entry', 'Set entry');
+
+      final dialog = find.byType(AlertDialog);
+      await tester.enterText(
+        find.descendant(of: dialog, matching: find.byType(TextField)),
+        'my message',
+      );
+
+      // The image field is a picker over the library, not a typed
+      // filename: the sheet's item is picked and shown in the dialog.
+      await _pickMediaFrom(tester, dialog, 'door01.png');
+      expect(
+        find.descendant(of: dialog, matching: find.text('door01.png')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(api.putEntryCalls, 1);
+      expect(api.lastEntryCalendarId, 'advent');
+      expect(api.lastEntryDate, '2025-12-01');
+      expect(api.lastEntryMessage, 'my message');
+      expect(api.lastEntryMediaId, 'media-01');
+
+      // The screen settles on the day the server acknowledged, not
+      // the requested values, and the action flips to re-pin.
+      expect(find.text('server-door.png'), findsOneWidget);
+      expect(find.text('server acknowledged message'), findsOneWidget);
+      expect(find.text('my message'), findsNothing);
+      expect(find.text('Re-pin entry'), findsOneWidget);
+
+      // The acknowledged edit is confirmed by a transient message.
+      expect(find.text('Entry saved'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'an entry with neither a message nor a picked image keeps the dialog '
+    'open without dispatching',
+    (tester) async {
+      final api = _FakeCalendarApi();
+      await _pumpScreen(tester, calendarApi: api);
+
+      await _tapInSection(tester, 'Entry', 'Set entry');
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(api.putEntryCalls, 0);
+      expect(find.byType(AlertDialog), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a failing entry edit shows an inline error without breaking the screen',
+    (tester) async {
+      final api = _FakeCalendarApi()
+        ..putEntryError = const HttpException(
+          'API request failed (400): server rejected the entry',
+        );
+      await _pumpScreen(tester, calendarApi: api);
+
+      await _tapInSection(tester, 'Entry', 'Set entry');
+
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'my message',
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(api.putEntryCalls, 1);
+      expect(
+        find.text('The alarm clock server returned an error.'),
+        findsOneWidget,
+      );
+
+      // The screen still renders the last acknowledged state.
+      expect(find.text('No entry pinned for 2025-12-01'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'deleting an entry asks confirmation naming the date, then dispatches '
+    'the scoped delete and reloads the day view',
+    (tester) async {
+      final api = _FakeCalendarApi()..day = _acknowledgedEntryDay;
+      await _pumpScreen(tester, calendarApi: api);
+
+      await _tapInSection(tester, 'Entry', 'Delete entry');
+
+      // The dialog names the entry's date before any delete call.
+      expect(find.text('Delete the entry for 2025-12-01?'), findsOneWidget);
+      expect(api.deleteEntryCalls, 0);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+
+      expect(api.deleteEntryCalls, 1);
+      expect(api.lastDeletedEntryCalendarId, 'advent');
+      expect(api.lastDeletedEntryDate, '2025-12-01');
+
+      // The delete answers with nothing, so the controller reloads
+      // the day view; the entry is gone from the screen.
+      expect(api.dayCalls, 2);
+      expect(api.lastDayDate, '2025-12-01');
+      expect(find.text('No entry pinned for 2025-12-01'), findsOneWidget);
+      expect(find.text('server-door.png'), findsNothing);
+      expect(find.text('Delete entry'), findsNothing);
+
+      // The acknowledged delete is confirmed by a transient message.
+      expect(find.text('Entry deleted'), findsOneWidget);
+    },
+  );
+
+  testWidgets('cancelling the entry delete confirmation sends no request', (
+    tester,
+  ) async {
+    final api = _FakeCalendarApi()..day = _acknowledgedEntryDay;
+    await _pumpScreen(tester, calendarApi: api);
+
+    await _tapInSection(tester, 'Entry', 'Delete entry');
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(api.deleteEntryCalls, 0);
+    expect(api.dayCalls, 1);
+    expect(find.text('Delete entry'), findsOneWidget);
+  });
+
+  testWidgets(
+    'assigning dispatches the picked media item for the date and settles '
+    'on the acknowledged ledger',
+    (tester) async {
+      final api = _FakeCalendarApi();
+      await _pumpScreen(tester, calendarApi: api);
+
+      final section = _section('Advent assignments');
+      await _pickDate(tester, section, '12/25/2025');
+      await _pickMediaFrom(tester, section, 'door01.png');
+      await _tapInSection(tester, 'Advent assignments', 'Assign');
+
+      expect(api.putAssignmentsCalls, 1);
+      expect(api.lastAssignCalendarId, 'advent');
+      expect(api.lastAssignments, {
+        '2025-12-01': 'media-01',
+        '2025-12-24': 'media-24',
+        '2025-12-25': 'media-01',
+      });
+
+      // The ledger settles on the ledger the server answered with:
+      // the new row shows with its resolved media name.
+      expect(find.text('2025-12-25'), findsOneWidget);
+      expect(find.text('door01.png'), findsNWidgets(2));
+
+      // The acknowledged assignment is confirmed by a transient
+      // message.
+      expect(find.text('Assignment updated'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a failing assignment shows an inline error and keeps the ledger',
+    (tester) async {
+      final api = _FakeCalendarApi()
+        ..putAssignmentsError = const HttpException(
+          'API request failed (400): media is required',
+        );
+      await _pumpScreen(tester, calendarApi: api);
+
+      final section = _section('Advent assignments');
+      await _pickDate(tester, section, '12/25/2025');
+      await _pickMediaFrom(tester, section, 'door01.png');
+      await _tapInSection(tester, 'Advent assignments', 'Assign');
+
+      expect(api.putAssignmentsCalls, 1);
+      expect(
+        find.text('The alarm clock server returned an error.'),
+        findsOneWidget,
+      );
+
+      // The screen still renders the last acknowledged ledger.
+      expect(find.text('door01.png'), findsOneWidget);
+      expect(find.text('door24.png'), findsOneWidget);
+      expect(find.text('2025-12-25'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the picker uploads from the device and adopts the acknowledged item',
+    (tester) async {
+      final api = _FakeCalendarApi();
+      final mediaApi = _FakeMediaApi();
+      await _pumpScreen(
+        tester,
+        calendarApi: api,
+        mediaApi: mediaApi,
+        pickImage: () async =>
+            (filename: 'new-door.png', bytes: const [1, 2, 3]),
+      );
+
+      final section = _section('Advent assignments');
+      await tester.tap(
+        find.descendant(of: section, matching: find.text('Pick image')),
+      );
+      await tester.pumpAndSettle();
+
+      // The upload runs inside the sheet and the acknowledged item
+      // joins the listing there.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('Upload'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(mediaApi.uploadCalls, 1);
+      expect(mediaApi.lastUploadFilename, 'new-door.png');
+      expect(find.text('new-door.png'), findsOneWidget);
+
+      // The uploaded item can be picked like any library item.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('new-door.png'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _pickDate(tester, section, '12/25/2025');
+      await _tapInSection(tester, 'Advent assignments', 'Assign');
+
+      // The assignment carries the uploaded item's ID, and the
+      // acknowledged ledger shows its resolved name.
+      expect(api.putAssignmentsCalls, 1);
+      expect(api.lastAssignments?['2025-12-25'], 'media-new');
+      expect(find.text('new-door.png'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a refused upload is explained in the picker and keeps it open', (
+    tester,
+  ) async {
+    final mediaApi = _FakeMediaApi()
+      ..uploadError = const HttpException(
+        'API request failed (413): file is over the size cap',
+      );
+    await _pumpScreen(
+      tester,
+      calendarApi: _FakeCalendarApi(),
+      mediaApi: mediaApi,
+      pickImage: () async => (filename: 'huge.png', bytes: const [1, 2, 3]),
+    );
+
+    final section = _section('Advent assignments');
+    await tester.tap(
+      find.descendant(of: section, matching: find.text('Pick image')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Upload'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(mediaApi.uploadCalls, 1);
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('The alarm clock server returned an error.'),
+      ),
+      findsOneWidget,
+    );
+
+    // The sheet stays open and the listing is untouched.
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.text('new-door.png'), findsNothing);
+  });
+
+  testWidgets(
+    'triggering the render polls the status and settles when the clip is '
+    'ready',
+    (tester) async {
+      final api = _FakeCalendarApi();
+      await _pumpScreen(tester, calendarApi: api);
+
+      // Set after the load so the in-flight adoption at load time
+      // sees nothing rendering.
+      api.videoStatuses = [
+        const CalendarVideoStatus(
+          panel: 'calendar.reveal',
+          date: '2025-12-24',
+          url: '',
+          state: 'encoding',
+        ),
+        const CalendarVideoStatus(
+          panel: 'calendar.reveal',
+          date: '2025-12-24',
+          url: 'https://pi/video/2025-12-24.mp4',
+          state: 'ready',
+        ),
+      ];
+
+      await _tapInSection(tester, 'Video render', 'Render video');
+
+      expect(api.videoRenderCalls, 1);
+
+      // The trigger is gone and the section shows the polled status;
+      // the loop runs until the clip is ready, then stops.
+      expect(find.text('Render video'), findsNothing);
+      expect(find.text('Clip ready for 2025-12-24'), findsOneWidget);
+      expect(find.text('https://pi/video/2025-12-24.mp4'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'the advent view is reachable from a calendar tile, addressed to that '
+    'calendar',
+    (tester) async {
+      final api = _FakeCalendarApi();
+
+      tester.view.physicalSize = const Size(1000, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      // The real route table's calendar branch: the list screen with
+      // the advent route as the app wires it.
+      final router = GoRouter(
+        initialLocation: '/manage/calendar',
+        routes: [
+          GoRoute(
+            path: '/manage/calendar',
+            builder: (context, state) => const Scaffold(body: CalendarScreen()),
+            routes: [
+              GoRoute(
+                path: 'advent',
+                builder: (context, state) => ChangeNotifierProvider(
+                  create: (context) => AdventController(
+                    context.read<CalendarApi>(),
+                    calendarId: state.uri.queryParameters['calendar'],
+                  ),
+                  child: const AdventViewScreen(),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<CalendarApi>.value(value: api),
+            ChangeNotifierProvider<CalendarController>.value(
+              value: CalendarController(api),
+            ),
+            ChangeNotifierProvider<MediaController>.value(
+              value: MediaController(_FakeMediaApi()),
+            ),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The main window shows only the calendar list: no advent-only
+      // content, and the tile carries the advent-view entry point.
+      expect(find.text('Nothing shows on this date'), findsNothing);
+      expect(
+        find.descendant(
+          of: _section('Advent'),
+          matching: find.byTooltip('Advent view'),
+        ),
+        findsOneWidget,
+      );
+
+      // The tile action opens the advent view.
+      await tester.tap(
+        find.descendant(
+          of: _section('Advent'),
+          matching: find.byTooltip('Advent view'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The pushed view renders for the addressed calendar, with its
+      // content reads scoped to that calendar.
+      expect(_section('Advent assignments'), findsOneWidget);
+      expect(api.lastDayCalendarId, 'advent');
+    },
+  );
+}

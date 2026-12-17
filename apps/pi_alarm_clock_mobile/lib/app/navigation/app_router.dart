@@ -9,6 +9,9 @@ import 'package:provider/provider.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/alarms_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/board_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/preset_builder_screen.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/application/advent_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/presentation/advent_view_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/calendar_builder_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/calendar_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/media_library_screen.dart';
@@ -135,6 +138,20 @@ List<RouteBase> appRoutes() => [
                         path: 'builder',
                         builder: (context, state) => CalendarBuilderScreen(
                           calendarId: state.uri.queryParameters['calendar'],
+                        ),
+                      ),
+                      // The advent view is pushed above the shell
+                      // for a chosen calendar; the `calendar` query
+                      // parameter addresses it, and its own
+                      // controller is scoped to that calendar.
+                      GoRoute(
+                        path: 'advent',
+                        builder: (context, state) => ChangeNotifierProvider(
+                          create: (context) => AdventController(
+                            context.read<CalendarApi>(),
+                            calendarId: state.uri.queryParameters['calendar'],
+                          ),
+                          child: const AdventViewScreen(),
                         ),
                       ),
                     ],

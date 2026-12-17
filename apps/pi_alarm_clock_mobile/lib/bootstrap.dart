@@ -3,6 +3,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controll
 import 'package:pi_alarm_clock_mobile/features/alarms/application/device_options_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/board/application/board_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/application/media_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/services/application/services_controller.dart';
@@ -45,6 +46,10 @@ Widget bootstrap() {
       ChangeNotifierProvider<AlarmController>.value(value: alarmController),
       ChangeNotifierProvider(create: (_) => resolve<DeviceOptionsController>()),
       ChangeNotifierProvider(create: (_) => resolve<BoardController>()),
+      // CalendarApi is provided on its own because the advent view
+      // route builds an AdventController from it, outside the
+      // CalendarController.
+      Provider<CalendarApi>(create: (_) => resolve<CalendarApi>()),
       ChangeNotifierProvider(create: (_) => resolve<CalendarController>()),
       ChangeNotifierProvider(create: (_) => resolve<MediaController>()),
       ChangeNotifierProvider(create: (_) => resolve<ServicesController>()),

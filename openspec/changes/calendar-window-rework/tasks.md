@@ -177,7 +177,7 @@
 
 ## 6. Mobile: advent view
 
-- [ ] 6.1 Build the advent view (a pushed route addressed to a
+- [x] 6.1 Build the advent view (a pushed route addressed to a
       calendar): the existing day browser, entry editor, and
       assignment ledger moved here with the day/entry/assignment
       calls scoped to the chosen calendar, and every image field
