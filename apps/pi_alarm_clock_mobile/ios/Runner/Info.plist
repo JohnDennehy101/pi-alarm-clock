@@ -75,5 +75,9 @@
 	<array>
     	<string>_pialarmclock._tcp</string>
 	</array>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>
+  		This app needs photo library access so you can pick an image to upload to your alarm clock's media library.
+	</string>
 </dict>
 </plist>

@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
+import 'package:http_parser/http_parser.dart';
 import 'package:pi_alarm_clock_mobile/services/api/server_not_verified_exception.dart';
 import 'package:pi_alarm_clock_mobile/services/device_discovery/discovered_device.dart';
 part 'tls/server_identity.dart';
@@ -500,6 +501,61 @@ class ApiClient {
             },
             body: jsonEncode(body),
           );
+        },
+        handshake,
+        generation,
+        timeout: timeout,
+      );
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Posts a multipart request carrying one file part, the shape the
+  /// media upload endpoint expects. The part's content type is passed
+  /// through; the server sniffs the bytes regardless.
+  Future<http.Response> postMultipartFile(
+    String endpoint, {
+    required String fileField,
+    required String filename,
+    required String contentType,
+    required List<int> bytes,
+    Duration? timeout,
+  }) async {
+    final baseUrl = _serverBaseUrl;
+
+    if (baseUrl == null) {
+      throw StateError('serverBaseUrl not set. Call setServerBaseUrl() first.');
+    }
+
+    final uri = _buildRequestUri(baseUrl, endpoint);
+    final identity = _ServerIdentity.fromUri(uri);
+    final generation = _pairingGeneration;
+
+    final handshake = _Handshake(identity);
+    final client = IOClient(_createPinnedClient(handshake));
+
+    try {
+      return await _send(
+        () async {
+          final token = await storage.read(key: _tokenKey);
+          final request = http.MultipartRequest('POST', uri)
+            ..files.add(
+              http.MultipartFile.fromBytes(
+                fileField,
+                bytes,
+                filename: filename,
+                contentType: MediaType.parse(contentType),
+              ),
+            );
+
+          if (token != null) {
+            request.headers['Authorization'] = 'Bearer $token';
+          }
+
+          final streamed = await client.send(request);
+
+          return http.Response.fromStream(streamed);
         },
         handshake,
         generation,

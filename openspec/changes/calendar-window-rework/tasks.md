@@ -108,7 +108,7 @@
 
 ## 4. Mobile: media library
 
-- [ ] 4.1 Add the media models and API service calls (list, upload
+- [x] 4.1 Add the media models and API service calls (list, upload
       as multipart, delete) with parsing of the item's preview URL
       and referencing calendars, and add the `image_picker`
       dependency with its platform setup. Verify with API service
