@@ -41,12 +41,12 @@
 
 ## 3. Integration verification
 
-- [ ] 3.1 Run the full suites and smoke builds (`cd server &&
+- [x] 3.1 Run the full suites and smoke builds (`cd server &&
       go test ./... && go vet ./...` and `cd apps/pi_alarm_clock_mobile
       && flutter test && flutter analyze &&
       dart format --output=none --set-exit-if-changed . &&
       flutter build apk --debug`) and confirm green
-- [ ] 3.2 Manual pass on a device: opening the preset builder shows
+- [x] 3.2 Manual pass on a device: opening the preset builder shows
       a live preview for every offered view (weather and bus views
       with their data configured, calendar views showing the board's
       current calendar content), a view with unconfigured data keeps
