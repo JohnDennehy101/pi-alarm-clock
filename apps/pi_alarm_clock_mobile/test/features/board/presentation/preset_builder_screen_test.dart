@@ -12,6 +12,9 @@ import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timelin
 import 'package:pi_alarm_clock_mobile/features/board/presentation/preset_builder_screen.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 import 'package:provider/provider.dart';
+import 'package:visibility_detector/visibility_detector.dart';
+
+import '../../../helpers/mock_network_images.dart';
 
 /// The server's real view catalog, so the offered-groups tests
 /// exercise the shape the app meets in production.
@@ -28,16 +31,30 @@ const _catalog = <String>[
 ];
 
 /// Builds a timeline response over the full catalog with the given
-/// presets.
-BoardTimelineResponse _timeline({List<BoardPreset> presets = const []}) {
+/// presets and per-view preview URLs.
+BoardTimelineResponse _timeline({
+  List<BoardPreset> presets = const [],
+  Map<String, String> viewPreviews = const {},
+}) {
   return BoardTimelineResponse(
     views: const {},
     presets: presets,
     order: const ['weather'],
     intro: const [],
     availableViews: _catalog,
+    viewPreviews: viewPreviews,
   );
 }
+
+/// The media-server preview URL the server hands for [view].
+String _previewUrl(String view) =>
+    'http://10.0.0.2:9123/display/board.png?panel=$view';
+
+/// The preview URLs for the whole catalog, as a server with a media
+/// base URL would offer them.
+Map<String, String> _allPreviews() => {
+  for (final view in _catalog) view: _previewUrl(view),
+};
 
 /// Fake [BoardApi] capturing preset create/update dispatches and
 /// modelling the server storing them, so the builder tests can
@@ -165,6 +182,21 @@ Future<void> _pumpBuilder(
 
 Finder _compositionSection() => find.widgetWithText(SectionCard, 'Composition');
 
+Finder _viewsSection() => find.widgetWithText(SectionCard, 'Views');
+
+/// The neutral placeholder every preview-less or failing tile falls
+/// back to.
+Finder _previewPlaceholder() => find.byIcon(Icons.image_outlined);
+
+/// The preview URLs the images inside [scope] fetch, in rendered
+/// order.
+List<String> _renderedPreviewUrls(WidgetTester tester, Finder scope) => [
+  for (final image in tester.widgetList<Image>(
+    find.descendant(of: scope, matching: find.byType(Image)),
+  ))
+    (image.image as NetworkImage).url,
+];
+
 /// The composed segment tiles' titles, in rendered order — the
 /// view names the builder will save.
 List<String> _segmentTitles(WidgetTester tester) {
@@ -213,6 +245,14 @@ Future<void> _pickTimingOption(
 }
 
 void main() {
+  setUp(() {
+    // The controller's 500ms debounce schedules a Timer, which the
+    // fake-async test binding neither fires nor forgives; a zero
+    // interval fires the visibility callbacks at the end of every
+    // frame instead.
+    VisibilityDetectorController.instance.updateInterval = Duration.zero;
+  });
+
   testWidgets(
     'the offered catalog renders every available view grouped by source',
     (tester) async {
@@ -252,6 +292,168 @@ void main() {
       final heading = tester.widget<Text>(find.text('Bus'));
       final item = tester.widget<Text>(find.text('Map'));
       expect(heading.style!.fontSize!, greaterThan(item.style!.fontSize!));
+    },
+  );
+
+  testWidgets('offered views render their preview images', (tester) async {
+    final api = _FakeBoardApi()
+      ..timelineResponse = _timeline(viewPreviews: _allPreviews());
+
+    await withMockNetworkImages(() async {
+      await _pumpBuilder(tester, api: api);
+
+      // Every offered tile fetches its view's live panel render
+      // once the tile is on screen — none settles for a placeholder.
+      final scope = _viewsSection();
+      expect(_renderedPreviewUrls(tester, scope), [
+        _previewUrl('weather'),
+        _previewUrl('bus'),
+        _previewUrl('bus.map'),
+        _previewUrl('bus.progress'),
+        _previewUrl('calendar.countdown'),
+        _previewUrl('calendar.grid'),
+        _previewUrl('calendar.reveal'),
+        _previewUrl('calendar.content'),
+      ]);
+      expect(
+        find.descendant(of: scope, matching: _previewPlaceholder()),
+        findsNothing,
+      );
+    });
+  });
+
+  testWidgets(
+    'a view without a preview URL keeps its placeholder and stays composable',
+    (tester) async {
+      final api = _FakeBoardApi();
+      await _pumpBuilder(tester, api: api);
+
+      // No preview URLs at all: every tile shows the neutral
+      // placeholder beside its name and add action.
+      expect(
+        find.descendant(of: _viewsSection(), matching: _previewPlaceholder()),
+        findsNWidgets(8),
+      );
+
+      await _addView(tester, 'weather');
+
+      // The composed tile carries the same placeholder beside its
+      // actions.
+      expect(
+        find.descendant(
+          of: _compositionSection(),
+          matching: _previewPlaceholder(),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.enterText(find.byType(TextField), 'no-previews');
+      await tester.tap(find.text('Create preset'));
+      await tester.pumpAndSettle();
+
+      // The preset saves regardless.
+      expect(api.createPresetCalls, 1);
+      expect(
+        api.lastCreatedSegments!.map((segment) => segment.toExpression()),
+        ['weather'],
+      );
+    },
+  );
+
+  testWidgets(
+    'a preview that fails to load degrades to the placeholder and stays composable',
+    (tester) async {
+      final api = _FakeBoardApi()
+        ..timelineResponse = _timeline(viewPreviews: _allPreviews());
+
+      await withMockNetworkImages(() async {
+        await _pumpBuilder(tester, api: api);
+
+        // Every render 404s: the tiles fall back to the neutral
+        // placeholder instead of an error.
+        expect(
+          find.descendant(of: _viewsSection(), matching: _previewPlaceholder()),
+          findsNWidgets(8),
+        );
+
+        await _addView(tester, 'bus.map');
+        await tester.enterText(find.byType(TextField), 'broken-previews');
+        await tester.tap(find.text('Create preset'));
+        await tester.pumpAndSettle();
+
+        expect(api.createPresetCalls, 1);
+        expect(
+          api.lastCreatedSegments!.map((segment) => segment.toExpression()),
+          ['bus.map'],
+        );
+      }, failUrls: {for (final view in _catalog) _previewUrl(view)});
+    },
+  );
+
+  testWidgets(
+    'a composed segment shows its preview without disturbing reorder or timing edits',
+    (tester) async {
+      final api = _FakeBoardApi()
+        ..timelineResponse = _timeline(viewPreviews: _allPreviews());
+
+      await withMockNetworkImages(() async {
+        await _pumpBuilder(tester, api: api);
+
+        await _addView(tester, 'weather');
+        await _addView(tester, 'bus.map');
+
+        // Both composed tiles carry their preview beside the drag,
+        // timing, and removal actions.
+        expect(_renderedPreviewUrls(tester, _compositionSection()), [
+          _previewUrl('weather'),
+          _previewUrl('bus.map'),
+        ]);
+
+        // Timing still edits and adopts onto the tile.
+        await _openTimingEditor(tester, 'weather');
+        await _pickTimingOption(tester, field: 'Duration', option: '1 minute');
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(find.text('1m'), findsOneWidget);
+
+        // Reorder still moves the tile.
+        final start = tester.getCenter(
+          find
+              .descendant(
+                of: _compositionSection(),
+                matching: find.byIcon(Icons.drag_handle),
+              )
+              .first,
+        );
+        final endY = tester.getBottomLeft(find.text('bus.map')).dy + 40;
+        final gesture = await tester.startGesture(start);
+        await tester.pump();
+        for (var step = 0; step < 8; step++) {
+          await gesture.moveBy(Offset(0, (endY - start.dy) / 8));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await tester.pumpAndSettle();
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        // The reorder kept the timing label and both previews.
+        expect(_segmentTitles(tester), ['bus.map', 'weather']);
+        expect(find.text('1m'), findsOneWidget);
+        expect(_renderedPreviewUrls(tester, _compositionSection()), [
+          _previewUrl('bus.map'),
+          _previewUrl('weather'),
+        ]);
+
+        await tester.enterText(find.byType(TextField), 'Composed');
+        await tester.tap(find.text('Create preset'));
+        await tester.pumpAndSettle();
+
+        expect(api.createPresetCalls, 1);
+        expect(
+          api.lastCreatedSegments!.map((segment) => segment.toExpression()),
+          ['bus.map', 'weather:1m'],
+        );
+      });
     },
   );
 

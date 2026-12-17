@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 import 'package:pi_alarm_clock_mobile/features/board/application/board_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
@@ -255,6 +256,7 @@ class _PresetBuilderScreenState extends State<PresetBuilderScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                   child: _OfferedViewsSection(
                     availableViews: timeline.availableViews,
+                    viewPreviews: controller.viewPreviews,
                     onAdd: _addView,
                   ),
                 ),
@@ -262,6 +264,7 @@ class _PresetBuilderScreenState extends State<PresetBuilderScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                   child: _CompositionSection(
                     segments: _segments,
+                    viewPreviews: controller.viewPreviews,
                     onReorder: _reorder,
                     onRemove: _removeSegment,
                     onEditTiming: _editTiming,
@@ -289,11 +292,15 @@ class _PresetBuilderScreenState extends State<PresetBuilderScreen> {
 class _OfferedViewsSection extends StatelessWidget {
   const _OfferedViewsSection({
     required this.availableViews,
+    required this.viewPreviews,
     required this.onAdd,
   });
 
   /// Every view name the server knows how to render.
   final List<String> availableViews;
+
+  /// Each offered view's preview URL, keyed by view name.
+  final Map<String, String> viewPreviews;
 
   final ValueChanged<String> onAdd;
 
@@ -350,6 +357,11 @@ class _OfferedViewsSection extends StatelessWidget {
             for (final view in group.value)
               ListTile(
                 contentPadding: EdgeInsets.zero,
+                leading: _ViewPreview(
+                  url: viewPreviews[view],
+                  width: 96,
+                  height: 54,
+                ),
                 title: Text(
                   displayNameForView(view),
                   style: theme.textTheme.bodyMedium,
@@ -373,12 +385,17 @@ class _OfferedViewsSection extends StatelessWidget {
 class _CompositionSection extends StatelessWidget {
   const _CompositionSection({
     required this.segments,
+    required this.viewPreviews,
     required this.onReorder,
     required this.onRemove,
     required this.onEditTiming,
   });
 
   final List<BoardPresetSegment> segments;
+
+  /// Each view's preview URL, keyed by view name; composed segments
+  /// look their preview up the same way the catalog does.
+  final Map<String, String> viewPreviews;
 
   final void Function(int oldIndex, int newIndex) onReorder;
   final ValueChanged<int> onRemove;
@@ -409,9 +426,20 @@ class _CompositionSection extends StatelessWidget {
                 return ListTile(
                   key: ValueKey<int>(index),
                   contentPadding: EdgeInsets.zero,
-                  leading: ReorderableDragStartListener(
-                    index: index,
-                    child: const Icon(Icons.drag_handle),
+                  leading: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ReorderableDragStartListener(
+                        index: index,
+                        child: const Icon(Icons.drag_handle),
+                      ),
+                      const SizedBox(width: 10),
+                      _ViewPreview(
+                        url: viewPreviews[segment.view],
+                        width: 64,
+                        height: 36,
+                      ),
+                    ],
                   ),
                   title: Text(segment.view),
                   subtitle: timing == null ? null : Text(timing),
@@ -433,6 +461,92 @@ class _CompositionSection extends StatelessWidget {
                 );
               },
             ),
+    );
+  }
+}
+
+/// A view's live board-panel preview: the server's single-panel
+/// render of the view, fetched only once the tile scrolls into view
+/// so opening the builder does not fire every panel at once. A view
+/// with no preview URL, or one whose render fails to load, degrades
+/// to a neutral placeholder — the tile keeps its name and actions
+/// and the view stays composable.
+class _ViewPreview extends StatefulWidget {
+  const _ViewPreview({
+    required this.url,
+    required this.width,
+    required this.height,
+  });
+
+  /// The view's preview URL, null when the server offers none.
+  final String? url;
+
+  final double width;
+  final double height;
+
+  @override
+  State<_ViewPreview> createState() => _ViewPreviewState();
+}
+
+class _ViewPreviewState extends State<_ViewPreview> {
+  /// Stable across rebuilds so the visibility registry keeps
+  /// tracking this tile rather than a fresh entry each frame.
+  final UniqueKey _visibilityKey = UniqueKey();
+
+  /// Whether the fetch has started; set the first time the tile is
+  /// on screen and never unset, so a scrolled-past preview stays
+  /// loaded.
+  bool _fetchStarted = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = widget.url;
+
+    if (url == null) return _placeholder(context);
+
+    return VisibilityDetector(
+      key: _visibilityKey,
+      onVisibilityChanged: (info) {
+        if (!_fetchStarted && info.visibleFraction > 0) {
+          setState(() => _fetchStarted = true);
+        }
+      },
+      child: _fetchStarted ? _previewImage(url) : _placeholder(context),
+    );
+  }
+
+  Widget _previewImage(String url) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: Image.network(
+        url,
+        width: widget.width,
+        height: widget.height,
+        fit: BoxFit.cover,
+        // A render the media server cannot serve — an unconfigured
+        // upstream, for example — leaves the neutral placeholder
+        // instead of an error.
+        errorBuilder: (context, error, stackTrace) => _placeholder(context),
+      ),
+    );
+  }
+
+  Widget _placeholder(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return ColoredBox(
+      color: theme.colorScheme.surfaceContainerHighest,
+      child: SizedBox(
+        width: widget.width,
+        height: widget.height,
+        child: Center(
+          child: Icon(
+            Icons.image_outlined,
+            size: 18,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
     );
   }
 }

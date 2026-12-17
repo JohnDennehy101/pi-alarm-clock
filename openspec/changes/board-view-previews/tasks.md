@@ -25,7 +25,7 @@
       the board controller tests): the map parses alongside
       `availableViews`, an absent map parses empty, and the
       controller carries preview URLs for offered and composed views
-- [ ] 2.2 Show previews in the preset builder: each offered view tile
+- [x] 2.2 Show previews in the preset builder: each offered view tile
       in the grouped catalog renders its preview image with a
       neutral placeholder (icon plus name) on load failure, keeping
       the add action usable; each composed segment shows the same

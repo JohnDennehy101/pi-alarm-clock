@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The board's media server speaks plain HTTP on the LAN, and the
+     server hands out preview URLs pointing at the Pi's dynamically
+     assigned IP (http://<ip>:<port>/...). Domain rules match
+     hostnames only — there is no IP-range support — so a dynamic
+     LAN IP cannot be scoped to, and cleartext is permitted
+     app-wide. The app's only non-TLS dependency is this LAN media
+     server; everything else is HTTPS. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
