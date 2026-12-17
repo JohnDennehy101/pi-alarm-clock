@@ -146,7 +146,7 @@
       payload and adopt the acknowledged calendar, and the delete
       refusal (409 for the active calendar) surfaces as an
       actionable error
-- [ ] 5.2 Rebuild the calendar window's main screen as the calendar
+- [x] 5.2 Rebuild the calendar window's main screen as the calendar
       list: calendar tiles showing name, date range, and content
       summary, the active calendar identified with tap-to-activate
       following the acknowledged response, edit/delete actions per
