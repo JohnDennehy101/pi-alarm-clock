@@ -377,6 +377,120 @@ func TestChromecastBoardTimelinePresetRepoRoundTrip(t *testing.T) {
 	}
 }
 
+func TestChromecastCalendarIDRepoRoundTrip(t *testing.T) {
+	ctx := context.Background()
+
+	db, err := New(ctx, t.TempDir())
+	if err != nil {
+		t.Fatalf("db: %v", err)
+	}
+	defer db.Close()
+
+	// The alarm reference is a foreign key into calendars, so the
+	// referenced calendar must exist first.
+	calendar, err := db.CalendarRepository.Create(
+		"Winter", CalendarTypeStandard, "2026-12-01", "2026-12-24", nil,
+	)
+	if err != nil {
+		t.Fatalf("create calendar: %v", err)
+	}
+
+	a := &alarm.Alarm{
+		Name:    "calendar board",
+		Time:    "07:00",
+		Enabled: true,
+		Days:    []alarm.Weekday{alarm.Monday},
+		Chromecast: alarm.ChromecastSettings{
+			Enabled:    true,
+			DeviceID:   "cast-uuid",
+			CalendarID: calendar.ID,
+		},
+	}
+
+	if err := db.AlarmRepository.Create(ctx, a); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	got, err := db.AlarmRepository.Get(ctx, a.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+
+	if got.Chromecast.CalendarID != calendar.ID {
+		t.Errorf("created CalendarID = %q, want %q", got.Chromecast.CalendarID, calendar.ID)
+	}
+
+	// An update repoints the reference; the update path stores it too.
+	repointed, err := db.CalendarRepository.Create(
+		"Spring", CalendarTypeStandard, "2027-03-01", "2027-03-24", nil,
+	)
+	if err != nil {
+		t.Fatalf("create repointed calendar: %v", err)
+	}
+
+	got.Chromecast.CalendarID = repointed.ID
+
+	if err := db.AlarmRepository.Update(ctx, got); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+
+	updated, err := db.AlarmRepository.Get(ctx, got.ID)
+	if err != nil {
+		t.Fatalf("get after update: %v", err)
+	}
+
+	if updated.Chromecast.CalendarID != repointed.ID {
+		t.Errorf("updated CalendarID = %q, want %q", updated.Chromecast.CalendarID, repointed.ID)
+	}
+
+	// Clearing the reference stores NULL again: the alarm stays
+	// calendar-free.
+	updated.Chromecast.CalendarID = ""
+
+	if err := db.AlarmRepository.Update(ctx, updated); err != nil {
+		t.Fatalf("update to clear: %v", err)
+	}
+
+	cleared, err := db.AlarmRepository.Get(ctx, updated.ID)
+	if err != nil {
+		t.Fatalf("get cleared: %v", err)
+	}
+
+	if cleared.Chromecast.CalendarID != "" {
+		t.Errorf("cleared CalendarID = %q, want empty", cleared.Chromecast.CalendarID)
+	}
+
+	// An alarm created without a reference stays unset.
+	plain := &alarm.Alarm{
+		Name:    "no calendar board",
+		Time:    "07:05",
+		Enabled: true,
+		Days:    []alarm.Weekday{alarm.Monday},
+		Chromecast: alarm.ChromecastSettings{
+			Enabled:  true,
+			DeviceID: "cast-uuid",
+		},
+	}
+
+	if err := db.AlarmRepository.Create(ctx, plain); err != nil {
+		t.Fatalf("create plain: %v", err)
+	}
+
+	plainGot, err := db.AlarmRepository.Get(ctx, plain.ID)
+	if err != nil {
+		t.Fatalf("get plain: %v", err)
+	}
+
+	if plainGot.Chromecast.CalendarID != "" {
+		t.Errorf("plain CalendarID = %q, want empty", plainGot.Chromecast.CalendarID)
+	}
+
+	list, err := db.AlarmRepository.List(ctx)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("list with a NULL calendar reference: %v %d", err, len(list))
+	}
+}
+
 func TestChromecastBoardIntroDurationRepoRoundTrip(t *testing.T) {
 	ctx := context.Background()
 

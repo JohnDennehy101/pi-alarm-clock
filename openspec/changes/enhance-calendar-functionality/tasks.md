@@ -26,7 +26,7 @@
       an unknown value, the list carries the referencing alarms, an
       alarm-referenced calendar delete is refused, and the by-ID
       lookup answers known and unknown IDs
-- [ ] 1.3 Extend the alarm repository to store and read the
+- [x] 1.3 Extend the alarm repository to store and read the
       calendar reference alongside the existing chromecast columns
       (empty stays no reference). Verify with the alarm repository
       tests: the reference round-trips through create and update,
