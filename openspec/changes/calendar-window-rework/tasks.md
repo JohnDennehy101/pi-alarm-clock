@@ -96,7 +96,7 @@
       without content, an out-of-range date resolves to no content,
       and `DayContent` follows the active calendar after activation
       changes
-- [ ] 3.2 Confirm the board panels and video render keep their
+- [x] 3.2 Confirm the board panels and video render keep their
       behavior through the reworked service: the four calendar
       panels and the reveal video render consume the same
       `CalendarService` interface, so no board code changes. Verify

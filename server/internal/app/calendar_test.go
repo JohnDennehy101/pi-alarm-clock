@@ -6,8 +6,10 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	_ "image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -565,6 +567,117 @@ func TestCalendarGridDoorsInsideCalendarRange(t *testing.T) {
 
 	if grid := service.gridData(november); grid.Style != display.CalendarGridDoors {
 		t.Fatalf("november grid style = %v, want doors inside the range", grid.Style)
+	}
+}
+
+// renderRevealFrame renders one still frame of the reveal panel through
+// the board service — the frame the cast actually receives — and decodes
+// it back from disk.
+func renderRevealFrame(
+	t *testing.T,
+	calendar *CalendarService,
+	timeline *Timeline,
+	start, render time.Time,
+) image.Image {
+	t.Helper()
+
+	board := NewBoardService(
+		filepath.Join(t.TempDir(), "boards"),
+		nil,
+		nil,
+		BoardTimelineConfig{Timeline: &Timeline{}},
+	)
+
+	renderer, err := display.NewBoardRenderer(nil, nil)
+	if err != nil {
+		t.Fatalf("renderer: %v", err)
+	}
+
+	const baseURL = "http://boards.local/display/boards"
+
+	board.Configure(renderer, baseURL)
+	board.SetCalendar(calendar)
+
+	url, err := board.BoardURLForTimeline(context.Background(), BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   render,
+		Timeline:     timeline,
+	}, "")
+	if err != nil {
+		t.Fatalf("board render: %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(
+		board.boardsRoot,
+		strings.TrimPrefix(url, baseURL+"/"),
+	))
+	if err != nil {
+		t.Fatalf("reading rendered frame: %v", err)
+	}
+
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("decoding rendered frame: %v", err)
+	}
+
+	return img
+}
+
+// The reveal panel renders the active calendar's content through the
+// unchanged board code path: a full still render 25s into the step (past
+// the two refresh ticks that settle the reveal onto its content frame)
+// carries the active calendar's pinned entry image. A styling-only
+// service at the same moment renders the no-content fallback instead, so
+// the difference is the content store the reworked service resolves.
+func TestRevealPanelRendersActiveCalendarContent(t *testing.T) {
+	service, db := contentCalendarService(t)
+
+	pinned := insertTestMedia(t, db, "pinned.jpg", 320, 240)
+
+	calendar := activateCalendar(
+		t, db, "Winter Advent", "2025-12-01", "2025-12-24", nil,
+	)
+
+	if err := db.CalendarRepository.SetEntry(
+		calendar.ID, "2025-12-07", pinned.ID, "christmas number one",
+	); err != nil {
+		t.Fatalf("pinning entry: %v", err)
+	}
+
+	timeline := &Timeline{Steps: []TimelineStep{
+		{Panel: display.PanelCalendarReveal, Duration: 2 * time.Minute},
+	}}
+
+	start := time.Date(2025, 12, 7, 7, 0, 0, 0, time.UTC)
+	render := start.Add(25 * time.Second)
+
+	frame := renderRevealFrame(t, service, timeline, start, render)
+
+	// The board centre sits inside the contain-fit entry image, above the
+	// caption bar. The entry image is a warm gradient with a constant
+	// blue channel of 90, which must survive to the rendered frame.
+	r32, g32, b32, _ := frame.At(display.BoardWidth/2, display.BoardHeight/2).RGBA()
+	r, g, b := int(r32>>8), int(g32>>8), int(b32>>8)
+
+	if abs(b-90) > 20 || r <= b {
+		t.Fatalf(
+			"frame centre = %d,%d,%d; the active calendar's entry image did not reach the reveal frame",
+			r,
+			g,
+			b,
+		)
+	}
+
+	control := renderRevealFrame(
+		t,
+		NewCalendarService(t.TempDir()),
+		timeline,
+		start,
+		render,
+	)
+
+	if imageFingerprint(control) == imageFingerprint(frame) {
+		t.Fatal("the content-backed render matches the no-content fallback")
 	}
 }
 
