@@ -60,7 +60,7 @@
       gone from the router, a referenced delete answers 409 naming
       the alarm and keeps the calendar, and an unreferenced one
       deletes
-- [ ] 2.2 Extend the alarm API: create and update accept
+- [x] 2.2 Extend the alarm API: create and update accept
       `chromecast.calendarId` (empty meaning none), and validation
       rejects an unknown calendar ID naming the field, through the
       same store-lookup pattern the preset reference check uses.

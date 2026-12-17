@@ -103,7 +103,7 @@ func NewServices(
 				Presets:      cfg.BoardPresets,
 			},
 		),
-		Alarm:     NewAlarmService(cfg.AlarmRepository, cfg.BoardPresets),
+		Alarm:     NewAlarmService(cfg.AlarmRepository, cfg.BoardPresets, cfg.CalendarRepository),
 		Media:     cfg.MediaRepository,
 		Calendars: cfg.CalendarRepository,
 	}

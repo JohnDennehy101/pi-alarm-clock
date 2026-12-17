@@ -14,6 +14,7 @@ import (
 type AlarmService struct {
 	repository alarm.Repository
 	presets    boardPresetStore
+	calendars  calendarStore
 }
 
 // boardPresetStore looks up stored board presets by name. The alarm
@@ -24,10 +25,23 @@ type boardPresetStore interface {
 	Get(name string) (database.BoardPreset, error)
 }
 
-func NewAlarmService(repository alarm.Repository, presets boardPresetStore) *AlarmService {
+// calendarStore looks up stored calendars by ID. The alarm service uses
+// it to reject unknown calendar references before the database's foreign
+// key would refuse the write with an opaque error. A nil store skips the
+// check.
+type calendarStore interface {
+	Get(id string) (database.Calendar, error)
+}
+
+func NewAlarmService(
+	repository alarm.Repository,
+	presets boardPresetStore,
+	calendars calendarStore,
+) *AlarmService {
 	return &AlarmService{
 		repository: repository,
 		presets:    presets,
+		calendars:  calendars,
 	}
 }
 
@@ -40,6 +54,10 @@ func (s *AlarmService) Create(
 	}
 
 	if err := s.validateBoardTimelinePreset(a); err != nil {
+		return err
+	}
+
+	if err := s.validateCalendarReference(a); err != nil {
 		return err
 	}
 
@@ -80,6 +98,10 @@ func (s *AlarmService) Update(
 	}
 
 	if err := s.validateBoardTimelinePreset(a); err != nil {
+		return err
+	}
+
+	if err := s.validateCalendarReference(a); err != nil {
 		return err
 	}
 
@@ -448,6 +470,34 @@ func (s *AlarmService) validateBoardTimelinePreset(a *alarm.Alarm) error {
 		}
 
 		return fmt.Errorf("Chromecast board timeline preset: %w", err)
+	}
+
+	return nil
+}
+
+// validateCalendarReference checks the alarm's calendar reference
+// against the stored calendars, naming the field when the ID is
+// unknown, so a bad reference fails at save instead of casting the
+// calendar panels from a calendar that does not exist.
+func (s *AlarmService) validateCalendarReference(a *alarm.Alarm) error {
+	if !a.Chromecast.Enabled {
+		return nil
+	}
+
+	calendarID := strings.TrimSpace(a.Chromecast.CalendarID)
+	if calendarID == "" || s.calendars == nil {
+		return nil
+	}
+
+	if _, err := s.calendars.Get(calendarID); err != nil {
+		if errors.Is(err, database.ErrCalendarNotFound) {
+			return fmt.Errorf(
+				"Chromecast calendar ID %q is unknown",
+				calendarID,
+			)
+		}
+
+		return fmt.Errorf("Chromecast calendar ID: %w", err)
 	}
 
 	return nil

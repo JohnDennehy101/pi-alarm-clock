@@ -89,7 +89,7 @@ func TestAlarmServiceBoardTimelinePreset(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeAlarmRepository{}
-			service := NewAlarmService(repo, store)
+			service := NewAlarmService(repo, store, nil)
 
 			err := service.Create(context.Background(), boardPresetAlarm(tt.preset, tt.order))
 
