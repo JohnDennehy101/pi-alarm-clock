@@ -64,14 +64,14 @@ type adventLedgerImport struct {
 // importMediaAndCalendars imports the file-based advent state as rows:
 // every jpeg under the resolved advent image directory becomes a media
 // item with a generated thumbnail, an "Advent" calendar is created with
-// the configured (or default December 1-24) range and the imported
-// images as its pool, and the YAML entries and the current season's
-// ledger are imported with references to matching media rows (an entry
-// naming a missing file keeps its message with no media link). The
-// active pointer is set to the imported calendar. It runs after every
-// migration and is a no-op once calendars holds rows, so a failed
-// import leaves the tables empty and retries on the next start. The
-// calendar YAML and the ledger files are only read, never written.
+// the configured (or default December 1-24) range, the advent type, and
+// the imported images as its pool, and the YAML entries and the current
+// season's ledger are imported with references to matching media rows
+// (an entry naming a missing file keeps its message with no media link).
+// It runs after every migration and is a no-op once calendars holds
+// rows, so a failed import leaves the tables empty and retries on the
+// next start. The calendar YAML and the ledger files are only read,
+// never written.
 func importMediaAndCalendars(db *sql.DB, paths migrationPaths) error {
 	var count int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM calendars`).Scan(&count); err != nil {
@@ -109,7 +109,8 @@ func importMediaAndCalendars(db *sql.DB, paths migrationPaths) error {
 	}
 
 	if _, err := tx.Exec(
-		`INSERT INTO calendars (id, name, start_date, end_date) VALUES (?, 'Advent', ?, ?)`,
+		`INSERT INTO calendars (id, name, start_date, end_date, type)
+		 VALUES (?, 'Advent', ?, ?, 'advent')`,
 		calendarID, start, end,
 	); err != nil {
 		return fmt.Errorf("inserting advent calendar: %w", err)
@@ -130,13 +131,6 @@ func importMediaAndCalendars(db *sql.DB, paths migrationPaths) error {
 
 	if err := importLedgerAssignments(tx, calendarID, paths.calendarLedgerDir, media.byFile); err != nil {
 		return err
-	}
-
-	if _, err := tx.Exec(
-		`INSERT INTO calendar_settings (id, active_calendar_id) VALUES (0, ?)`,
-		calendarID,
-	); err != nil {
-		return fmt.Errorf("setting the active calendar: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {

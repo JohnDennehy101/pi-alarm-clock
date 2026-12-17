@@ -2,7 +2,7 @@
 
 ## 1. Server: storage and repositories
 
-- [ ] 1.1 Add migration `000012_calendar_type_and_alarm_reference`
+- [x] 1.1 Add migration `000012_calendar_type_and_alarm_reference`
       (up/down): the `calendars` table gains a `type` column
       restricted to `advent` and `standard` with `standard` as the
       default, and the up migration sets the imported `Advent`

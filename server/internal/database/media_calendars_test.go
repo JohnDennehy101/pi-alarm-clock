@@ -54,10 +54,14 @@ entries:
 		t.Fatalf("applyMigrations: %v", err)
 	}
 
-	// The imported Advent calendar carries the configured range.
-	calendarID, name, start, end := queryCalendar(t, db)
+	// The imported Advent calendar carries the configured range and the
+	// advent type.
+	calendarID, name, calendarType, start, end := queryCalendar(t, db)
 	if name != "Advent" {
 		t.Errorf("calendar name = %q, want %q", name, "Advent")
+	}
+	if calendarType != "advent" {
+		t.Errorf("calendar type = %q, want %q", calendarType, "advent")
 	}
 	if want := fmt.Sprintf("%d-11-20", year); start != want {
 		t.Errorf("calendar start = %q, want %q", start, want)
@@ -157,17 +161,6 @@ entries:
 		)
 	}
 
-	// The active pointer references the imported calendar.
-	var active string
-	if err := db.QueryRow(
-		`SELECT active_calendar_id FROM calendar_settings WHERE id = 0`,
-	).Scan(&active); err != nil {
-		t.Fatalf("querying active calendar: %v", err)
-	}
-	if active != calendarID {
-		t.Errorf("active calendar = %q, want %q", active, calendarID)
-	}
-
 	// Referenced media is protected: the database refuses the delete.
 	if _, err := db.Exec(`DELETE FROM media_items WHERE id = ?`, auroraID); err == nil {
 		t.Error("deleting referenced media item succeeded, want foreign key refusal")
@@ -265,11 +258,13 @@ func TestMediaAndCalendarsImportDefaults(t *testing.T) {
 	defer db.Close()
 
 	// With no calendar files, the import still creates the Advent
-	// calendar with the default December 1-24 range and the active
-	// pointer set to it.
-	calendarID, name, start, end := queryCalendar(t, db.DB)
+	// calendar with the default December 1-24 range and the advent type.
+	_, name, calendarType, start, end := queryCalendar(t, db.DB)
 	if name != "Advent" {
 		t.Errorf("calendar name = %q, want %q", name, "Advent")
+	}
+	if calendarType != "advent" {
+		t.Errorf("calendar type = %q, want %q", calendarType, "advent")
 	}
 
 	year := time.Now().Year()
@@ -286,16 +281,6 @@ func TestMediaAndCalendarsImportDefaults(t *testing.T) {
 	}
 	if count != 0 {
 		t.Errorf("media_items holds %d rows, want 0", count)
-	}
-
-	var active string
-	if err := db.DB.QueryRow(
-		`SELECT active_calendar_id FROM calendar_settings WHERE id = 0`,
-	).Scan(&active); err != nil {
-		t.Fatalf("querying active calendar: %v", err)
-	}
-	if active != calendarID {
-		t.Errorf("active calendar = %q, want %q", active, calendarID)
 	}
 }
 
@@ -395,17 +380,17 @@ func decodeTestImage(t *testing.T, path string) (int, int) {
 	return img.Bounds().Dx(), img.Bounds().Dy()
 }
 
-func queryCalendar(t *testing.T, db *sql.DB) (id, name, start, end string) {
+func queryCalendar(t *testing.T, db *sql.DB) (id, name, calendarType, start, end string) {
 	t.Helper()
 
 	err := db.QueryRow(
-		`SELECT id, name, start_date, end_date FROM calendars`,
-	).Scan(&id, &name, &start, &end)
+		`SELECT id, name, type, start_date, end_date FROM calendars`,
+	).Scan(&id, &name, &calendarType, &start, &end)
 	if err != nil {
 		t.Fatalf("querying calendar: %v", err)
 	}
 
-	return id, name, start, end
+	return id, name, calendarType, start, end
 }
 
 func queryMediaItems(t *testing.T, db *sql.DB) []testMediaItem {
