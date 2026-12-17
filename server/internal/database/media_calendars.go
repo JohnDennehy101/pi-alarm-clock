@@ -1,0 +1,441 @@
+package database
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"log"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	// thumbnailWidth and thumbnailHeight size the library-grid preview:
+	// the board's 16:9 canvas at a small scale.
+	thumbnailWidth  = 320
+	thumbnailHeight = 180
+
+	// thumbnailQuality is the JPEG quality for generated thumbnails,
+	// matching the board panel renders.
+	thumbnailQuality = 85
+
+	// defaultAdventImageDir mirrors the app's default advent image
+	// directory (relative to the process working directory, like the app
+	// resolves it).
+	defaultAdventImageDir = "media/images/advent_calendar"
+)
+
+// calendarImportFile is the part of calendar.yml the media and calendar
+// import reads; the remaining sections (themes, grid) are display
+// styling the app keeps.
+type calendarImportFile struct {
+	Advent struct {
+		Active []string `yaml:"active"`
+	} `yaml:"advent"`
+	Images struct {
+		Advent string `yaml:"advent"`
+	} `yaml:"images"`
+	Entries map[string]calendarImportEntry `yaml:"entries"`
+}
+
+type calendarImportEntry struct {
+	Image   string `yaml:"image"`
+	Message string `yaml:"message"`
+}
+
+// adventLedgerImport is a season ledger file's shape; the used list is
+// not imported — no-repeat draws derive the used set from assignment
+// rows instead.
+type adventLedgerImport struct {
+	Season      string            `json:"season"`
+	Assignments map[string]string `json:"assignments"`
+}
+
+// importMediaAndCalendars imports the file-based advent state as rows:
+// every jpeg under the resolved advent image directory becomes a media
+// item with a generated thumbnail, an "Advent" calendar is created with
+// the configured (or default December 1-24) range and the imported
+// images as its pool, and the YAML entries and the current season's
+// ledger are imported with references to matching media rows (an entry
+// naming a missing file keeps its message with no media link). The
+// active pointer is set to the imported calendar. It runs after every
+// migration and is a no-op once calendars holds rows, so a failed
+// import leaves the tables empty and retries on the next start. The
+// calendar YAML and the ledger files are only read, never written.
+func importMediaAndCalendars(db *sql.DB, paths migrationPaths) error {
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM calendars`).Scan(&count); err != nil {
+		return fmt.Errorf("counting calendars: %w", err)
+	}
+
+	if count > 0 {
+		return nil
+	}
+
+	file, err := loadCalendarImportFile(paths.calendarConfig)
+	if err != nil {
+		return err
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("beginning calendar import: %w", err)
+	}
+	defer tx.Rollback()
+
+	media, err := importMediaFiles(tx, paths.mediaDir, adventImageDir(file))
+	if err != nil {
+		return err
+	}
+
+	start, end, err := adventRange(file)
+	if err != nil {
+		return err
+	}
+
+	calendarID, err := newID()
+	if err != nil {
+		return fmt.Errorf("generating calendar id: %w", err)
+	}
+
+	if _, err := tx.Exec(
+		`INSERT INTO calendars (id, name, start_date, end_date) VALUES (?, 'Advent', ?, ?)`,
+		calendarID, start, end,
+	); err != nil {
+		return fmt.Errorf("inserting advent calendar: %w", err)
+	}
+
+	for position, mediaID := range media.order {
+		if _, err := tx.Exec(
+			`INSERT INTO calendar_pool (calendar_id, media_id, position) VALUES (?, ?, ?)`,
+			calendarID, mediaID, position,
+		); err != nil {
+			return fmt.Errorf("importing pool position %d: %w", position, err)
+		}
+	}
+
+	if err := importCalendarEntries(tx, calendarID, file, media.byFile); err != nil {
+		return err
+	}
+
+	if err := importLedgerAssignments(tx, calendarID, paths.calendarLedgerDir, media.byFile); err != nil {
+		return err
+	}
+
+	if _, err := tx.Exec(
+		`INSERT INTO calendar_settings (id, active_calendar_id) VALUES (0, ?)`,
+		calendarID,
+	); err != nil {
+		return fmt.Errorf("setting the active calendar: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("committing calendar import: %w", err)
+	}
+
+	return nil
+}
+
+// importedMedia maps a source filename to its media row id and lists
+// the ids in pool order (sorted filenames).
+type importedMedia struct {
+	byFile map[string]string
+	order  []string
+}
+
+// importMediaFiles registers every jpeg under imageDir as a media item
+// with a generated thumbnail under mediaDir/thumbs. A file that cannot
+// be decoded is skipped with a log line: entries and ledger rows naming
+// it keep their text with no media link, as the app does for a missing
+// file.
+func importMediaFiles(tx *sql.Tx, mediaDir, imageDir string) (importedMedia, error) {
+	imported := importedMedia{byFile: map[string]string{}}
+
+	entries, err := os.ReadDir(imageDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return imported, nil
+		}
+
+		return imported, fmt.Errorf("reading advent image dir %s: %w", imageDir, err)
+	}
+
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+
+		ext := strings.ToLower(filepath.Ext(entry.Name()))
+		if ext == ".jpg" || ext == ".jpeg" {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+
+	thumbDir := filepath.Join(mediaDir, "thumbs")
+
+	for _, name := range names {
+		source, err := filepath.Abs(filepath.Join(imageDir, name))
+		if err != nil {
+			return imported, fmt.Errorf("resolving advent image %q: %w", name, err)
+		}
+
+		info, err := os.Stat(source)
+		if err != nil {
+			return imported, fmt.Errorf("statting advent image %q: %w", name, err)
+		}
+
+		img, err := decodeImportImage(source)
+		if err != nil {
+			log.Printf("database: skipping advent image %s: %v", source, err)
+
+			continue
+		}
+
+		id, err := newID()
+		if err != nil {
+			return imported, fmt.Errorf("generating media id: %w", err)
+		}
+
+		thumbPath := filepath.Join(thumbDir, id+".jpg")
+
+		if err := os.MkdirAll(thumbDir, 0o755); err != nil {
+			return imported, fmt.Errorf("creating thumbnail dir: %w", err)
+		}
+
+		if err := writeThumbnail(img, thumbPath); err != nil {
+			return imported, err
+		}
+
+		if _, err := tx.Exec(
+			`INSERT INTO media_items (id, name, file_path, thumb_path, byte_size, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?)`,
+			id, name, source, thumbPath, info.Size(),
+			time.Now().UTC().Format(time.RFC3339Nano),
+		); err != nil {
+			return imported, fmt.Errorf("importing media %q: %w", name, err)
+		}
+
+		imported.byFile[name] = id
+		imported.order = append(imported.order, id)
+	}
+
+	return imported, nil
+}
+
+func importCalendarEntries(
+	tx *sql.Tx,
+	calendarID string,
+	file *calendarImportFile,
+	mediaByFile map[string]string,
+) error {
+	if file == nil {
+		return nil
+	}
+
+	dates := make([]string, 0, len(file.Entries))
+	for date := range file.Entries {
+		dates = append(dates, date)
+	}
+	sort.Strings(dates)
+
+	for _, date := range dates {
+		normalized, err := normalizeImportDate("calendar entry", date)
+		if err != nil {
+			return err
+		}
+
+		entry := file.Entries[date]
+
+		var mediaID any
+		if entry.Image != "" {
+			if id, ok := mediaByFile[entry.Image]; ok {
+				mediaID = id
+			}
+		}
+
+		if _, err := tx.Exec(
+			`INSERT INTO calendar_entries (calendar_id, date, media_id, message)
+			 VALUES (?, ?, ?, ?)`,
+			calendarID, normalized, mediaID, entry.Message,
+		); err != nil {
+			return fmt.Errorf("importing entry %s: %w", normalized, err)
+		}
+	}
+
+	return nil
+}
+
+// importLedgerAssignments imports the current season's ledger file. An
+// assignment naming an image the import did not register is skipped
+// with a log line: an assignment row needs a media reference.
+func importLedgerAssignments(
+	tx *sql.Tx,
+	calendarID, ledgerDir string,
+	mediaByFile map[string]string,
+) error {
+	season := strconv.Itoa(time.Now().Year())
+
+	data, err := os.ReadFile(filepath.Join(ledgerDir, season+".json"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+
+		return fmt.Errorf("reading advent ledger for %s: %w", season, err)
+	}
+
+	var ledger adventLedgerImport
+	if err := json.Unmarshal(data, &ledger); err != nil {
+		return fmt.Errorf("reading advent ledger for %s: %w", season, err)
+	}
+
+	dates := make([]string, 0, len(ledger.Assignments))
+	for date := range ledger.Assignments {
+		dates = append(dates, date)
+	}
+	sort.Strings(dates)
+
+	for _, date := range dates {
+		normalized, err := normalizeImportDate("ledger assignment", date)
+		if err != nil {
+			return err
+		}
+
+		name := ledger.Assignments[date]
+
+		mediaID, ok := mediaByFile[name]
+		if !ok {
+			log.Printf(
+				"database: ledger assignment %s names unknown image %q; skipping",
+				normalized, name,
+			)
+
+			continue
+		}
+
+		if _, err := tx.Exec(
+			`INSERT INTO calendar_assignments (calendar_id, date, media_id) VALUES (?, ?, ?)`,
+			calendarID, normalized, mediaID,
+		); err != nil {
+			return fmt.Errorf("importing assignment %s: %w", normalized, err)
+		}
+	}
+
+	return nil
+}
+
+func loadCalendarImportFile(path string) (*calendarImportFile, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+
+		return nil, fmt.Errorf("reading calendar config: %w", err)
+	}
+
+	var file calendarImportFile
+	if err := yaml.Unmarshal(data, &file); err != nil {
+		return nil, fmt.Errorf("parsing calendar config: %w", err)
+	}
+
+	return &file, nil
+}
+
+// adventImageDir resolves the configured advent image directory, falling
+// back to the app's default.
+func adventImageDir(file *calendarImportFile) string {
+	if file != nil && file.Images.Advent != "" {
+		return file.Images.Advent
+	}
+
+	return defaultAdventImageDir
+}
+
+// adventRange resolves the configured inclusive advent range, falling
+// back to December 1-24 of the current year.
+func adventRange(file *calendarImportFile) (string, string, error) {
+	if file != nil && len(file.Advent.Active) == 2 {
+		start, err := normalizeImportDate("advent start", file.Advent.Active[0])
+		if err != nil {
+			return "", "", err
+		}
+
+		end, err := normalizeImportDate("advent end", file.Advent.Active[1])
+		if err != nil {
+			return "", "", err
+		}
+
+		return start, end, nil
+	}
+
+	year := time.Now().Year()
+
+	return fmt.Sprintf("%d-12-01", year), fmt.Sprintf("%d-12-24", year), nil
+}
+
+func normalizeImportDate(what, value string) (string, error) {
+	parsed, err := time.Parse("2006-01-02", strings.TrimSpace(value))
+	if err != nil {
+		return "", fmt.Errorf("calendar import: %s %q: expected date YYYY-MM-DD", what, value)
+	}
+
+	return parsed.Format("2006-01-02"), nil
+}
+
+func decodeImportImage(path string) (image.Image, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	img, _, err := image.Decode(file)
+
+	return img, err
+}
+
+// writeThumbnail encodes img as a contain-fit thumbnail JPEG written
+// atomically.
+func writeThumbnail(img image.Image, target string) error {
+	var buf bytes.Buffer
+
+	if err := jpeg.Encode(
+		&buf,
+		display.ContainFit(img, thumbnailWidth, thumbnailHeight),
+		&jpeg.Options{Quality: thumbnailQuality},
+	); err != nil {
+		return fmt.Errorf("encoding thumbnail %s: %w", target, err)
+	}
+
+	return writeFileAtomic(target, buf.Bytes(), 0o644)
+}
+
+// writeFileAtomic writes data to path via a temp file and rename, so
+// readers never observe a partial file. The temp file is removed on
+// failure.
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, perm); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+
+		return err
+	}
+
+	return nil
+}

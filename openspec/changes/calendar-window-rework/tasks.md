@@ -2,7 +2,7 @@
 
 ## 1. Server: media and calendar storage
 
-- [ ] 1.1 Add migration `000011_media_and_calendars` (up/down): the
+- [x] 1.1 Add migration `000011_media_and_calendars` (up/down): the
       `media_items` table (id, name, file path, thumbnail path, byte
       size, created at), the `calendars` table (id, unique name,
       inclusive start/end dates), `calendar_pool` (calendar, media,

@@ -36,7 +36,7 @@ presets:
 	insertLegacyAlarm(t, db, "custom-alarm", "weather,bus.map")
 	insertLegacyAlarm(t, db, "unknown-alarm", "no-such-preset")
 
-	if err := applyMigrations(db, boardTimelinePath(dataDir)); err != nil {
+	if err := applyMigrations(db, migrationPaths{boardTimeline: boardTimelinePath(dataDir)}); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
 	}
 
@@ -106,7 +106,7 @@ presets:
 	insertLegacyAlarm(t, db, "preset-alarm", "morning")
 	insertLegacyAlarm(t, db, "custom-alarm", "weather,bus.map")
 
-	if err := applyMigrations(db, boardTimelinePath(dataDir)); err != nil {
+	if err := applyMigrations(db, migrationPaths{boardTimeline: boardTimelinePath(dataDir)}); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
 	}
 

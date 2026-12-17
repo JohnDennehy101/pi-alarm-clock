@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"image"
-	"image/color"
 	"image/jpeg"
 	"os"
 	"path/filepath"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
-	"golang.org/x/image/draw"
 )
 
 const (
@@ -136,7 +134,7 @@ func normaliseAdventImage(source, target string) error {
 		return fmt.Errorf("decoding %s: %w", source, err)
 	}
 
-	normalised := containFit(img, display.BoardWidth, display.BoardHeight)
+	normalised := display.ContainFit(img, display.BoardWidth, display.BoardHeight)
 
 	tmp := target + ".tmp"
 
@@ -159,57 +157,4 @@ func normaliseAdventImage(source, target string) error {
 	}
 
 	return os.Rename(tmp, target)
-}
-
-// containFit scales src to fit entirely inside width x height, centred on a
-// board-dark canvas. Unlike a cover crop, no part of the source image is
-// lost: off-aspect sources letterbox instead.
-func containFit(src image.Image, width, height int) image.Image {
-	if src == nil {
-		return nil
-	}
-
-	dst := image.NewRGBA(image.Rect(0, 0, width, height))
-	draw.Draw(
-		dst,
-		dst.Bounds(),
-		image.NewUniform(color.RGBA{R: 13, G: 15, B: 20, A: 255}),
-		image.Point{},
-		draw.Src,
-	)
-
-	srcBounds := src.Bounds()
-	srcW := srcBounds.Dx()
-	srcH := srcBounds.Dy()
-
-	if srcW <= 0 || srcH <= 0 {
-		return dst
-	}
-
-	scale := float64(width) / float64(srcW)
-	if float64(height)/float64(srcH) < scale {
-		scale = float64(height) / float64(srcH)
-	}
-
-	dstW := int(float64(srcW)*scale + 0.5)
-	dstH := int(float64(srcH)*scale + 0.5)
-
-	if dstW < 1 {
-		dstW = 1
-	}
-
-	if dstH < 1 {
-		dstH = 1
-	}
-
-	dstRect := image.Rect(
-		(width-dstW)/2,
-		(height-dstH)/2,
-		(width-dstW)/2+dstW,
-		(height-dstH)/2+dstH,
-	)
-
-	draw.ApproxBiLinear.Scale(dst, dstRect, src, srcBounds, draw.Over, nil)
-
-	return dst
 }

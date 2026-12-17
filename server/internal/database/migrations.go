@@ -14,7 +14,17 @@ import (
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
 
-func applyMigrations(db *sql.DB, timelinePath string) error {
+// migrationPaths names the file-state locations the migration-time
+// imports read. Each import runs after every migration and is a no-op
+// once its table holds rows.
+type migrationPaths struct {
+	boardTimeline     string
+	calendarConfig    string
+	calendarLedgerDir string
+	mediaDir          string
+}
+
+func applyMigrations(db *sql.DB, paths migrationPaths) error {
 	source, err := iofs.New(migrationFiles, "migrations")
 	if err != nil {
 		return fmt.Errorf("creating migration source: %w", err)
@@ -40,7 +50,11 @@ func applyMigrations(db *sql.DB, timelinePath string) error {
 		return fmt.Errorf("applying migrations: %w", err)
 	}
 
-	if err := importBoardPresets(db, timelinePath); err != nil {
+	if err := importBoardPresets(db, paths.boardTimeline); err != nil {
+		return err
+	}
+
+	if err := importMediaAndCalendars(db, paths); err != nil {
 		return err
 	}
 
