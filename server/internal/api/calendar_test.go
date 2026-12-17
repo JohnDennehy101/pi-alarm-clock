@@ -1,37 +1,29 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 )
 
-func newCalendarTestAPI(t *testing.T) (http.Handler, string) {
+func newCalendarTestAPI(t *testing.T) (http.Handler, *database.Database) {
 	t.Helper()
 
 	dataDir := t.TempDir()
-	imagesDir := filepath.Join(dataDir, "images", "advent_calendar")
 
-	for _, name := range []string{"a.jpg", "b.jpg"} {
-		img := make([]byte, 64)
-		for i := range img {
-			img[i] = byte(i)
-		}
-
-		if err := os.MkdirAll(imagesDir, 0o755); err != nil {
-			t.Fatalf("images dir: %v", err)
-		}
-
-		if err := os.WriteFile(filepath.Join(imagesDir, name), img, 0o644); err != nil {
-			t.Fatalf("writing %s: %v", name, err)
-		}
+	db, err := database.New(context.Background(), dataDir)
+	if err != nil {
+		t.Fatalf("database.New: %v", err)
 	}
+	t.Cleanup(func() { db.Close() })
 
 	board := app.NewBoardService(
 		filepath.Join(dataDir, "boards"),
@@ -40,24 +32,22 @@ func newCalendarTestAPI(t *testing.T) (http.Handler, string) {
 		app.BoardTimelineConfig{TimelinePath: filepath.Join(dataDir, "board-timeline.yml")},
 	)
 
+	// The video endpoints resolve the day content behind the cache key,
+	// so the board keeps a calendar service.
 	calendar := app.NewCalendarService(dataDir)
 	board.SetCalendar(calendar)
 
-	a := &API{services: &app.Services{Board: board, Calendar: calendar}}
+	a := &API{services: &app.Services{
+		Board:     board,
+		Calendar:  calendar,
+		Calendars: db.CalendarRepository,
+		Media:     db.MediaRepository,
+	}}
 
 	mux := http.NewServeMux()
+	a.registerCalendarRoutes(mux)
 
-	mux.HandleFunc("GET /api/v1/calendar/config", a.getCalendarConfig)
-	mux.HandleFunc("PUT /api/v1/calendar/config/images", a.updateCalendarImages)
-	mux.HandleFunc("GET /api/v1/calendar/day", a.calendarDay)
-	mux.HandleFunc("POST /api/v1/calendar/entries/{date}", a.putCalendarEntry)
-	mux.HandleFunc("DELETE /api/v1/calendar/entries/{date}", a.deleteCalendarEntry)
-	mux.HandleFunc("GET /api/v1/calendar/advent/assignments", a.listAdventAssignments)
-	mux.HandleFunc("PUT /api/v1/calendar/advent/assignments/{date}", a.putAdventAssignment)
-	mux.HandleFunc("POST /api/v1/calendar/video/render", a.renderCalendarVideo)
-	mux.HandleFunc("GET /api/v1/calendar/video/status", a.calendarVideoStatus)
-
-	return mux, dataDir
+	return mux, db
 }
 
 func calendarRequest(
@@ -78,99 +68,496 @@ func calendarRequest(
 	return rec
 }
 
-func TestCalendarConfigAPI(t *testing.T) {
+// insertCalendarTestMedia stores one library item for a calendar's pool
+// or content to reference.
+func insertCalendarTestMedia(t *testing.T, db *database.Database, name string) database.MediaItem {
+	t.Helper()
+
+	item, err := db.MediaRepository.Insert(name, encodeMediaTestJPEG(t))
+	if err != nil {
+		t.Fatalf("Insert %s: %v", name, err)
+	}
+
+	return item
+}
+
+type calendarItem struct {
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	StartDate string          `json:"startDate"`
+	EndDate   string          `json:"endDate"`
+	Active    bool            `json:"active"`
+	Summary   calendarSummary `json:"summary"`
+}
+
+type calendarListResponse struct {
+	Items []calendarItem `json:"items"`
+}
+
+type calendarDayResponse struct {
+	Date       string                  `json:"date"`
+	Available  bool                    `json:"available"`
+	Entry      *calendarEntryView      `json:"entry"`
+	Assignment *calendarAssignmentView `json:"assignment"`
+}
+
+type calendarAssignmentsResponse struct {
+	Assignments []calendarAssignmentView `json:"assignments"`
+}
+
+// calendarListGET fetches the calendar list and fails the test on a
+// non-200 answer.
+func calendarListGET(t *testing.T, handler http.Handler) calendarListResponse {
+	t.Helper()
+
+	rec := calendarRequest(t, handler, http.MethodGet, "/api/v1/calendars", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list = %d: %s", rec.Code, rec.Body)
+	}
+
+	var listing calendarListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &listing); err != nil {
+		t.Fatalf("list parse: %v", err)
+	}
+
+	return listing
+}
+
+func TestCalendarListAPI(t *testing.T) {
 	handler, _ := newCalendarTestAPI(t)
 
-	rec := calendarRequest(t, handler, http.MethodGet, "/api/v1/calendar/config", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("config = %d: %s", rec.Code, rec.Body)
+	listing := calendarListGET(t, handler)
+
+	// The import leaves one active Advent calendar with empty content.
+	if len(listing.Items) != 1 {
+		t.Fatalf("items = %d, want the imported Advent calendar: %+v", len(listing.Items), listing.Items)
 	}
 
-	var config struct {
-		Grid    string               `json:"grid"`
-		Advent  string               `json:"adventImages"`
-		Entries *[]app.CalendarEntry `json:"entries"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &config); err != nil {
-		t.Fatalf("config parse: %v", err)
+	advent := listing.Items[0]
+	if advent.Name != "Advent" || !advent.Active {
+		t.Errorf("imported calendar = %+v, want an active Advent", advent)
 	}
 
-	if config.Grid != "doors" {
-		t.Errorf("grid = %q, want doors", config.Grid)
+	if advent.StartDate == "" || advent.EndDate == "" {
+		t.Errorf("imported calendar range = %s..%s, want the configured range", advent.StartDate, advent.EndDate)
 	}
 
-	if config.Entries == nil {
-		t.Error("entries = null, want an empty list")
+	if advent.Summary.PoolItems != 0 || advent.Summary.Entries != 0 || advent.Summary.Assignments != 0 {
+		t.Errorf("imported calendar summary = %+v, want an empty calendar", advent.Summary)
 	}
 }
 
-func TestCalendarEntryLifecycleAPI(t *testing.T) {
-	handler, dataDir := newCalendarTestAPI(t)
+func TestCalendarCRUDAPI(t *testing.T) {
+	handler, db := newCalendarTestAPI(t)
 
-	rec := calendarRequest(
-		t,
-		handler,
-		http.MethodPost,
-		"/api/v1/calendar/entries/2025-12-24",
-		`{"image":"a.jpg","message":"christmas eve"}`,
+	item := insertCalendarTestMedia(t, db, "santa.jpg")
+
+	rec := calendarRequest(t, handler, http.MethodPost, "/api/v1/calendars", fmt.Sprintf(
+		`{"name":"Summer","startDate":"2026-07-01","endDate":"2026-07-14","pool":[%q]}`, item.ID,
+	))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d: %s", rec.Code, rec.Body)
+	}
+
+	var created calendarItem
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("create parse: %v", err)
+	}
+
+	if created.ID == "" || created.Name != "Summer" {
+		t.Fatalf("created calendar = %+v", created)
+	}
+
+	if created.StartDate != "2026-07-01" || created.EndDate != "2026-07-14" {
+		t.Errorf("created calendar range = %s..%s", created.StartDate, created.EndDate)
+	}
+
+	if created.Active {
+		t.Error("created calendar reports active, want inactive")
+	}
+
+	if created.Summary.PoolItems != 1 {
+		t.Errorf("created calendar summary = %+v, want one pool item", created.Summary)
+	}
+
+	rec = calendarRequest(t, handler, http.MethodPut, "/api/v1/calendars/"+created.ID, `{
+		"name":"Summer Vacation",
+		"startDate":"2026-08-01",
+		"endDate":"2026-08-15",
+		"pool":[]
+	}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update = %d: %s", rec.Code, rec.Body)
+	}
+
+	var updated calendarItem
+	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("update parse: %v", err)
+	}
+
+	if updated.Name != "Summer Vacation" || updated.StartDate != "2026-08-01" || updated.EndDate != "2026-08-15" {
+		t.Errorf("updated calendar = %+v, want the new name and range", updated)
+	}
+
+	if updated.Summary.PoolItems != 0 {
+		t.Errorf("updated calendar summary = %+v, want an empty pool", updated.Summary)
+	}
+
+	listing := calendarListGET(t, handler)
+	if len(listing.Items) != 2 {
+		t.Fatalf("items = %d, want Advent and Summer Vacation: %+v", len(listing.Items), listing.Items)
+	}
+
+	byName := map[string]calendarItem{}
+	for _, calendar := range listing.Items {
+		byName[calendar.Name] = calendar
+	}
+
+	summer, ok := byName["Summer Vacation"]
+	if !ok {
+		t.Fatalf("listing lacks Summer Vacation: %+v", listing.Items)
+	}
+
+	if summer.ID != created.ID || summer.Active {
+		t.Errorf("Summer Vacation = %+v, want the updated inactive calendar", summer)
+	}
+}
+
+func TestCalendarValidationAPI(t *testing.T) {
+	handler, db := newCalendarTestAPI(t)
+
+	listing := calendarListGET(t, handler)
+	if len(listing.Items) == 0 {
+		t.Fatal("listing is empty, want the imported Advent calendar")
+	}
+
+	adventID := listing.Items[0].ID
+	item := insertCalendarTestMedia(t, db, "santa.jpg")
+
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		body       string
+		wantStatus int
+		wantField  string
+	}{
+		{
+			"empty name",
+			http.MethodPost, "/api/v1/calendars",
+			`{"name":"  ","startDate":"2026-07-01","endDate":"2026-07-14"}`,
+			http.StatusBadRequest, "name",
+		},
+		{
+			"inverted range",
+			http.MethodPost, "/api/v1/calendars",
+			`{"name":"Summer","startDate":"2026-07-14","endDate":"2026-07-01"}`,
+			http.StatusBadRequest, "endDate",
+		},
+		{
+			"unknown pool media",
+			http.MethodPost, "/api/v1/calendars",
+			fmt.Sprintf(`{"name":"Summer","startDate":"2026-07-01","endDate":"2026-07-14","pool":[%q,"missing"]}`, item.ID),
+			http.StatusBadRequest, "pool",
+		},
+		{
+			"bad start date",
+			http.MethodPost, "/api/v1/calendars",
+			`{"name":"Summer","startDate":"not-a-date","endDate":"2026-07-14"}`,
+			http.StatusBadRequest, "startDate",
+		},
+		{
+			"taken name",
+			http.MethodPost, "/api/v1/calendars",
+			`{"name":"Advent","startDate":"2026-07-01","endDate":"2026-07-14"}`,
+			http.StatusConflict, "name",
+		},
+		{
+			"update unknown calendar",
+			http.MethodPut, "/api/v1/calendars/no-such-id",
+			`{"name":"Summer","startDate":"2026-07-01","endDate":"2026-07-14"}`,
+			http.StatusNotFound, "",
+		},
+		{
+			"entry unknown media",
+			http.MethodPost, "/api/v1/calendars/" + adventID + "/entries/2025-12-24",
+			`{"mediaId":"missing","message":"x"}`,
+			http.StatusBadRequest, "mediaId",
+		},
+		{
+			"assignment unknown media",
+			http.MethodPut, "/api/v1/calendars/" + adventID + "/assignments",
+			`{"assignments":{"2025-12-24":"missing"}}`,
+			http.StatusBadRequest, "media",
+		},
+		{
+			"bad entry date",
+			http.MethodPost, "/api/v1/calendars/" + adventID + "/entries/not-a-date",
+			`{}`,
+			http.StatusBadRequest, "date",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			rec := calendarRequest(t, handler, test.method, test.path, test.body)
+
+			if rec.Code != test.wantStatus {
+				t.Fatalf("%s %s = %d, want %d: %s", test.method, test.path, rec.Code, test.wantStatus, rec.Body)
+			}
+
+			var failure struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &failure); err != nil {
+				t.Fatalf("error parse: %v", err)
+			}
+
+			if test.wantField != "" && !strings.Contains(failure.Error, test.wantField) {
+				t.Errorf("error = %q, want it to name %q", failure.Error, test.wantField)
+			}
+		})
+	}
+}
+
+func TestCalendarActivationAPI(t *testing.T) {
+	handler, db := newCalendarTestAPI(t)
+
+	summer, err := db.CalendarRepository.Create("Summer", "2026-07-01", "2026-07-14", nil)
+	if err != nil {
+		t.Fatalf("Create Summer: %v", err)
+	}
+
+	rec := calendarRequest(t, handler, http.MethodPost, "/api/v1/calendars/"+summer.ID+"/activate", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("activate = %d: %s", rec.Code, rec.Body)
+	}
+
+	var activated calendarListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &activated); err != nil {
+		t.Fatalf("activate parse: %v", err)
+	}
+
+	for _, calendar := range activated.Items {
+		wantActive := calendar.ID == summer.ID
+		if calendar.Active != wantActive {
+			t.Errorf("%s active = %v, want %v", calendar.Name, calendar.Active, wantActive)
+		}
+	}
+
+	// The acknowledged activation is what the list reports.
+	listing := calendarListGET(t, handler)
+	for _, calendar := range listing.Items {
+		wantActive := calendar.ID == summer.ID
+		if calendar.Active != wantActive {
+			t.Errorf("list: %s active = %v, want %v", calendar.Name, calendar.Active, wantActive)
+		}
+	}
+}
+
+func TestCalendarDeleteAPI(t *testing.T) {
+	handler, db := newCalendarTestAPI(t)
+
+	listing := calendarListGET(t, handler)
+	if len(listing.Items) != 1 || !listing.Items[0].Active {
+		t.Fatalf("listing = %+v, want one active Advent calendar", listing.Items)
+	}
+
+	adventID := listing.Items[0].ID
+
+	rec := calendarRequest(t, handler, http.MethodDelete, "/api/v1/calendars/"+adventID, "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("delete active = %d: %s", rec.Code, rec.Body)
+	}
+
+	item := insertCalendarTestMedia(t, db, "santa.jpg")
+
+	summer, err := db.CalendarRepository.Create("Summer", "2026-07-01", "2026-07-14", []string{item.ID})
+	if err != nil {
+		t.Fatalf("Create Summer: %v", err)
+	}
+
+	rec = calendarRequest(t, handler, http.MethodDelete, "/api/v1/calendars/"+summer.ID, "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete inactive = %d: %s", rec.Code, rec.Body)
+	}
+
+	listing = calendarListGET(t, handler)
+	if len(listing.Items) != 1 || listing.Items[0].ID != adventID {
+		t.Fatalf("listing after delete = %+v, want only the imported calendar", listing.Items)
+	}
+
+	// Deleting a calendar keeps its media in the library.
+	items, err := db.MediaRepository.List()
+	if err != nil {
+		t.Fatalf("List media: %v", err)
+	}
+	if len(items) != 1 || items[0].ID != item.ID {
+		t.Fatalf("media after calendar delete = %+v, want the item kept", items)
+	}
+
+	rec = calendarRequest(t, handler, http.MethodDelete, "/api/v1/calendars/no-such-id", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("delete unknown = %d: %s", rec.Code, rec.Body)
+	}
+}
+
+func TestCalendarContentAPI(t *testing.T) {
+	handler, db := newCalendarTestAPI(t)
+
+	itemA := insertCalendarTestMedia(t, db, "a.jpg")
+	itemB := insertCalendarTestMedia(t, db, "b.jpg")
+
+	calendarA, err := db.CalendarRepository.Create("A", "2025-12-01", "2025-12-24", []string{itemA.ID})
+	if err != nil {
+		t.Fatalf("Create A: %v", err)
+	}
+
+	calendarB, err := db.CalendarRepository.Create("B", "2025-12-01", "2025-12-24", []string{itemB.ID})
+	if err != nil {
+		t.Fatalf("Create B: %v", err)
+	}
+
+	rec := calendarRequest(t, handler, http.MethodPost,
+		"/api/v1/calendars/"+calendarA.ID+"/entries/2025-12-24",
+		fmt.Sprintf(`{"mediaId":%q,"message":"midwinter"}`, itemA.ID),
 	)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("put entry = %d: %s", rec.Code, rec.Body)
 	}
 
-	data, err := os.ReadFile(
-		filepath.Join(dataDir, "calendar", "calendar.yml"),
+	var entry calendarEntryView
+	if err := json.Unmarshal(rec.Body.Bytes(), &entry); err != nil {
+		t.Fatalf("entry parse: %v", err)
+	}
+	if entry.Date != "2025-12-24" || entry.MediaID != itemA.ID || entry.Message != "midwinter" {
+		t.Fatalf("entry = %+v, want the echoed entry", entry)
+	}
+
+	// The addressed calendar's day shows the pinned entry.
+	day := calendarDayGET(t, handler, calendarA.ID, "2025-12-24")
+	if !day.Available {
+		t.Error("day available = false, want true inside the range")
+	}
+	if day.Entry == nil || day.Entry.MediaID != itemA.ID || day.Entry.Message != "midwinter" {
+		t.Errorf("day entry = %+v, want the pinned entry", day.Entry)
+	}
+
+	// The sibling calendar's day is unaffected: the calls scope to the
+	// addressed calendar.
+	otherDay := calendarDayGET(t, handler, calendarB.ID, "2025-12-24")
+	if otherDay.Entry != nil {
+		t.Errorf("B day entry = %+v, want none", otherDay.Entry)
+	}
+
+	// A date outside the calendar's range reports no content.
+	outOfDay := calendarDayGET(t, handler, calendarA.ID, "2026-01-05")
+	if outOfDay.Available {
+		t.Error("out-of-range day available = true, want false")
+	}
+
+	// Deleting the entry unpins the date, and a second delete 404s.
+	rec = calendarRequest(t, handler, http.MethodDelete,
+		"/api/v1/calendars/"+calendarA.ID+"/entries/2025-12-24", "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete entry = %d: %s", rec.Code, rec.Body)
+	}
+
+	day = calendarDayGET(t, handler, calendarA.ID, "2025-12-24")
+	if day.Entry != nil {
+		t.Errorf("day entry = %+v, want none after delete", day.Entry)
+	}
+
+	rec = calendarRequest(t, handler, http.MethodDelete,
+		"/api/v1/calendars/"+calendarA.ID+"/entries/2025-12-24", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("delete absent entry = %d: %s", rec.Code, rec.Body)
+	}
+
+	// The assignment swap replaces the addressed calendar's set.
+	rec = calendarRequest(t, handler, http.MethodPut,
+		"/api/v1/calendars/"+calendarA.ID+"/assignments",
+		fmt.Sprintf(`{"assignments":{"2025-12-24":%q}}`, itemA.ID),
 	)
-	if err != nil {
-		t.Fatalf("config file: %v", err)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put assignments = %d: %s", rec.Code, rec.Body)
 	}
 
-	if !strings.Contains(string(data), "christmas eve") {
-		t.Fatalf("config file does not persist the entry: %s", data)
+	var swapped calendarAssignmentsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &swapped); err != nil {
+		t.Fatalf("assignments parse: %v", err)
+	}
+	if len(swapped.Assignments) != 1 || swapped.Assignments[0].Date != "2025-12-24" || swapped.Assignments[0].MediaID != itemA.ID {
+		t.Fatalf("swapped assignments = %+v, want the one entry", swapped.Assignments)
 	}
 
-	rec = calendarRequest(
-		t,
-		handler,
-		http.MethodGet,
-		"/api/v1/calendar/day?date=2025-12-24",
-		"",
+	listed := calendarAssignmentsGET(t, handler, calendarA.ID)
+	if len(listed.Assignments) != 1 || listed.Assignments[0].MediaID != itemA.ID {
+		t.Errorf("A assignments = %+v, want the one entry", listed.Assignments)
+	}
+
+	sibling := calendarAssignmentsGET(t, handler, calendarB.ID)
+	if len(sibling.Assignments) != 0 {
+		t.Errorf("B assignments = %+v, want none", sibling.Assignments)
+	}
+
+	// The day view falls back to the assignment once the entry is gone.
+	day = calendarDayGET(t, handler, calendarA.ID, "2025-12-24")
+	if day.Entry != nil {
+		t.Errorf("day entry = %+v, want none", day.Entry)
+	}
+	if day.Assignment == nil || day.Assignment.MediaID != itemA.ID {
+		t.Errorf("day assignment = %+v, want the recorded assignment", day.Assignment)
+	}
+}
+
+// calendarDayGET fetches one calendar's day view and fails the test on a
+// non-200 answer.
+func calendarDayGET(t *testing.T, handler http.Handler, calendarID, date string) calendarDayResponse {
+	t.Helper()
+
+	rec := calendarRequest(
+		t, handler, http.MethodGet,
+		"/api/v1/calendars/"+calendarID+"/day?date="+date, "",
 	)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("day = %d: %s", rec.Code, rec.Body)
 	}
 
-	var day struct {
-		Pinned bool   `json:"pinned"`
-		Image  string `json:"image"`
-	}
+	var day calendarDayResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &day); err != nil {
 		t.Fatalf("day parse: %v", err)
 	}
 
-	if !day.Pinned || day.Image != "a.jpg" {
-		t.Fatalf("day = %+v, want a pinned a.jpg", day)
+	return day
+}
+
+// calendarAssignmentsGET fetches one calendar's assignments and fails
+// the test on a non-200 answer.
+func calendarAssignmentsGET(t *testing.T, handler http.Handler, calendarID string) calendarAssignmentsResponse {
+	t.Helper()
+
+	rec := calendarRequest(
+		t, handler, http.MethodGet,
+		"/api/v1/calendars/"+calendarID+"/assignments", "",
+	)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("assignments = %d: %s", rec.Code, rec.Body)
 	}
 
-	rec = calendarRequest(
-		t,
-		handler,
-		http.MethodDelete,
-		"/api/v1/calendar/entries/2025-12-24",
-		"",
-	)
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("delete entry = %d: %s", rec.Code, rec.Body)
+	var listed calendarAssignmentsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
+		t.Fatalf("assignments parse: %v", err)
 	}
+
+	return listed
 }
 
 func TestCalendarVideoStatusAPI(t *testing.T) {
 	handler, _ := newCalendarTestAPI(t)
 
 	rec := calendarRequest(
-		t,
-		handler,
-		http.MethodGet,
+		t, handler, http.MethodGet,
 		"/api/v1/calendar/video/status?panel=calendar.reveal&date=2025-12-14",
 		"",
 	)
@@ -191,39 +578,21 @@ func TestCalendarVideoStatusAPI(t *testing.T) {
 	}
 }
 
-func TestCalendarAPIValidation(t *testing.T) {
-	handler, _ := newCalendarTestAPI(t)
-
-	tests := []struct {
-		method string
-		path   string
-		body   string
-	}{
-		{http.MethodGet, "/api/v1/calendar/day?date=2025-13-01", ""},
-		{http.MethodPost, "/api/v1/calendar/entries/not-a-date", `{}`},
-		{http.MethodPut, "/api/v1/calendar/advent/assignments/2025-12-14", `{"image":"missing.jpg"}`},
-		{http.MethodGet, "/api/v1/calendar/video/status?panel=bogus", ""},
-	}
-
-	for _, test := range tests {
-		rec := calendarRequest(t, handler, test.method, test.path, test.body)
-
-		if rec.Code != http.StatusBadRequest {
-			t.Errorf("%s %s = %d, want 400", test.method, test.path, rec.Code)
-		}
-	}
-}
-
 func TestCalendarAPIInvalidJSON(t *testing.T) {
 	handler, _ := newCalendarTestAPI(t)
 
+	listing := calendarListGET(t, handler)
+	if len(listing.Items) == 0 {
+		t.Fatal("listing is empty, want the imported Advent calendar")
+	}
+
 	tests := []struct {
 		method string
 		path   string
 	}{
-		{http.MethodPut, "/api/v1/calendar/config/images"},
-		{http.MethodPost, "/api/v1/calendar/entries/2025-01-01"},
-		{http.MethodPut, "/api/v1/calendar/advent/assignments/2025-12-01"},
+		{http.MethodPut, "/api/v1/calendars/" + listing.Items[0].ID},
+		{http.MethodPost, "/api/v1/calendars/" + listing.Items[0].ID + "/entries/2025-01-01"},
+		{http.MethodPut, "/api/v1/calendars/" + listing.Items[0].ID + "/assignments"},
 	}
 
 	for _, test := range tests {

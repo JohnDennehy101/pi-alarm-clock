@@ -154,6 +154,12 @@ func (r *CalendarRepository) Active() (Calendar, error) {
 	return Calendar{}, ErrCalendarNotFound
 }
 
+// Get returns one calendar with its active flag, refusing an unknown id
+// with ErrCalendarNotFound.
+func (r *CalendarRepository) Get(id string) (Calendar, error) {
+	return r.get(id)
+}
+
 // Create inserts a calendar with its ordered media pool.
 func (r *CalendarRepository) Create(name, startDate, endDate string, pool []string) (Calendar, error) {
 	name, startDate, endDate, err := normalizeCalendar(name, startDate, endDate)
@@ -184,7 +190,12 @@ func (r *CalendarRepository) Create(name, startDate, endDate string, pool []stri
 		return Calendar{}, fmt.Errorf("committing calendar create: %w", err)
 	}
 
-	return r.get(id)
+	calendar, err := r.get(id)
+	if err != nil {
+		return Calendar{}, err
+	}
+
+	return r.withSummary(calendar)
 }
 
 // Update replaces a calendar's name, range, and pool.
@@ -219,7 +230,12 @@ func (r *CalendarRepository) Update(id, name, startDate, endDate string, pool []
 		return Calendar{}, fmt.Errorf("committing calendar update: %w", err)
 	}
 
-	return r.get(id)
+	calendar, err := r.get(id)
+	if err != nil {
+		return Calendar{}, err
+	}
+
+	return r.withSummary(calendar)
 }
 
 // Delete removes a calendar and cascades its pool, entries, and
@@ -622,6 +638,27 @@ func (r *CalendarRepository) get(id string) (Calendar, error) {
 		return Calendar{}, err
 	}
 	calendar.Active = activeID == id
+
+	return calendar, nil
+}
+
+// withSummary fills a calendar's content summary with the same counts
+// the list reports, so a create or update answer describes the stored
+// calendar completely.
+func (r *CalendarRepository) withSummary(calendar Calendar) (Calendar, error) {
+	err := r.db.QueryRow(
+		`SELECT (SELECT COUNT(*) FROM calendar_pool p WHERE p.calendar_id = ?),
+		        (SELECT COUNT(*) FROM calendar_entries e WHERE e.calendar_id = ?),
+		        (SELECT COUNT(*) FROM calendar_assignments a WHERE a.calendar_id = ?)`,
+		calendar.ID, calendar.ID, calendar.ID,
+	).Scan(
+		&calendar.Summary.PoolItems,
+		&calendar.Summary.Entries,
+		&calendar.Summary.Assignments,
+	)
+	if err != nil {
+		return Calendar{}, fmt.Errorf("summarizing calendar: %w", err)
+	}
 
 	return calendar, nil
 }

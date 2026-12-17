@@ -1,155 +1,426 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
-func (a *API) getCalendarConfig(w http.ResponseWriter, r *http.Request) {
-	settings, err := a.services.Calendar.ConfigSettings()
+// calendarView is the JSON projection of a stored calendar row: the
+// list surface shows every calendar with its active flag and content
+// summary.
+type calendarView struct {
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	StartDate string          `json:"startDate"`
+	EndDate   string          `json:"endDate"`
+	Active    bool            `json:"active"`
+	Summary   calendarSummary `json:"summary"`
+}
+
+// calendarSummary counts the content a calendar holds; a calendar with
+// no pool or entries reports zeros rather than failing.
+type calendarSummary struct {
+	PoolItems   int `json:"poolItems"`
+	Entries     int `json:"entries"`
+	Assignments int `json:"assignments"`
+}
+
+// calendarEntryView is one pinned entry: the media link is optional,
+// so an entry naming no media item carries only its message.
+type calendarEntryView struct {
+	Date    string `json:"date"`
+	MediaID string `json:"mediaId,omitempty"`
+	Message string `json:"message"`
+}
+
+// calendarAssignmentView maps one date to a media item.
+type calendarAssignmentView struct {
+	Date    string `json:"date"`
+	MediaID string `json:"mediaId"`
+}
+
+// calendarDayView is the addressed calendar's read of one date: the
+// pinned entry wins over the existing assignment, and available marks
+// whether the date falls inside the calendar's range.
+type calendarDayView struct {
+	Date       string                  `json:"date"`
+	Available  bool                    `json:"available"`
+	Entry      *calendarEntryView      `json:"entry,omitempty"`
+	Assignment *calendarAssignmentView `json:"assignment,omitempty"`
+}
+
+// calendarPayload is the create/update request body: the name, the
+// inclusive range, and the ordered pool of media IDs.
+type calendarPayload struct {
+	Name      string   `json:"name"`
+	StartDate string   `json:"startDate"`
+	EndDate   string   `json:"endDate"`
+	Pool      []string `json:"pool"`
+}
+
+func (a *API) listCalendars(w http.ResponseWriter, r *http.Request) {
+	calendars, err := a.services.Calendars.List()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, settings)
+	writeJSON(w, http.StatusOK, map[string]any{"items": calendarViewsOf(calendars)})
 }
 
-func (a *API) updateCalendarImages(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Advent string `json:"adventImages"`
-	}
-
+// createCalendar stores a new calendar with its pool, answering 201
+// with the stored calendar. A validation refusal (an empty name, an
+// inverted range, an unknown media ID) answers 400 naming the
+// offending field; a taken name answers 409.
+func (a *API) createCalendar(w http.ResponseWriter, r *http.Request) {
+	var request calendarPayload
 	if !decodeBody(w, r, &request) {
 		return
 	}
 
-	if request.Advent == "" {
-		writeError(w, http.StatusBadRequest, "adventImages is required")
-
+	startDate, endDate, ok := validateCalendarRange(w, request)
+	if !ok {
 		return
 	}
 
-	if err := a.services.Calendar.UpdateImagesDir(request.Advent); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-
-		return
-	}
-
-	settings, err := a.services.Calendar.ConfigSettings()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-
-		return
-	}
-
-	writeJSON(w, http.StatusOK, settings)
-}
-
-func (a *API) calendarDay(w http.ResponseWriter, r *http.Request) {
-	day := time.Now()
-
-	if value := r.URL.Query().Get("date"); value != "" {
-		parsed, err := time.Parse("2006-01-02", value)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "date must be YYYY-MM-DD")
-
-			return
-		}
-
-		day = parsed
-	}
-
-	writeJSON(w, http.StatusOK, a.services.Calendar.DayStatus(day))
-}
-
-func (a *API) putCalendarEntry(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Image   string `json:"image"`
-		Message string `json:"message"`
-	}
-
-	if !decodeBody(w, r, &request) {
-		return
-	}
-
-	date := r.PathValue("date")
-
-	if err := a.services.Calendar.SetEntry(date, request.Image, request.Message); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-
-		return
-	}
-
-	writeJSON(w, http.StatusOK, a.services.Calendar.DayStatus(parseCalendarDate(date)))
-}
-
-func (a *API) deleteCalendarEntry(w http.ResponseWriter, r *http.Request) {
-	date := r.PathValue("date")
-
-	if err := a.services.Calendar.DeleteEntry(date); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (a *API) listAdventAssignments(w http.ResponseWriter, r *http.Request) {
-	assignments, err := a.services.Calendar.AdventAssignments(r.URL.Query().Get("season"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-
-		return
-	}
-
-	writeJSON(w, http.StatusOK, assignments)
-}
-
-func (a *API) putAdventAssignment(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Image string `json:"image"`
-	}
-
-	if !decodeBody(w, r, &request) {
-		return
-	}
-
-	if request.Image == "" {
-		writeError(w, http.StatusBadRequest, "image is required")
-
-		return
-	}
-
-	previous, err := a.services.Calendar.ReassignAdventImage(
-		r.PathValue("date"),
-		request.Image,
+	calendar, err := a.services.Calendars.Create(
+		request.Name, startDate, endDate, request.Pool,
 	)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeCalendarError(w, err, "pool carries an unknown media item")
 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{
-		"date":     r.PathValue("date"),
-		"image":    request.Image,
-		"previous": previous,
+	writeJSON(w, http.StatusCreated, calendarViewOf(calendar))
+}
+
+// updateCalendar replaces a calendar's name, range, and pool, answering
+// 200 with the stored calendar. An unknown id answers 404.
+func (a *API) updateCalendar(w http.ResponseWriter, r *http.Request) {
+	var request calendarPayload
+	if !decodeBody(w, r, &request) {
+		return
+	}
+
+	startDate, endDate, ok := validateCalendarRange(w, request)
+	if !ok {
+		return
+	}
+
+	calendar, err := a.services.Calendars.Update(
+		r.PathValue("id"), request.Name, startDate, endDate, request.Pool,
+	)
+	if err != nil {
+		writeCalendarError(w, err, "pool carries an unknown media item")
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, calendarViewOf(calendar))
+}
+
+// deleteCalendar removes an inactive calendar and cascades its content,
+// answering 204. The database refuses the delete while the calendar is
+// active; that refusal answers 409. An unknown id answers 404.
+func (a *API) deleteCalendar(w http.ResponseWriter, r *http.Request) {
+	err := a.services.Calendars.Delete(r.PathValue("id"))
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, database.ErrCalendarActive):
+		writeError(w, http.StatusConflict, "the active calendar cannot be deleted")
+	case errors.Is(err, database.ErrCalendarNotFound):
+		writeError(w, http.StatusNotFound, "calendar not found")
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
+}
+
+// activateCalendar points the settings row at the addressed calendar
+// and answers 200 with the acknowledged list, so the client adopts the
+// new active flag without a second read.
+func (a *API) activateCalendar(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	if err := a.services.Calendars.Activate(id); err != nil {
+		writeCalendarError(w, err, "")
+
+		return
+	}
+
+	calendars, err := a.services.Calendars.List()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"items": calendarViewsOf(calendars)})
+}
+
+// calendarDay answers the addressed calendar's content for one date:
+// the pinned entry, else the existing assignment, else neither. The
+// shuffle draw that records new assignments belongs to the content
+// resolution (the app service), not to this read.
+func (a *API) calendarDay(w http.ResponseWriter, r *http.Request) {
+	value := r.URL.Query().Get("date")
+	if value == "" {
+		writeError(w, http.StatusBadRequest, "date query parameter is required")
+
+		return
+	}
+
+	date, ok := parseCalendarISODate(w, "date", value)
+	if !ok {
+		return
+	}
+
+	calendar, err := a.services.Calendars.Get(r.PathValue("id"))
+	if err != nil {
+		writeCalendarError(w, err, "")
+
+		return
+	}
+
+	resolution, err := a.services.Calendars.DayResolution(calendar.ID, date)
+	if err != nil {
+		writeCalendarError(w, err, "")
+
+		return
+	}
+
+	view := calendarDayView{
+		Date:      date,
+		Available: calendar.StartDate <= date && date <= calendar.EndDate,
+	}
+
+	if resolution.HasEntry {
+		view.Entry = &calendarEntryView{
+			Date:    date,
+			MediaID: resolution.Entry.MediaID,
+			Message: resolution.Entry.Message,
+		}
+	}
+
+	if resolution.HasAssignment {
+		view.Assignment = &calendarAssignmentView{
+			Date:    date,
+			MediaID: resolution.Assignment.MediaID,
+		}
+	}
+
+	writeJSON(w, http.StatusOK, view)
+}
+
+// putCalendarEntry pins (or re-pins) the addressed calendar's entry for
+// a date. The entry carries a mediaId, not a filename; an empty mediaId
+// stores the entry with no media link. An unknown media ID answers 400
+// naming mediaId.
+func (a *API) putCalendarEntry(w http.ResponseWriter, r *http.Request) {
+	date, ok := parseCalendarISODate(w, "date", r.PathValue("date"))
+	if !ok {
+		return
+	}
+
+	var request struct {
+		MediaID string `json:"mediaId"`
+		Message string `json:"message"`
+	}
+	if !decodeBody(w, r, &request) {
+		return
+	}
+
+	err := a.services.Calendars.SetEntry(
+		r.PathValue("id"), date, request.MediaID, request.Message,
+	)
+	if err != nil {
+		writeCalendarError(w, err, "mediaId names an unknown media item")
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, calendarEntryView{
+		Date:    date,
+		MediaID: request.MediaID,
+		Message: request.Message,
 	})
 }
 
-func parseCalendarDate(value string) time.Time {
-	parsed, err := time.Parse("2006-01-02", value)
-	if err != nil {
-		return time.Now()
+// deleteCalendarEntry unpins the addressed calendar's entry for a date,
+// answering 204. A date with no entry answers 404.
+func (a *API) deleteCalendarEntry(w http.ResponseWriter, r *http.Request) {
+	date, ok := parseCalendarISODate(w, "date", r.PathValue("date"))
+	if !ok {
+		return
 	}
 
-	return parsed
+	err := a.services.Calendars.DeleteEntry(r.PathValue("id"), date)
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, database.ErrCalendarEntryNotFound):
+		writeError(w, http.StatusNotFound, "no entry pinned for that date")
+	case errors.Is(err, database.ErrCalendarNotFound):
+		writeError(w, http.StatusNotFound, "calendar not found")
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
+}
+
+func (a *API) listCalendarAssignments(w http.ResponseWriter, r *http.Request) {
+	assignments, err := a.services.Calendars.ListAssignments(r.PathValue("id"))
+	if err != nil {
+		writeCalendarError(w, err, "")
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"assignments": calendarAssignmentViewsOf(assignments),
+	})
+}
+
+// putCalendarAssignments swaps the addressed calendar's whole
+// assignment set (date to mediaId) in one write, answering 200 with
+// the resulting list. An unknown media ID answers 400.
+func (a *API) putCalendarAssignments(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Assignments map[string]string `json:"assignments"`
+	}
+	if !decodeBody(w, r, &request) {
+		return
+	}
+
+	for date := range request.Assignments {
+		if _, ok := parseCalendarISODate(w, "date", date); !ok {
+			return
+		}
+	}
+
+	err := a.services.Calendars.ReplaceAssignments(
+		r.PathValue("id"), request.Assignments,
+	)
+	if err != nil {
+		writeCalendarError(w, err, "assignments carry an unknown media item")
+
+		return
+	}
+
+	assignments, err := a.services.Calendars.ListAssignments(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"assignments": calendarAssignmentViewsOf(assignments),
+	})
+}
+
+// writeCalendarError maps a calendar repository error to its HTTP
+// answer. unknownMedia names the field for the repository's generic
+// unknown-media refusal, which is identical across the pool, entry, and
+// assignment surfaces.
+func writeCalendarError(w http.ResponseWriter, err error, unknownMedia string) {
+	switch {
+	case errors.Is(err, database.ErrCalendarNotFound):
+		writeError(w, http.StatusNotFound, "calendar not found")
+	case errors.Is(err, database.ErrCalendarActive):
+		writeError(w, http.StatusConflict, "the active calendar cannot be deleted")
+	case errors.Is(err, database.ErrCalendarNameTaken):
+		writeError(w, http.StatusConflict, "name is already taken")
+	case errors.Is(err, database.ErrCalendarEmptyName):
+		writeError(w, http.StatusBadRequest, "name cannot be empty")
+	case errors.Is(err, database.ErrCalendarInvalidRange):
+		writeError(w, http.StatusBadRequest, "endDate must not precede startDate")
+	case errors.Is(err, database.ErrCalendarUnknownMedia):
+		writeError(w, http.StatusBadRequest, unknownMedia)
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
+}
+
+// validateCalendarRange checks the payload's date fields before the
+// repository call, naming the offending field in the 400's message. It
+// returns the normalized dates and false once a response is written.
+func validateCalendarRange(w http.ResponseWriter, request calendarPayload) (string, string, bool) {
+	startDate, ok := parseCalendarISODate(w, "startDate", request.StartDate)
+	if !ok {
+		return "", "", false
+	}
+
+	endDate, ok := parseCalendarISODate(w, "endDate", request.EndDate)
+	if !ok {
+		return "", "", false
+	}
+
+	if startDate > endDate {
+		writeError(w, http.StatusBadRequest, "endDate must not precede startDate")
+
+		return "", "", false
+	}
+
+	return startDate, endDate, true
+}
+
+// parseCalendarISODate validates one date-valued field, naming it in
+// the 400's message. It returns the normalized date and false once a
+// response is written.
+func parseCalendarISODate(w http.ResponseWriter, field, value string) (string, bool) {
+	parsed, err := time.Parse("2006-01-02", value)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf(
+			"%s %q: expected date YYYY-MM-DD", field, value,
+		))
+
+		return "", false
+	}
+
+	return parsed.Format("2006-01-02"), true
+}
+
+func calendarViewsOf(calendars []database.Calendar) []calendarView {
+	views := make([]calendarView, 0, len(calendars))
+	for _, calendar := range calendars {
+		views = append(views, calendarViewOf(calendar))
+	}
+
+	return views
+}
+
+func calendarViewOf(calendar database.Calendar) calendarView {
+	return calendarView{
+		ID:        calendar.ID,
+		Name:      calendar.Name,
+		StartDate: calendar.StartDate,
+		EndDate:   calendar.EndDate,
+		Active:    calendar.Active,
+		Summary: calendarSummary{
+			PoolItems:   calendar.Summary.PoolItems,
+			Entries:     calendar.Summary.Entries,
+			Assignments: calendar.Summary.Assignments,
+		},
+	}
+}
+
+func calendarAssignmentViewsOf(assignments []database.CalendarAssignment) []calendarAssignmentView {
+	views := make([]calendarAssignmentView, 0, len(assignments))
+	for _, assignment := range assignments {
+		views = append(views, calendarAssignmentView{
+			Date:    assignment.Date,
+			MediaID: assignment.MediaID,
+		})
+	}
+
+	return views
 }
 
 func (a *API) renderCalendarVideo(w http.ResponseWriter, r *http.Request) {

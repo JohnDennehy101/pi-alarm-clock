@@ -60,7 +60,7 @@
       (`server/internal/api/`): a referenced delete answers 409
       naming the calendar and keeps the item, while an unused delete
       answers 204 and removes the item and its files
-- [ ] 2.4 Replace the calendar endpoints with the calendar-scoped
+- [x] 2.4 Replace the calendar endpoints with the calendar-scoped
       surface: `GET /api/v1/calendars` (list with active flag and
       content summary), `POST /api/v1/calendars`, `PUT
       /api/v1/calendars/{id}`, `DELETE /api/v1/calendars/{id}` (409

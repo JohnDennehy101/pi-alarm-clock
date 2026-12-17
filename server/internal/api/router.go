@@ -109,13 +109,18 @@ func (a *API) registerMediaRoutes(mux *http.ServeMux) {
 }
 
 func (a *API) registerCalendarRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/calendar/config", a.getCalendarConfig)
-	mux.HandleFunc("PUT /api/v1/calendar/config/images", a.updateCalendarImages)
-	mux.HandleFunc("GET /api/v1/calendar/day", a.calendarDay)
-	mux.HandleFunc("POST /api/v1/calendar/entries/{date}", a.putCalendarEntry)
-	mux.HandleFunc("DELETE /api/v1/calendar/entries/{date}", a.deleteCalendarEntry)
-	mux.HandleFunc("GET /api/v1/calendar/advent/assignments", a.listAdventAssignments)
-	mux.HandleFunc("PUT /api/v1/calendar/advent/assignments/{date}", a.putAdventAssignment)
+	mux.HandleFunc("GET /api/v1/calendars", a.listCalendars)
+	mux.HandleFunc("POST /api/v1/calendars", a.createCalendar)
+	mux.HandleFunc("PUT /api/v1/calendars/{id}", a.updateCalendar)
+	mux.HandleFunc("DELETE /api/v1/calendars/{id}", a.deleteCalendar)
+	mux.HandleFunc("POST /api/v1/calendars/{id}/activate", a.activateCalendar)
+	mux.HandleFunc("GET /api/v1/calendars/{id}/day", a.calendarDay)
+	mux.HandleFunc("POST /api/v1/calendars/{id}/entries/{date}", a.putCalendarEntry)
+	mux.HandleFunc("DELETE /api/v1/calendars/{id}/entries/{date}", a.deleteCalendarEntry)
+	mux.HandleFunc("GET /api/v1/calendars/{id}/assignments", a.listCalendarAssignments)
+	mux.HandleFunc("PUT /api/v1/calendars/{id}/assignments", a.putCalendarAssignments)
+	// The video endpoints stay on the legacy /calendar/video path: they
+	// are panel-scoped against the active calendar, not per-calendar.
 	mux.HandleFunc("POST /api/v1/calendar/video/render", a.renderCalendarVideo)
 	mux.HandleFunc("GET /api/v1/calendar/video/status", a.calendarVideoStatus)
 }

@@ -21,6 +21,7 @@ type Services struct {
 	Chromecast *ChromecastService
 	Board      *BoardService
 	Calendar   *CalendarService
+	Calendars  *database.CalendarRepository
 	Media      *database.MediaRepository
 	Audio      *audio.AudioManager
 	Alarm      *AlarmService
@@ -52,14 +53,15 @@ type BusBoardConfig struct {
 }
 
 type ServicesConfig struct {
-	DataDir         string
-	MediaPort       int
-	AlarmRepository alarm.Repository
-	BoardPresets    *database.BoardPresetRepository
-	MediaRepository *database.MediaRepository
-	Devices         DeviceConfig
-	Location        LocationConfig
-	BusBoard        BusBoardConfig
+	DataDir            string
+	MediaPort          int
+	AlarmRepository    alarm.Repository
+	BoardPresets       *database.BoardPresetRepository
+	MediaRepository    *database.MediaRepository
+	CalendarRepository *database.CalendarRepository
+	Devices            DeviceConfig
+	Location           LocationConfig
+	BusBoard           BusBoardConfig
 }
 
 func NewServices(
@@ -101,8 +103,9 @@ func NewServices(
 				Presets:      cfg.BoardPresets,
 			},
 		),
-		Alarm: NewAlarmService(cfg.AlarmRepository, cfg.BoardPresets),
-		Media: cfg.MediaRepository,
+		Alarm:     NewAlarmService(cfg.AlarmRepository, cfg.BoardPresets),
+		Media:     cfg.MediaRepository,
+		Calendars: cfg.CalendarRepository,
 	}
 
 	weatherClient := NewWeatherService(cfg.Location.Latitude, cfg.Location.Longitude)
