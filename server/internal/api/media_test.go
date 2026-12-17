@@ -33,6 +33,7 @@ func newMediaTestAPI(t *testing.T) (http.Handler, *database.Database) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/media", a.listMedia)
 	mux.HandleFunc("POST /api/v1/media", a.uploadMedia)
+	mux.HandleFunc("DELETE /api/v1/media/{id}", a.deleteMedia)
 	mux.Handle(
 		"/media/",
 		http.StripPrefix("/media/", app.NewMediaHandler(db.MediaRepository)),
@@ -416,6 +417,107 @@ func TestMediaUploadRejectsOversized(t *testing.T) {
 
 	if len(after.Items) != 0 {
 		t.Errorf("listing = %+v, want nothing stored", after.Items)
+	}
+}
+
+// deleteMediaItem issues a DELETE against the library endpoint.
+func deleteMediaItem(t *testing.T, handler http.Handler, id string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/media/"+id, nil))
+
+	return rec
+}
+
+func TestMediaDeleteUnusedItem(t *testing.T) {
+	handler, db := newMediaTestAPI(t)
+
+	item, err := db.MediaRepository.Insert("santa.jpg", encodeMediaTestJPEG(t))
+	if err != nil {
+		t.Fatalf("Insert santa: %v", err)
+	}
+
+	original, thumbnail, err := db.MediaRepository.StoredPaths(item.ID)
+	if err != nil {
+		t.Fatalf("StoredPaths: %v", err)
+	}
+
+	rec := deleteMediaItem(t, handler, item.ID)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d: %s", rec.Code, rec.Body)
+	}
+
+	items, err := db.MediaRepository.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("items after delete = %+v, want none", items)
+	}
+
+	for _, path := range []string{original, thumbnail} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("file %s still exists after delete (stat: %v)", path, err)
+		}
+	}
+}
+
+func TestMediaDeleteReferencedItem(t *testing.T) {
+	handler, db := newMediaTestAPI(t)
+
+	item, err := db.MediaRepository.Insert("santa.jpg", encodeMediaTestJPEG(t))
+	if err != nil {
+		t.Fatalf("Insert santa: %v", err)
+	}
+
+	if _, err := db.CalendarRepository.Create(
+		"Summer", "2026-06-01", "2026-06-30", []string{item.ID},
+	); err != nil {
+		t.Fatalf("Create Summer: %v", err)
+	}
+
+	rec := deleteMediaItem(t, handler, item.ID)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("delete = %d: %s", rec.Code, rec.Body)
+	}
+
+	var failure struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &failure); err != nil {
+		t.Fatalf("error parse: %v", err)
+	}
+
+	if !strings.Contains(failure.Error, "Summer") {
+		t.Errorf("error = %q, want it to name the referencing calendar", failure.Error)
+	}
+
+	items, err := db.MediaRepository.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(items) != 1 || items[0].ID != item.ID {
+		t.Fatalf("items after refused delete = %+v, want the item kept", items)
+	}
+
+	original, thumbnail, err := db.MediaRepository.StoredPaths(item.ID)
+	if err != nil {
+		t.Fatalf("StoredPaths: %v", err)
+	}
+	for _, path := range []string{original, thumbnail} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("file %s missing after refused delete: %v", path, err)
+		}
+	}
+}
+
+func TestMediaDeleteUnknownItem(t *testing.T) {
+	handler, _ := newMediaTestAPI(t)
+
+	rec := deleteMediaItem(t, handler, "no-such-id")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("delete = %d: %s", rec.Code, rec.Body)
 	}
 }
 

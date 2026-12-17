@@ -191,12 +191,14 @@ func (r *MediaRepository) Insert(name string, source []byte) (MediaItem, error) 
 	}, nil
 }
 
-// Delete removes a media item's row. The database refuses the delete
-// while any calendar references the item. The stored files are left in
-// place: an imported item's file is the user's original outside the
-// media directory.
+// Delete removes a media item's row and its library files. The
+// database refuses the delete while any calendar references the item.
+// An imported item's original is the user's own file outside the media
+// data directory, so only files stored under that directory are
+// removed.
 func (r *MediaRepository) Delete(id string) error {
-	if _, err := r.get(id); err != nil {
+	item, err := r.get(id)
+	if err != nil {
 		return err
 	}
 
@@ -221,7 +223,24 @@ func (r *MediaRepository) Delete(id string) error {
 		return ErrMediaNotFound
 	}
 
+	r.removeLibraryFiles(item)
+
 	return nil
+}
+
+// removeLibraryFiles deletes the item's stored files that live under
+// the media data directory. Cleanup is best-effort: the row is already
+// gone, so a leftover file is inert.
+func (r *MediaRepository) removeLibraryFiles(item MediaItem) {
+	root := filepath.Clean(r.mediaDir) + string(filepath.Separator)
+
+	for _, path := range []string{item.FilePath, item.ThumbPath} {
+		if path == "" || !strings.HasPrefix(path, root) {
+			continue
+		}
+
+		_ = os.Remove(path)
+	}
 }
 
 // CalendarsReferencingMedia names the calendars whose pool, entries, or

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
@@ -111,6 +112,35 @@ func (a *API) uploadMedia(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, a.newMediaItem(item))
+}
+
+// deleteMedia removes an unreferenced library item and its files,
+// answering 204. The database refuses a delete while calendars
+// reference the item; that refusal answers 409 naming them. Unknown
+// ids answer 404.
+func (a *API) deleteMedia(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	err := a.services.Media.Delete(id)
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, database.ErrMediaInUse):
+		names, namesErr := a.services.Media.CalendarsReferencingMedia(id)
+		if namesErr != nil {
+			writeError(w, http.StatusInternalServerError, namesErr.Error())
+
+			return
+		}
+
+		writeError(w, http.StatusConflict, fmt.Sprintf(
+			"delete refused: media item is referenced by %s", strings.Join(names, ", "),
+		))
+	case errors.Is(err, database.ErrMediaNotFound):
+		writeError(w, http.StatusNotFound, "media item not found")
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
 }
 
 func (a *API) newMediaItem(item database.MediaItem) mediaItem {

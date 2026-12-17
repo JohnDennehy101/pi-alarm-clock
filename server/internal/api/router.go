@@ -105,6 +105,7 @@ func (a *API) registerBoardTimelineRoutes(mux *http.ServeMux) {
 func (a *API) registerMediaRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/media", a.listMedia)
 	mux.HandleFunc("POST /api/v1/media", a.uploadMedia)
+	mux.HandleFunc("DELETE /api/v1/media/{id}", a.deleteMedia)
 }
 
 func (a *API) registerCalendarRoutes(mux *http.ServeMux) {

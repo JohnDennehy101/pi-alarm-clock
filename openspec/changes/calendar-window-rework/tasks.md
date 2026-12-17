@@ -54,7 +54,7 @@
       (`server/internal/api/`): an upload round-trips into the
       listing with a served preview, and a bad upload is rejected
       with the reason and stores nothing
-- [ ] 2.3 Add the media delete endpoint: `DELETE /api/v1/media/{id}`
+- [x] 2.3 Add the media delete endpoint: `DELETE /api/v1/media/{id}`
       answers 409 naming the referencing calendars when the database
       refuses the delete, 204 otherwise. Verify with API tests
       (`server/internal/api/`): a referenced delete answers 409
