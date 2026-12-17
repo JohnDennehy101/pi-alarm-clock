@@ -1,37 +1,42 @@
-/// The resolved content answer for one date, returned by `GET
-/// /api/v1/calendar/day` and by the entry put. The content fields
-/// are omitted by the server when the date shows nothing.
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_assignment.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_entry.dart';
+
+/// The resolved content answer for one date of a calendar, returned
+/// by `GET /api/v1/calendars/{id}/day`. The content fields are
+/// omitted by the server when the date shows nothing.
 class CalendarDayStatus {
   const CalendarDayStatus({
     required this.date,
     required this.available,
-    required this.pinned,
-    this.title,
-    this.image,
-    this.message,
+    this.entry,
+    this.assignment,
   });
 
   /// The date in YYYY-MM-DD form.
   final String date;
 
-  /// Whether the date falls inside the advent season at all.
+  /// Whether the date falls inside the calendar's inclusive range.
   final bool available;
 
-  /// Whether a pinned entry overrides the ledger's selection.
-  final bool pinned;
+  /// The pinned entry, which wins over the assignment.
+  final CalendarEntry? entry;
 
-  final String? title;
-  final String? image;
-  final String? message;
+  /// The recorded assignment; the server reports it alongside the
+  /// entry when both exist for the date.
+  final CalendarAssignment? assignment;
 
   factory CalendarDayStatus.fromJson(Map<String, dynamic> json) {
     return CalendarDayStatus(
       date: json['date'] as String,
       available: json['available'] as bool,
-      pinned: json['pinned'] as bool,
-      title: json['title'] as String?,
-      image: json['image'] as String?,
-      message: json['message'] as String?,
+      entry: json['entry'] is Map<String, dynamic>
+          ? CalendarEntry.fromJson(json['entry'] as Map<String, dynamic>)
+          : null,
+      assignment: json['assignment'] is Map<String, dynamic>
+          ? CalendarAssignment.fromJson(
+              json['assignment'] as Map<String, dynamic>,
+            )
+          : null,
     );
   }
 }

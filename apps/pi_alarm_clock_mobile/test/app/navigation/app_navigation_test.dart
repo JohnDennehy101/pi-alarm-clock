@@ -99,7 +99,7 @@ class _FakeBoardApi implements BoardApi {
 }
 
 /// Every calendar endpoint is unimplemented: the controller's load
-/// catches the failures, and the video polling never starts.
+/// catches the failure, and the screen renders its error state.
 class _FakeCalendarApi implements CalendarApi {
   @override
   dynamic noSuchMethod(Invocation invocation) =>

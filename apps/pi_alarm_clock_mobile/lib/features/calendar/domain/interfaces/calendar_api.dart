@@ -1,46 +1,66 @@
-import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_advent_reassignment.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_config_settings.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_assignment.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_day_status.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_draft.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_entry.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_info.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_render.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
 
-/// Typed calls for the server's calendar endpoints: the config
-/// (themes, grid, advent image directory, pinned entries), the
-/// resolved day view, per-date entries, the advent assignment
-/// ledger, and the seasonal video render with its status.
+/// Typed calls for the server's calendar endpoints: the calendar
+/// list surface (listing, create, update, activation, delete), the
+/// calendar-scoped content reads (the day view, entries, and the
+/// assignment ledger), and the seasonal video render with its
+/// status.
 abstract interface class CalendarApi {
-  Future<CalendarConfigSettings> getConfig();
+  /// Every calendar the server holds, each with its active flag and
+  /// content summary.
+  Future<List<CalendarInfo>> listCalendars();
 
-  /// Point the advent content at a new image directory.
-  Future<CalendarConfigSettings> updateImages(String adventImages);
+  /// Store a new calendar; answers with the acknowledged calendar.
+  Future<CalendarInfo> createCalendar(CalendarDraft draft);
 
-  /// The resolved view for one date (YYYY-MM-DD); the server
-  /// defaults to today when no date is given.
-  Future<CalendarDayStatus> getDay({String? date});
+  /// Replace the addressed calendar's name, range, and pool; answers
+  /// with the acknowledged calendar.
+  Future<CalendarInfo> updateCalendar(String id, CalendarDraft draft);
 
-  /// Pin (or re-pin) the entry for a date; answers with the day's
-  /// acknowledged status.
-  Future<CalendarDayStatus> putEntry(String date, String image, String message);
+  /// Delete an inactive calendar; the server refuses the active
+  /// calendar's delete with its explanation.
+  Future<void> deleteCalendar(String id);
 
-  /// Unpin the entry for a date; the ledger resumes selection.
-  Future<void> deleteEntry(String date);
+  /// Point the settings at the addressed calendar; answers with the
+  /// acknowledged list, so the client adopts the new active flag
+  /// without a second read.
+  Future<List<CalendarInfo>> activateCalendar(String id);
 
-  /// The season's date-to-image ledger; an empty map when the
-  /// season has no ledger yet. Defaults to the current year.
-  Future<Map<String, String>> listAdventAssignments({String? season});
+  /// The addressed calendar's content for one date (YYYY-MM-DD).
+  Future<CalendarDayStatus> getDay(String calendarId, {required String date});
 
-  /// Swap the image assigned to a date; answers with the previous
-  /// assignment, empty when there was none.
-  Future<CalendarAdventReassignment> putAdventAssignment(
-    String date,
-    String image,
+  /// Pin (or re-pin) the addressed calendar's entry for a date; a
+  /// null [mediaId] stores the entry with no media link.
+  Future<CalendarEntry> putEntry(
+    String calendarId,
+    String date, {
+    required String message,
+    String? mediaId,
+  });
+
+  /// Unpin the addressed calendar's entry for a date.
+  Future<void> deleteEntry(String calendarId, String date);
+
+  /// The addressed calendar's date-to-media assignment ledger.
+  Future<List<CalendarAssignment>> listAssignments(String calendarId);
+
+  /// Replace the addressed calendar's whole assignment set (date to
+  /// media ID) in one write; answers with the resulting ledger.
+  Future<List<CalendarAssignment>> putAssignments(
+    String calendarId,
+    Map<String, String> assignments,
   );
 
-  /// Start (or return the cached) video render for one calendar
-  /// panel, defaulting to the reveal panel.
-  /// Trigger the video render. Returns null when the server answers
-  /// that the clip is already encoding; the status endpoint reports
-  /// progress either way.
+  /// Trigger the video render for one calendar panel, defaulting to
+  /// the reveal panel. Returns null when the server answers that the
+  /// clip is already encoding; the status endpoint reports progress
+  /// either way.
   Future<CalendarVideoRender?> renderVideo({String? panel, String? date});
 
   /// The cache state of one panel's clip, for polling a render.

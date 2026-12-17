@@ -1,196 +1,205 @@
 import 'dart:io';
 
-import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_advent_reassignment.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_config_settings.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_assignment.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_day_status.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_draft.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_entry.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_info.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_render.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
+import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
 
+/// Fake [CalendarApi] for the calendar list surface: the listing it
+/// answers with, a per-operation failure, and the ids and drafts the
+/// mutations dispatched with.
 class _FakeCalendarApi implements CalendarApi {
-  _FakeCalendarApi({this.config, this.day, this.assignments, this.failure});
+  List<CalendarInfo> calendars = const [];
 
-  final CalendarConfigSettings? config;
-  final CalendarDayStatus? day;
-  final Map<String, String>? assignments;
-  final Object? failure;
+  /// The list the activate call answers with; defaults to the
+  /// listing with the activated calendar flagged active.
+  List<CalendarInfo>? activatedList;
 
-  int configCalls = 0;
-  int dayCalls = 0;
-  int assignmentCalls = 0;
+  Object? listError;
+  Object? activateError;
+  Object? createError;
+  Object? deleteError;
 
-  final requestedDates = <String?>[];
+  /// The acknowledged calendar create and update answer with.
+  CalendarInfo? created;
+  CalendarInfo? updated;
 
-  /// The statuses the fake answers render-status polls with, in
-  /// order; the last one repeats once the list runs out.
-  List<CalendarVideoStatus> videoStatuses = const [];
+  int listCalls = 0;
 
-  Object? videoRenderError;
-  Object? videoStatusError;
-
-  int videoRenderCalls = 0;
-  int videoStatusCalls = 0;
-
-  String? lastVideoPanel;
-  String? lastVideoDate;
+  final activatedIds = <String>[];
+  final deletedIds = <String>[];
+  final createdDrafts = <CalendarDraft>[];
+  final updatedIds = <String>[];
+  final updatedDrafts = <CalendarDraft>[];
 
   @override
-  Future<CalendarConfigSettings> getConfig() async {
-    configCalls++;
+  Future<List<CalendarInfo>> listCalendars() async {
+    listCalls++;
 
-    if (failure != null) throw failure!;
+    if (listError != null) throw listError!;
 
-    return config!;
+    return calendars;
   }
 
   @override
-  Future<CalendarConfigSettings> updateImages(String adventImages) {
+  Future<List<CalendarInfo>> activateCalendar(String id) async {
+    activatedIds.add(id);
+
+    if (activateError != null) throw activateError!;
+
+    return activatedList ??
+        [
+          for (final calendar in calendars)
+            calendar.id == id
+                ? CalendarInfo(
+                    id: calendar.id,
+                    name: calendar.name,
+                    startDate: calendar.startDate,
+                    endDate: calendar.endDate,
+                    active: true,
+                    summary: calendar.summary,
+                  )
+                : CalendarInfo(
+                    id: calendar.id,
+                    name: calendar.name,
+                    startDate: calendar.startDate,
+                    endDate: calendar.endDate,
+                    active: false,
+                    summary: calendar.summary,
+                  ),
+        ];
+  }
+
+  @override
+  Future<CalendarInfo> createCalendar(CalendarDraft draft) async {
+    createdDrafts.add(draft);
+
+    if (createError != null) throw createError!;
+
+    return created!;
+  }
+
+  @override
+  Future<CalendarInfo> updateCalendar(String id, CalendarDraft draft) async {
+    updatedIds.add(id);
+    updatedDrafts.add(draft);
+
+    return updated!;
+  }
+
+  @override
+  Future<void> deleteCalendar(String id) async {
+    deletedIds.add(id);
+
+    if (deleteError != null) throw deleteError!;
+  }
+
+  @override
+  Future<CalendarDayStatus> getDay(String calendarId, {required String date}) {
     throw UnimplementedError();
   }
 
   @override
-  Future<CalendarDayStatus> getDay({String? date}) async {
-    dayCalls++;
-    requestedDates.add(date);
-
-    if (failure != null) throw failure!;
-
-    return day!;
-  }
-
-  @override
-  Future<CalendarDayStatus> putEntry(
-    String date,
-    String image,
-    String message,
-  ) {
+  Future<CalendarEntry> putEntry(
+    String calendarId,
+    String date, {
+    required String message,
+    String? mediaId,
+  }) {
     throw UnimplementedError();
   }
 
   @override
-  Future<void> deleteEntry(String date) {
+  Future<void> deleteEntry(String calendarId, String date) {
     throw UnimplementedError();
   }
 
   @override
-  Future<Map<String, String>> listAdventAssignments({String? season}) async {
-    assignmentCalls++;
-
-    if (failure != null) throw failure!;
-
-    return assignments!;
+  Future<List<CalendarAssignment>> listAssignments(String calendarId) {
+    throw UnimplementedError();
   }
 
   @override
-  Future<CalendarAdventReassignment> putAdventAssignment(
-    String date,
-    String image,
+  Future<List<CalendarAssignment>> putAssignments(
+    String calendarId,
+    Map<String, String> assignments,
   ) {
     throw UnimplementedError();
   }
 
   @override
   Future<CalendarVideoRender?> renderVideo({String? panel, String? date}) {
-    videoRenderCalls++;
-    lastVideoPanel = panel;
-    lastVideoDate = date;
-
-    if (videoRenderError != null) return Future.error(videoRenderError!);
-
-    return Future.value(
-      const CalendarVideoRender(
-        panel: 'calendar.reveal',
-        url: 'http://server/videos/clip.mp4',
-      ),
-    );
+    throw UnimplementedError();
   }
 
   @override
   Future<CalendarVideoStatus> getVideoStatus({String? panel, String? date}) {
-    videoStatusCalls++;
-    lastVideoPanel = panel;
-    lastVideoDate = date;
-
-    if (videoStatusError != null) return Future.error(videoStatusError!);
-
-    if (videoStatuses.isEmpty) throw UnimplementedError();
-
-    final index = videoStatusCalls <= videoStatuses.length
-        ? videoStatusCalls - 1
-        : videoStatuses.length - 1;
-
-    return Future.value(videoStatuses[index]);
+    throw UnimplementedError();
   }
 }
 
-CalendarVideoStatus _videoStatus(String state) {
-  return CalendarVideoStatus(
-    panel: 'calendar.reveal',
-    date: '2025-12-24',
-    url: 'http://server/videos/clip.mp4',
-    state: state,
-  );
-}
-
-const _config = CalendarConfigSettings(
-  themes: {},
-  grid: 'doors',
-  adventImages: 'media/images/advent_calendar',
-  entries: [],
+const _advent = CalendarInfo(
+  id: 'advent',
+  name: 'Advent',
+  startDate: '2025-12-01',
+  endDate: '2025-12-24',
+  active: true,
+  summary: CalendarContentSummary(poolItems: 24, entries: 2, assignments: 20),
 );
 
-const _day = CalendarDayStatus(
-  date: '2025-12-24',
-  available: true,
-  pinned: false,
-  image: 'door24.png',
+const _summer = CalendarInfo(
+  id: 'summer',
+  name: 'Summer',
+  startDate: '2026-06-01',
+  endDate: '2026-08-31',
+  active: false,
+  summary: CalendarContentSummary(poolItems: 0, entries: 0, assignments: 0),
+);
+
+const _draft = CalendarDraft(
+  name: 'Summer',
+  startDate: '2026-06-01',
+  endDate: '2026-08-31',
+  pool: ['media-1', 'media-2'],
 );
 
 void main() {
-  test('load adopts the acknowledged config, day, and assignments', () async {
-    final api = _FakeCalendarApi(
-      config: _config,
-      day: _day,
-      assignments: {'2025-12-24': 'door24.png'},
-    );
+  test('load adopts the acknowledged list with the active flag', () async {
+    final api = _FakeCalendarApi()..calendars = [_advent, _summer];
     final controller = CalendarController(api);
 
-    await controller.load(date: '2025-12-24');
+    await controller.load();
 
-    expect(api.configCalls, 1);
-    expect(api.dayCalls, 1);
-    expect(api.assignmentCalls, 1);
-    expect(api.requestedDates, ['2025-12-24']);
-    expect(controller.config, same(_config));
-    expect(controller.day, same(_day));
-    expect(controller.assignments, {'2025-12-24': 'door24.png'});
+    expect(api.listCalls, 1);
+    expect(controller.calendars, [_advent, _summer]);
+    expect(controller.calendars.first.active, isTrue);
+    expect(controller.calendars.last.active, isFalse);
     expect(controller.error, isNull);
     expect(controller.isLoading, isFalse);
   });
 
   test('a failed load records the error without state', () async {
     final failure = HttpException('server offline');
-    final api = _FakeCalendarApi(failure: failure);
+    final api = _FakeCalendarApi()..listError = failure;
     final controller = CalendarController(api);
 
     await controller.load();
 
-    expect(controller.config, isNull);
-    expect(controller.day, isNull);
-    expect(controller.assignments, isEmpty);
+    expect(controller.calendars, isEmpty);
     expect(controller.error, same(failure));
     expect(controller.isLoading, isFalse);
   });
 
   test('load notifies listeners while loading and when settled', () async {
-    final api = _FakeCalendarApi(
-      config: _config,
-      day: _day,
-      assignments: const {},
-    );
+    final api = _FakeCalendarApi()..calendars = const [];
     final controller = CalendarController(api);
 
     var notifications = 0;
@@ -201,229 +210,200 @@ void main() {
     expect(notifications, 2);
   });
 
-  test('selectDate adopts the acknowledged day', () async {
-    final api = _FakeCalendarApi(day: _day);
+  test('a concurrent load is ignored while one is in flight', () async {
+    final api = _FakeCalendarApi()..calendars = [_advent];
     final controller = CalendarController(api);
 
-    await controller.selectDate('2025-12-24');
+    await Future.wait([controller.load(), controller.load()]);
 
-    expect(controller.day, same(_day));
+    expect(api.listCalls, 1);
+  });
+
+  test('activation adopts the acknowledged list', () async {
+    final api = _FakeCalendarApi()..calendars = [_advent, _summer];
+    final controller = CalendarController(api);
+    await controller.load();
+
+    final acknowledged = await controller.activate('summer');
+
+    expect(acknowledged, isTrue);
+    expect(api.activatedIds, ['summer']);
+    // The fake flips the active flag the way the server's list
+    // answer does.
+    expect(controller.calendars.first.active, isFalse);
+    expect(controller.calendars.last.active, isTrue);
     expect(controller.actionError, isNull);
   });
 
-  test('a failed selectDate records the action error', () async {
-    final failure = HttpException('bad date');
-    final api = _FakeCalendarApi(failure: failure);
+  test('activation adopts the list the call answers with', () async {
+    const renumbered = CalendarInfo(
+      id: 'summer',
+      name: 'Summer',
+      startDate: '2026-06-01',
+      endDate: '2026-08-31',
+      active: true,
+      summary: CalendarContentSummary(poolItems: 5, entries: 0, assignments: 0),
+    );
+    final api = _FakeCalendarApi()
+      ..calendars = [_advent, _summer]
+      ..activatedList = [renumbered];
     final controller = CalendarController(api);
+    await controller.load();
 
-    await controller.selectDate('nope');
+    await controller.activate('summer');
 
-    expect(controller.day, isNull);
+    expect(controller.calendars, [renumbered]);
+  });
+
+  test(
+    'a failed activation records the action error and keeps the list',
+    () async {
+      final failure = HttpException(
+        'API request failed (404): calendar not found',
+      );
+      final api = _FakeCalendarApi()
+        ..calendars = [_advent, _summer]
+        ..activateError = failure;
+      final controller = CalendarController(api);
+      await controller.load();
+
+      final acknowledged = await controller.activate('summer');
+
+      expect(acknowledged, isFalse);
+      expect(controller.calendars, [_advent, _summer]);
+      expect(controller.actionError, same(failure));
+    },
+  );
+
+  test(
+    'create posts the composed draft and adopts the acknowledged calendar',
+    () async {
+      final acknowledged = CalendarInfo(
+        id: 'summer-new',
+        name: 'Summer',
+        startDate: '2026-06-01',
+        endDate: '2026-08-31',
+        active: false,
+        summary: const CalendarContentSummary(
+          poolItems: 2,
+          entries: 0,
+          assignments: 0,
+        ),
+      );
+      final api = _FakeCalendarApi()
+        ..calendars = [_advent]
+        ..created = acknowledged;
+      final controller = CalendarController(api);
+      await controller.load();
+
+      final created = await controller.createCalendar(_draft);
+
+      expect(created, isTrue);
+      expect(api.createdDrafts, [_draft]);
+      expect(api.createdDrafts.single.name, 'Summer');
+      expect(api.createdDrafts.single.pool, ['media-1', 'media-2']);
+      // The acknowledged calendar leads the list.
+      expect(controller.calendars.first, same(acknowledged));
+      expect(controller.calendars.length, 2);
+      expect(controller.actionError, isNull);
+    },
+  );
+
+  test('update posts the draft for the addressed calendar and adopts the '
+      'acknowledged calendar in place', () async {
+    final acknowledged = CalendarInfo(
+      id: 'advent',
+      name: 'Advent Renamed',
+      startDate: '2025-12-01',
+      endDate: '2025-12-25',
+      active: true,
+      summary: const CalendarContentSummary(
+        poolItems: 24,
+        entries: 2,
+        assignments: 20,
+      ),
+    );
+    final api = _FakeCalendarApi()
+      ..calendars = [_advent, _summer]
+      ..updated = acknowledged;
+    final controller = CalendarController(api);
+    await controller.load();
+
+    final updated = await controller.updateCalendar('advent', _draft);
+
+    expect(updated, isTrue);
+    expect(api.updatedIds, ['advent']);
+    expect(api.updatedDrafts, [_draft]);
+    // The acknowledged calendar replaces the old one in its slot.
+    expect(controller.calendars, [acknowledged, _summer]);
+    expect(controller.actionError, isNull);
+  });
+
+  test('a failed create records the action error and keeps the list', () async {
+    final failure = HttpException(
+      'API request failed (400): name cannot be empty',
+    );
+    final api = _FakeCalendarApi()
+      ..calendars = [_advent]
+      ..createError = failure;
+    final controller = CalendarController(api);
+    await controller.load();
+
+    final created = await controller.createCalendar(_draft);
+
+    expect(created, isFalse);
+    expect(controller.calendars, [_advent]);
     expect(controller.actionError, same(failure));
   });
 
-  group('video render', () {
-    const interval = Duration(seconds: 5);
+  test('an acknowledged delete drops the calendar from the list', () async {
+    final api = _FakeCalendarApi()..calendars = [_advent, _summer];
+    final controller = CalendarController(api);
+    await controller.load();
 
-    test(
-      'triggering the render dispatches it and polls the status endpoint',
-      () {
-        fakeAsync((async) {
-          final api = _FakeCalendarApi()
-            ..videoStatuses = [_videoStatus('encoding')];
-          final controller = CalendarController(
-            api,
-            videoPollInterval: interval,
-          );
+    final deleted = await controller.deleteCalendar('summer');
 
-          controller.renderVideo(panel: 'calendar.reveal', date: '2025-12-24');
-          async.flushMicrotasks();
+    expect(deleted, isTrue);
+    expect(api.deletedIds, ['summer']);
+    expect(controller.calendars, [_advent]);
+    expect(controller.actionError, isNull);
+  });
 
-          expect(api.videoRenderCalls, 1);
-          expect(api.lastVideoPanel, 'calendar.reveal');
-          expect(api.lastVideoDate, '2025-12-24');
-          expect(api.videoStatusCalls, 1);
-          expect(api.lastVideoPanel, 'calendar.reveal');
-          expect(api.lastVideoDate, '2025-12-24');
-          expect(controller.videoStatus?.state, 'encoding');
-          expect(controller.isPollingVideoStatus, isTrue);
+  test(
+    'a refused delete of the active calendar surfaces as an actionable error',
+    () async {
+      final refusal = ServerErrorException.fromResponse(
+        http.Response('{"error":"the active calendar cannot be deleted"}', 409),
+      );
+      final api = _FakeCalendarApi()
+        ..calendars = [_advent, _summer]
+        ..deleteError = refusal;
+      final controller = CalendarController(api);
+      await controller.load();
 
-          async.elapse(interval);
+      final deleted = await controller.deleteCalendar('advent');
 
-          expect(api.videoStatusCalls, 2);
-          expect(controller.isPollingVideoStatus, isTrue);
-        });
-      },
-    );
+      expect(deleted, isFalse);
+      // The list is untouched and the error carries the server's
+      // own explanation for the screen to show.
+      expect(controller.calendars, [_advent, _summer]);
+      expect(controller.actionError, same(refusal));
+      expect(refusal.serverError, 'the active calendar cannot be deleted');
+    },
+  );
 
-    test('polling stops once the status reports the clip ready', () {
-      fakeAsync((async) {
-        final api = _FakeCalendarApi()..videoStatuses = [_videoStatus('ready')];
-        final controller = CalendarController(api, videoPollInterval: interval);
+  test('dismissActionError clears the edit error', () async {
+    final api = _FakeCalendarApi()
+      ..calendars = [_advent]
+      ..deleteError = const HttpException('server offline');
+    final controller = CalendarController(api);
+    await controller.load();
 
-        controller.renderVideo();
-        async.flushMicrotasks();
+    await controller.deleteCalendar('advent');
+    expect(controller.actionError, isNotNull);
 
-        expect(api.videoStatusCalls, 1);
-        expect(controller.videoStatus?.state, 'ready');
-        expect(controller.isPollingVideoStatus, isFalse);
+    controller.dismissActionError();
 
-        async.elapse(const Duration(minutes: 1));
-
-        expect(api.videoStatusCalls, 1);
-      });
-    });
-
-    test('a failing status poll records the error and stops polling', () {
-      fakeAsync((async) {
-        final statusError = const HttpException('server offline');
-        final api = _FakeCalendarApi()..videoStatusError = statusError;
-        final controller = CalendarController(api, videoPollInterval: interval);
-
-        controller.renderVideo();
-        async.flushMicrotasks();
-
-        expect(api.videoStatusCalls, 1);
-        expect(controller.videoError, same(statusError));
-        expect(controller.isPollingVideoStatus, isFalse);
-
-        async.elapse(const Duration(minutes: 1));
-
-        expect(api.videoStatusCalls, 1);
-      });
-    });
-
-    test('a failing trigger records the error and never polls', () {
-      fakeAsync((async) {
-        final renderError = const HttpException(
-          'API request failed (400): bogus panel',
-        );
-        final api = _FakeCalendarApi()..videoRenderError = renderError;
-        final controller = CalendarController(api, videoPollInterval: interval);
-
-        controller.renderVideo();
-        async.flushMicrotasks();
-
-        expect(api.videoRenderCalls, 1);
-        expect(api.videoStatusCalls, 0);
-        expect(controller.videoError, same(renderError));
-        expect(controller.isPollingVideoStatus, isFalse);
-      });
-    });
-
-    test(
-      'pausing stops the polling and resuming restarts it from the status',
-      () {
-        fakeAsync((async) {
-          final api = _FakeCalendarApi()
-            ..videoStatuses = [_videoStatus('encoding'), _videoStatus('ready')];
-          final controller = CalendarController(
-            api,
-            videoPollInterval: interval,
-          );
-
-          controller.renderVideo();
-          async.flushMicrotasks();
-          expect(api.videoStatusCalls, 1);
-
-          controller.pauseVideoPolling();
-          expect(controller.isPollingVideoStatus, isFalse);
-
-          async.elapse(const Duration(minutes: 1));
-          expect(api.videoStatusCalls, 1);
-
-          // The resumed poll reads the status endpoint afresh, and the
-          // clip finished while the screen was away.
-          controller.resumeVideoPolling();
-          async.flushMicrotasks();
-
-          expect(api.videoStatusCalls, 2);
-          expect(controller.videoStatus?.state, 'ready');
-          expect(controller.isPollingVideoStatus, isFalse);
-        });
-      },
-    );
-
-    test('resuming does nothing once the clip is ready or never triggered', () {
-      fakeAsync((async) {
-        final api = _FakeCalendarApi()..videoStatuses = [_videoStatus('ready')];
-        final controller = CalendarController(api, videoPollInterval: interval);
-
-        controller.resumeVideoPolling();
-        async.flushMicrotasks();
-        expect(api.videoStatusCalls, 0);
-
-        controller.renderVideo();
-        async.flushMicrotasks();
-        expect(controller.videoStatus?.state, 'ready');
-
-        controller.resumeVideoPolling();
-        async.flushMicrotasks();
-        expect(api.videoStatusCalls, 1);
-      });
-    });
-
-    test('load adopts an in-flight render and keeps polling it', () {
-      fakeAsync((async) {
-        final api = _FakeCalendarApi(
-          config: _config,
-          day: _day,
-          assignments: const {},
-        )..videoStatuses = [_videoStatus('encoding')];
-        final controller = CalendarController(api, videoPollInterval: interval);
-
-        controller.load();
-        async.flushMicrotasks();
-
-        expect(controller.config, same(_config));
-        expect(controller.videoStatus?.state, 'encoding');
-        expect(controller.isPollingVideoStatus, isTrue);
-
-        async.elapse(interval);
-
-        expect(api.videoStatusCalls, 2);
-      });
-    });
-
-    test('load adopts a finished render without polling it', () {
-      fakeAsync((async) {
-        final api = _FakeCalendarApi(
-          config: _config,
-          day: _day,
-          assignments: const {},
-        )..videoStatuses = [_videoStatus('ready')];
-        final controller = CalendarController(api, videoPollInterval: interval);
-
-        controller.load();
-        async.flushMicrotasks();
-
-        expect(controller.videoStatus?.state, 'ready');
-        expect(controller.isPollingVideoStatus, isFalse);
-
-        async.elapse(const Duration(minutes: 1));
-
-        expect(api.videoStatusCalls, 1);
-      });
-    });
-
-    test('a failing render status check does not taint the load', () {
-      fakeAsync((async) {
-        final api = _FakeCalendarApi(
-          config: _config,
-          day: _day,
-          assignments: const {},
-        )..videoStatusError = const HttpException('server offline');
-        final controller = CalendarController(api, videoPollInterval: interval);
-
-        controller.load();
-        async.flushMicrotasks();
-
-        expect(controller.error, isNull);
-        expect(controller.config, same(_config));
-        expect(controller.videoStatus, isNull);
-        expect(controller.videoError, isNull);
-        expect(controller.isPollingVideoStatus, isFalse);
-      });
-    });
+    expect(controller.actionError, isNull);
   });
 }

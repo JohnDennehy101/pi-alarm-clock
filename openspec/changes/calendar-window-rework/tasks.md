@@ -133,7 +133,7 @@
 
 ## 5. Mobile: calendar list and builder
 
-- [ ] 5.1 Rework the calendar feature's models and controller for
+- [x] 5.1 Rework the calendar feature's models and controller for
       the new surface: calendar list items (name, range, content
       summary, active flag), calendar create/update payloads (name,
       range, ordered pool of media IDs), activation, and per

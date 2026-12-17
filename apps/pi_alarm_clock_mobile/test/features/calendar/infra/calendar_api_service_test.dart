@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_draft.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/infra/calendar_api_service.dart';
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
 import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
@@ -110,144 +111,272 @@ class _RecordingApiClient extends ApiClient {
   }
 }
 
-const _configJson = {
-  'themes': {
-    'classic': {
-      'name': 'classic',
-      'active': ['door1'],
-      'background': 'snow',
-    },
-  },
-  'grid': 'doors',
-  'adventImages': 'media/images/advent_calendar',
-  'entries': [
-    {'date': '2025-12-24', 'image': 'door24.png', 'message': 'Merry Christmas'},
-  ],
+const _adventJson = {
+  'id': 'advent-1',
+  'name': 'Advent',
+  'startDate': '2025-12-01',
+  'endDate': '2025-12-24',
+  'active': true,
+  'summary': {'poolItems': 24, 'entries': 2, 'assignments': 20},
+};
+
+const _summerJson = {
+  'id': 'summer-1',
+  'name': 'Summer',
+  'startDate': '2026-06-01',
+  'endDate': '2026-08-31',
+  'active': false,
+  'summary': {'poolItems': 0, 'entries': 0, 'assignments': 0},
+};
+
+const _draft = CalendarDraft(
+  name: 'Summer',
+  startDate: '2026-06-01',
+  endDate: '2026-08-31',
+  pool: ['media-1', 'media-2'],
+);
+
+const _draftJson = {
+  'name': 'Summer',
+  'startDate': '2026-06-01',
+  'endDate': '2026-08-31',
+  'pool': ['media-1', 'media-2'],
 };
 
 const _dayJson = {
   'date': '2025-12-24',
   'available': true,
-  'title': '24th',
-  'image': 'door24.png',
-  'message': 'Merry Christmas',
-  'pinned': true,
+  'entry': {
+    'date': '2025-12-24',
+    'mediaId': 'media-24',
+    'message': 'Merry Christmas',
+  },
+  'assignment': {'date': '2025-12-24', 'mediaId': 'media-7'},
+};
+
+const _assignmentsJson = {
+  'assignments': [
+    {'date': '2025-12-24', 'mediaId': 'media-24'},
+    {'date': '2025-12-25', 'mediaId': 'media-25'},
+  ],
 };
 
 void main() {
-  group('CalendarApiService config calls', () {
-    test('getConfig calls GET /api/v1/calendar/config and parses it', () async {
-      final api = _RecordingApiClient(body: _configJson);
-      final service = CalendarApiService(api);
+  group('CalendarApiService calendar list calls', () {
+    test(
+      'listCalendars calls GET /api/v1/calendars and parses the items',
+      () async {
+        final api = _RecordingApiClient(
+          body: {
+            'items': [_adventJson, _summerJson],
+          },
+        );
+        final service = CalendarApiService(api);
 
-      final result = await service.getConfig();
+        final result = await service.listCalendars();
 
-      expect(api.requests, [
-        const _RecordedRequest('GET', '/api/v1/calendar/config', null),
-      ]);
-      expect(result.grid, 'doors');
-      expect(result.adventImages, 'media/images/advent_calendar');
-      expect(result.adventActive, isNull);
-      expect(result.themes['classic']!.name, 'classic');
-      expect(result.themes['classic']!.active, ['door1']);
-      expect(result.themes['classic']!.background, 'snow');
-      expect(result.entries.single.date, '2025-12-24');
-      expect(result.entries.single.image, 'door24.png');
-    });
+        expect(api.requests, [
+          const _RecordedRequest('GET', '/api/v1/calendars', null),
+        ]);
+        expect(result.first.id, 'advent-1');
+        expect(result.first.name, 'Advent');
+        expect(result.first.startDate, '2025-12-01');
+        expect(result.first.endDate, '2025-12-24');
+        expect(result.first.active, isTrue);
+        expect(result.first.summary.poolItems, 24);
+        expect(result.first.summary.entries, 2);
+        expect(result.first.summary.assignments, 20);
+        expect(result.last.active, isFalse);
+      },
+    );
 
-    test('getConfig parses the optional adventActive list', () async {
+    test('listCalendars parses a missing summary as empty content', () async {
       final api = _RecordingApiClient(
         body: {
-          ..._configJson,
-          'adventActive': ['door1', 'door2'],
+          'items': [
+            {
+              'id': 'bare-1',
+              'name': 'Bare',
+              'startDate': '2026-01-01',
+              'endDate': '2026-01-31',
+              'active': false,
+            },
+          ],
         },
       );
       final service = CalendarApiService(api);
 
-      final result = await service.getConfig();
+      final result = await service.listCalendars();
 
-      expect(result.adventActive, ['door1', 'door2']);
+      expect(result.single.summary.poolItems, 0);
+      expect(result.single.summary.entries, 0);
+      expect(result.single.summary.assignments, 0);
     });
 
     test(
-      'updateImages PUTs the adventImages field and parses the config',
+      'createCalendar POSTs the composed payload and parses the calendar',
       () async {
-        final updated = {..._configJson, 'adventImages': 'media/images/new'};
-        final api = _RecordingApiClient(body: updated);
+        final api = _RecordingApiClient(body: _summerJson, statusCode: 201);
         final service = CalendarApiService(api);
 
-        final result = await service.updateImages('media/images/new');
+        final result = await service.createCalendar(_draft);
 
         expect(api.requests, [
-          const _RecordedRequest('PUT', '/api/v1/calendar/config/images', {
-            'adventImages': 'media/images/new',
-          }),
+          const _RecordedRequest('POST', '/api/v1/calendars', _draftJson),
         ]);
-        expect(result.adventImages, 'media/images/new');
+        expect(result.id, 'summer-1');
+        expect(result.name, 'Summer');
+        expect(result.active, isFalse);
       },
     );
+
+    test('updateCalendar PUTs the payload to the addressed calendar', () async {
+      final api = _RecordingApiClient(body: _summerJson);
+      final service = CalendarApiService(api);
+
+      final result = await service.updateCalendar('summer-1', _draft);
+
+      expect(api.requests, [
+        const _RecordedRequest('PUT', '/api/v1/calendars/summer-1', _draftJson),
+      ]);
+      expect(result.id, 'summer-1');
+    });
+
+    test(
+      'deleteCalendar calls DELETE /api/v1/calendars/{id} and parses nothing',
+      () async {
+        final api = _RecordingApiClient(body: '', statusCode: 204);
+        final service = CalendarApiService(api);
+
+        await service.deleteCalendar('summer-1');
+
+        expect(api.requests, [
+          const _RecordedRequest('DELETE', '/api/v1/calendars/summer-1', null),
+        ]);
+      },
+    );
+
+    test('activateCalendar POSTs the activate path and parses the acknowledged '
+        'list', () async {
+      final api = _RecordingApiClient(
+        body: {
+          'items': [_summerJson, _adventJson],
+        },
+      );
+      final service = CalendarApiService(api);
+
+      final result = await service.activateCalendar('summer-1');
+
+      expect(api.requests, [
+        const _RecordedRequest(
+          'POST',
+          '/api/v1/calendars/summer-1/activate',
+          <String, dynamic>{},
+        ),
+      ]);
+      expect(result.first.id, 'summer-1');
+      expect(result.first.active, isFalse);
+      expect(result.last.id, 'advent-1');
+    });
   });
 
   group('CalendarApiService day and entry calls', () {
-    test('getDay without a date calls the bare day path', () async {
-      final api = _RecordingApiClient(body: _dayJson);
-      final service = CalendarApiService(api);
+    test(
+      'getDay appends the date query and parses entry and assignment',
+      () async {
+        final api = _RecordingApiClient(body: _dayJson);
+        final service = CalendarApiService(api);
 
-      final result = await service.getDay();
+        final result = await service.getDay('advent-1', date: '2025-12-24');
 
-      expect(api.requests, [
-        const _RecordedRequest('GET', '/api/v1/calendar/day', null),
-      ]);
-      expect(result.date, '2025-12-24');
-      expect(result.available, isTrue);
-      expect(result.pinned, isTrue);
-      expect(result.image, 'door24.png');
-    });
+        expect(api.requests, [
+          const _RecordedRequest(
+            'GET',
+            '/api/v1/calendars/advent-1/day?date=2025-12-24',
+            null,
+          ),
+        ]);
+        expect(result.date, '2025-12-24');
+        expect(result.available, isTrue);
+        expect(result.entry, isNotNull);
+        expect(result.entry!.date, '2025-12-24');
+        expect(result.entry!.mediaId, 'media-24');
+        expect(result.entry!.message, 'Merry Christmas');
+        expect(result.assignment, isNotNull);
+        expect(result.assignment!.date, '2025-12-24');
+        expect(result.assignment!.mediaId, 'media-7');
+      },
+    );
 
-    test('getDay with a date appends the date query parameter', () async {
-      final api = _RecordingApiClient(body: _dayJson);
-      final service = CalendarApiService(api);
-
-      await service.getDay(date: '2025-12-24');
-
-      expect(
-        api.requests.single.endpoint,
-        '/api/v1/calendar/day?date=2025-12-24',
-      );
-    });
-
-    test('getDay parses omitted content fields as null', () async {
+    test('getDay parses an out-of-range date as no content', () async {
       final api = _RecordingApiClient(
-        body: {'date': '2025-11-01', 'available': false, 'pinned': false},
+        body: {'date': '2026-07-04', 'available': false},
       );
       final service = CalendarApiService(api);
 
-      final result = await service.getDay();
+      final result = await service.getDay('advent-1', date: '2026-07-04');
 
       expect(result.available, isFalse);
-      expect(result.title, isNull);
-      expect(result.image, isNull);
-      expect(result.message, isNull);
+      expect(result.entry, isNull);
+      expect(result.assignment, isNull);
     });
 
-    test('putEntry POSTs the image and message and parses the day', () async {
-      final api = _RecordingApiClient(body: _dayJson);
-      final service = CalendarApiService(api);
+    test(
+      'putEntry POSTs the mediaId and message and parses the entry',
+      () async {
+        final api = _RecordingApiClient(
+          body: {
+            'date': '2025-12-24',
+            'mediaId': 'media-24',
+            'message': 'Merry Christmas',
+          },
+        );
+        final service = CalendarApiService(api);
 
-      final result = await service.putEntry(
-        '2025-12-24',
-        'door24.png',
-        'Merry Christmas',
-      );
+        final result = await service.putEntry(
+          'advent-1',
+          '2025-12-24',
+          message: 'Merry Christmas',
+          mediaId: 'media-24',
+        );
 
-      expect(api.requests, [
-        const _RecordedRequest('POST', '/api/v1/calendar/entries/2025-12-24', {
-          'image': 'door24.png',
-          'message': 'Merry Christmas',
-        }),
-      ]);
-      expect(result.pinned, isTrue);
-    });
+        expect(api.requests, [
+          const _RecordedRequest(
+            'POST',
+            '/api/v1/calendars/advent-1/entries/2025-12-24',
+            {'mediaId': 'media-24', 'message': 'Merry Christmas'},
+          ),
+        ]);
+        expect(result.date, '2025-12-24');
+        expect(result.mediaId, 'media-24');
+        expect(result.message, 'Merry Christmas');
+      },
+    );
+
+    test(
+      'putEntry sends an empty mediaId when the entry is message-only',
+      () async {
+        final api = _RecordingApiClient(
+          body: {'date': '2025-12-24', 'message': 'No image'},
+        );
+        final service = CalendarApiService(api);
+
+        final result = await service.putEntry(
+          'advent-1',
+          '2025-12-24',
+          message: 'No image',
+        );
+
+        expect(api.requests, [
+          const _RecordedRequest(
+            'POST',
+            '/api/v1/calendars/advent-1/entries/2025-12-24',
+            {'mediaId': '', 'message': 'No image'},
+          ),
+        ]);
+        expect(result.mediaId, isNull);
+      },
+    );
 
     test(
       'deleteEntry calls DELETE .../entries/{date} and parses nothing',
@@ -255,12 +384,12 @@ void main() {
         final api = _RecordingApiClient(body: '', statusCode: 204);
         final service = CalendarApiService(api);
 
-        await service.deleteEntry('2025-12-24');
+        await service.deleteEntry('advent-1', '2025-12-24');
 
         expect(api.requests, [
           const _RecordedRequest(
             'DELETE',
-            '/api/v1/calendar/entries/2025-12-24',
+            '/api/v1/calendars/advent-1/entries/2025-12-24',
             null,
           ),
         ]);
@@ -268,89 +397,62 @@ void main() {
     );
   });
 
-  group('CalendarApiService advent assignment calls', () {
+  group('CalendarApiService assignment calls', () {
     test(
-      'listAdventAssignments without a season calls the bare path',
+      'listAssignments calls GET .../assignments and parses the ledger',
       () async {
-        final api = _RecordingApiClient(
-          body: {'2025-12-24': 'door24.png', '2025-12-25': 'door25.png'},
-        );
+        final api = _RecordingApiClient(body: _assignmentsJson);
         final service = CalendarApiService(api);
 
-        final result = await service.listAdventAssignments();
+        final result = await service.listAssignments('advent-1');
 
         expect(api.requests, [
           const _RecordedRequest(
             'GET',
-            '/api/v1/calendar/advent/assignments',
+            '/api/v1/calendars/advent-1/assignments',
             null,
           ),
         ]);
-        expect(result, {
-          '2025-12-24': 'door24.png',
-          '2025-12-25': 'door25.png',
+        expect(result.length, 2);
+        expect(result.first.date, '2025-12-24');
+        expect(result.first.mediaId, 'media-24');
+        expect(result.last.date, '2025-12-25');
+        expect(result.last.mediaId, 'media-25');
+      },
+    );
+
+    test(
+      'putAssignments PUTs the whole set and parses the resulting ledger',
+      () async {
+        final api = _RecordingApiClient(body: _assignmentsJson);
+        final service = CalendarApiService(api);
+
+        final result = await service.putAssignments('advent-1', {
+          '2025-12-24': 'media-24',
+          '2025-12-25': 'media-25',
         });
-      },
-    );
-
-    test(
-      'listAdventAssignments with a season appends it to the query',
-      () async {
-        final api = _RecordingApiClient(body: <String, String>{});
-        final service = CalendarApiService(api);
-
-        final result = await service.listAdventAssignments(season: '2026');
-
-        expect(
-          api.requests.single.endpoint,
-          '/api/v1/calendar/advent/assignments?season=2026',
-        );
-        expect(result, isEmpty);
-      },
-    );
-
-    test(
-      'putAdventAssignment PUTs the image and parses the reassignment',
-      () async {
-        final api = _RecordingApiClient(
-          body: {
-            'date': '2025-12-24',
-            'image': 'door99.png',
-            'previous': 'door24.png',
-          },
-        );
-        final service = CalendarApiService(api);
-
-        final result = await service.putAdventAssignment(
-          '2025-12-24',
-          'door99.png',
-        );
 
         expect(api.requests, [
           const _RecordedRequest(
             'PUT',
-            '/api/v1/calendar/advent/assignments/2025-12-24',
-            {'image': 'door99.png'},
+            '/api/v1/calendars/advent-1/assignments',
+            {
+              'assignments': {
+                '2025-12-24': 'media-24',
+                '2025-12-25': 'media-25',
+              },
+            },
           ),
         ]);
-        expect(result.date, '2025-12-24');
-        expect(result.image, 'door99.png');
-        expect(result.previous, 'door24.png');
+        expect(result.length, 2);
       },
     );
 
-    test('putAdventAssignment parses an empty previous assignment', () async {
-      final api = _RecordingApiClient(
-        body: {'date': '2025-12-01', 'image': 'door1.png', 'previous': ''},
-      );
+    test('an empty ledger parses as an empty list', () async {
+      final api = _RecordingApiClient(body: {'assignments': <Object>[]});
       final service = CalendarApiService(api);
 
-      final result = await service.putAdventAssignment(
-        '2025-12-01',
-        'door1.png',
-      );
-
-      expect(result.previous, '');
+      expect(await service.listAssignments('advent-1'), isEmpty);
     });
   });
 
@@ -436,47 +538,52 @@ void main() {
   });
 
   group('CalendarApiService error handling', () {
-    test('a non-2xx response throws an HttpException carrying the server\'s '
-        'error field', () async {
+    test(
+      'a refused delete throws carrying the server\'s 409 explanation',
+      () async {
+        final api = _RecordingApiClient(
+          body: '{"error":"the active calendar cannot be deleted"}',
+          statusCode: 409,
+        );
+        final service = CalendarApiService(api);
+
+        expect(
+          service.deleteCalendar('advent-1'),
+          throwsA(
+            isA<ServerErrorException>()
+                .having(
+                  (error) => error.message.toString(),
+                  'message',
+                  contains('the active calendar cannot be deleted'),
+                )
+                .having(
+                  (error) => error.serverError,
+                  'serverError',
+                  'the active calendar cannot be deleted',
+                ),
+          ),
+        );
+      },
+    );
+
+    test('a failed entry delete throws an HttpException', () async {
       final api = _RecordingApiClient(
-        body: '{"error":"image is required"}',
-        statusCode: 400,
+        body: '{"error":"no entry pinned for that date"}',
+        statusCode: 404,
       );
       final service = CalendarApiService(api);
 
       expect(
-        service.putAdventAssignment('2025-12-24', ''),
-        throwsA(
-          isA<ServerErrorException>()
-              .having(
-                (error) => error.message.toString(),
-                'message',
-                contains('image is required'),
-              )
-              .having(
-                (error) => error.serverError,
-                'serverError',
-                'image is required',
-              ),
-        ),
+        service.deleteEntry('advent-1', '2026-01-01'),
+        throwsA(isA<HttpException>()),
       );
-    });
-
-    test('a failed delete throws an HttpException', () async {
-      final api = _RecordingApiClient(
-        body: '{"error":"invalid date"}',
-        statusCode: 400,
-      );
-      final service = CalendarApiService(api);
-
-      expect(service.deleteEntry('nope'), throwsA(isA<HttpException>()));
     });
 
     test('a non-object response body throws a FormatException', () async {
       final api = _RecordingApiClient(body: '[]');
       final service = CalendarApiService(api);
 
-      expect(service.getConfig(), throwsA(isA<FormatException>()));
+      expect(service.listCalendars(), throwsA(isA<FormatException>()));
     });
   });
 }

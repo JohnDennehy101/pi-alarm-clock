@@ -2,9 +2,11 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_advent_reassignment.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_config_settings.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_assignment.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_day_status.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_draft.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_entry.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_info.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_render.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
@@ -16,76 +18,103 @@ class CalendarApiService implements CalendarApi {
   final ApiClient _apiClient;
 
   @override
-  Future<CalendarConfigSettings> getConfig() async {
-    final response = await _apiClient.get('/api/v1/calendar/config');
+  Future<List<CalendarInfo>> listCalendars() async {
+    final response = await _apiClient.get('/api/v1/calendars');
 
-    return CalendarConfigSettings.fromJson(_parseObject(response));
+    return _parseCalendarList(response);
   }
 
   @override
-  Future<CalendarConfigSettings> updateImages(String adventImages) async {
-    final response = await _apiClient.put('/api/v1/calendar/config/images', {
-      'adventImages': adventImages,
-    });
+  Future<CalendarInfo> createCalendar(CalendarDraft draft) async {
+    final response = await _apiClient.post('/api/v1/calendars', draft.toJson());
 
-    return CalendarConfigSettings.fromJson(_parseObject(response));
+    return CalendarInfo.fromJson(_parseObject(response));
   }
 
   @override
-  Future<CalendarDayStatus> getDay({String? date}) async {
-    final response = await _apiClient.get(
-      _withQuery('/api/v1/calendar/day', {'date': date}),
-    );
+  Future<CalendarInfo> updateCalendar(String id, CalendarDraft draft) async {
+    final response = await _apiClient.put(_calendarPath(id), draft.toJson());
 
-    return CalendarDayStatus.fromJson(_parseObject(response));
+    return CalendarInfo.fromJson(_parseObject(response));
   }
 
   @override
-  Future<CalendarDayStatus> putEntry(
-    String date,
-    String image,
-    String message,
-  ) async {
-    final response = await _apiClient.post(_entryPath(date), {
-      'image': image,
-      'message': message,
-    });
+  Future<void> deleteCalendar(String id) async {
+    final response = await _apiClient.delete(_calendarPath(id));
 
-    return CalendarDayStatus.fromJson(_parseObject(response));
-  }
-
-  @override
-  Future<void> deleteEntry(String date) async {
-    final response = await _apiClient.delete(_entryPath(date));
-
-    // A successful delete answers 204 with no body, so there is
-    // nothing to parse.
+    // A successful delete answers 204 with no body; a refusal while
+    // the calendar is active answers 409 with the server's
+    // explanation, which _ensureOk carries on the thrown exception.
     _ensureOk(response);
   }
 
   @override
-  Future<Map<String, String>> listAdventAssignments({String? season}) async {
-    final response = await _apiClient.get(
-      _withQuery('/api/v1/calendar/advent/assignments', {'season': season}),
-    );
+  Future<List<CalendarInfo>> activateCalendar(String id) async {
+    final response = await _apiClient.post('${_calendarPath(id)}/activate', {});
 
-    // The ledger answers as a flat date-to-image map, not an
-    // enveloped object.
-    final decoded = _parseObject(response);
-
-    return decoded.map((date, image) => MapEntry(date, image as String));
+    return _parseCalendarList(response);
   }
 
   @override
-  Future<CalendarAdventReassignment> putAdventAssignment(
-    String date,
-    String image,
-  ) async {
-    final response = await _apiClient.put(_assignmentPath(date), {
-      'image': image,
-    });
+  Future<CalendarDayStatus> getDay(
+    String calendarId, {
+    required String date,
+  }) async {
+    final response = await _apiClient.get(
+      _withQuery('${_calendarPath(calendarId)}/day', {'date': date}),
+    );
 
-    return CalendarAdventReassignment.fromJson(_parseObject(response));
+    return CalendarDayStatus.fromJson(_parseObject(response));
+  }
+
+  @override
+  Future<CalendarEntry> putEntry(
+    String calendarId,
+    String date, {
+    required String message,
+    String? mediaId,
+  }) async {
+    final response = await _apiClient.post(
+      '${_calendarPath(calendarId)}/entries/${Uri.encodeComponent(date)}',
+      {
+        // The server stores an empty mediaId as no media link.
+        'mediaId': mediaId ?? '',
+        'message': message,
+      },
+    );
+
+    return CalendarEntry.fromJson(_parseObject(response));
+  }
+
+  @override
+  Future<void> deleteEntry(String calendarId, String date) async {
+    final response = await _apiClient.delete(
+      '${_calendarPath(calendarId)}/entries/${Uri.encodeComponent(date)}',
+    );
+
+    _ensureOk(response);
+  }
+
+  @override
+  Future<List<CalendarAssignment>> listAssignments(String calendarId) async {
+    final response = await _apiClient.get(
+      '${_calendarPath(calendarId)}/assignments',
+    );
+
+    return _parseAssignmentList(response);
+  }
+
+  @override
+  Future<List<CalendarAssignment>> putAssignments(
+    String calendarId,
+    Map<String, String> assignments,
+  ) async {
+    final response = await _apiClient.put(
+      '${_calendarPath(calendarId)}/assignments',
+      {'assignments': assignments},
+    );
+
+    return _parseAssignmentList(response);
   }
 
   @override
@@ -129,12 +158,8 @@ class CalendarApiService implements CalendarApi {
     return CalendarVideoStatus.fromJson(_parseObject(response));
   }
 
-  String _entryPath(String date) {
-    return '/api/v1/calendar/entries/${Uri.encodeComponent(date)}';
-  }
-
-  String _assignmentPath(String date) {
-    return '/api/v1/calendar/advent/assignments/${Uri.encodeComponent(date)}';
+  String _calendarPath(String id) {
+    return '/api/v1/calendars/${Uri.encodeComponent(id)}';
   }
 
   /// Appends the given query parameters, dropping the null ones, so
@@ -168,5 +193,38 @@ class CalendarApiService implements CalendarApi {
     }
 
     return decoded;
+  }
+
+  List<CalendarInfo> _parseCalendarList(http.Response response) {
+    final items = _parseObject(response)['items'];
+
+    if (items is! List) {
+      throw const FormatException(
+        'Expected the calendar listing to carry an items list.',
+      );
+    }
+
+    return items
+        .map(
+          (calendar) => CalendarInfo.fromJson(calendar as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
+  List<CalendarAssignment> _parseAssignmentList(http.Response response) {
+    final assignments = _parseObject(response)['assignments'];
+
+    if (assignments is! List) {
+      throw const FormatException(
+        'Expected the assignment listing to carry an assignments list.',
+      );
+    }
+
+    return assignments
+        .map(
+          (assignment) =>
+              CalendarAssignment.fromJson(assignment as Map<String, dynamic>),
+        )
+        .toList();
   }
 }

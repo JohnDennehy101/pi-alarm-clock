@@ -1,22 +1,27 @@
-/// A pinned per-date entry within the calendar config's `entries`
-/// list, sorted by date.
+/// One pinned per-date entry of a calendar. The media link is
+/// optional, so an entry naming no media item carries only its
+/// message.
 class CalendarEntry {
   const CalendarEntry({
     required this.date,
-    required this.image,
     required this.message,
+    this.mediaId,
   });
 
   /// The entry's date in YYYY-MM-DD form.
   final String date;
 
-  final String image;
+  /// The library item the entry shows; null when the entry is
+  /// message-only.
+  final String? mediaId;
+
   final String message;
 
   factory CalendarEntry.fromJson(Map<String, dynamic> json) {
     return CalendarEntry(
       date: json['date'] as String,
-      image: json['image'] as String,
+      // The server omits the media link when the entry has none.
+      mediaId: json['mediaId'] as String?,
       message: json['message'] as String,
     );
   }
