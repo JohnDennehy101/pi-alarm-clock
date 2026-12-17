@@ -52,7 +52,7 @@
       round-trips with the validation error naming the field, the
       list carries type and alarm associations, and no view emits
       an active flag
-- [ ] 2.1.2 Remove the activate endpoint and add the delete guard:
+- [x] 2.1.2 Remove the activate endpoint and add the delete guard:
       the activate route is removed from the router, and `DELETE
       /api/v1/calendars/{id}` answers 409 naming the referencing
       alarms when the database refuses the delete. Verify with API

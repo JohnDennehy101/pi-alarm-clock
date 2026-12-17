@@ -539,6 +539,42 @@ func TestCalendarDeleteAPI(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("delete unknown = %d: %s", rec.Code, rec.Body)
 	}
+
+	// Activation is gone from the router: the activate path answers 404.
+	rec = calendarRequest(t, handler, http.MethodPost, "/api/v1/calendars/"+adventID+"/activate", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("activate = %d: %s", rec.Code, rec.Body)
+	}
+
+	// A calendar an alarm references refuses the delete: the answer is
+	// 409 naming the alarm, and the calendar stays.
+	a := &alarm.Alarm{
+		Name:    "morning board",
+		Time:    "07:00",
+		Enabled: true,
+		Days:    []alarm.Weekday{alarm.Monday},
+		Chromecast: alarm.ChromecastSettings{
+			Enabled:    true,
+			DeviceID:   "cast-uuid",
+			CalendarID: adventID,
+		},
+	}
+	if err := db.AlarmRepository.Create(context.Background(), a); err != nil {
+		t.Fatalf("create alarm: %v", err)
+	}
+
+	rec = calendarRequest(t, handler, http.MethodDelete, "/api/v1/calendars/"+adventID, "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("delete referenced = %d: %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), "morning board") {
+		t.Errorf("delete refusal does not name the alarm: %s", rec.Body)
+	}
+
+	listing = calendarListGET(t, handler)
+	if len(listing.Items) != 1 || listing.Items[0].ID != adventID {
+		t.Fatalf("listing after refused delete = %+v, want the calendar kept", listing.Items)
+	}
 }
 
 func TestCalendarContentAPI(t *testing.T) {

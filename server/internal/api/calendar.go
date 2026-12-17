@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
@@ -178,12 +179,31 @@ func (a *API) deleteCalendar(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, database.ErrCalendarReferenced):
-		writeError(w, http.StatusConflict, "the calendar cannot be deleted while alarms reference it")
+		writeError(w, http.StatusConflict, calendarReferencedMessage(a.services.Calendars, r.PathValue("id")))
 	case errors.Is(err, database.ErrCalendarNotFound):
 		writeError(w, http.StatusNotFound, "calendar not found")
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	}
+}
+
+// calendarReferencedMessage explains the refused delete, naming the
+// alarms that block it. The refusal keeps the calendar stored, so the
+// lookup resolves; a failed lookup falls back to the generic wording.
+func calendarReferencedMessage(repo *database.CalendarRepository, id string) string {
+	generic := "the calendar cannot be deleted while alarms reference it"
+
+	calendar, err := repo.Get(id)
+	if err != nil {
+		return generic
+	}
+
+	names := make([]string, 0, len(calendar.Alarms))
+	for _, alarm := range calendar.Alarms {
+		names = append(names, alarm.Name)
+	}
+
+	return fmt.Sprintf("%s: %s", generic, strings.Join(names, ", "))
 }
 
 // calendarDay answers the addressed calendar's content for one date:
