@@ -16,6 +16,11 @@ abstract interface class CalendarApi {
   /// content summary.
   Future<List<CalendarInfo>> listCalendars();
 
+  /// The addressed stored calendar with its ordered pool — the only
+  /// read that exposes pool membership, which the builder's edit
+  /// variant prefills from.
+  Future<CalendarInfo> getCalendar(String id);
+
   /// Store a new calendar; answers with the acknowledged calendar.
   Future<CalendarInfo> createCalendar(CalendarDraft draft);
 

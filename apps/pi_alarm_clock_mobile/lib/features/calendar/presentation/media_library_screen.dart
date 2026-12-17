@@ -143,7 +143,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
       bytes: picked.bytes,
     );
 
-    if (uploaded && mounted) {
+    if (uploaded != null && mounted) {
       showSuccessSnack(context, 'Image uploaded');
     }
   }

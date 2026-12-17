@@ -223,6 +223,66 @@ func TestCalendarCRUDAPI(t *testing.T) {
 	}
 }
 
+type calendarDetailResponse struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	StartDate string   `json:"startDate"`
+	EndDate   string   `json:"endDate"`
+	Active    bool     `json:"active"`
+	Pool      []string `json:"pool"`
+}
+
+func TestCalendarGetAPI(t *testing.T) {
+	handler, db := newCalendarTestAPI(t)
+
+	first := insertCalendarTestMedia(t, db, "santa.jpg")
+	second := insertCalendarTestMedia(t, db, "reindeer.jpg")
+
+	rec := calendarRequest(t, handler, http.MethodPost, "/api/v1/calendars", fmt.Sprintf(
+		`{"name":"Summer","startDate":"2026-07-01","endDate":"2026-07-14","pool":[%q,%q]}`,
+		second.ID, first.ID,
+	))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d: %s", rec.Code, rec.Body)
+	}
+
+	var created calendarItem
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("create parse: %v", err)
+	}
+
+	rec = calendarRequest(t, handler, http.MethodGet, "/api/v1/calendars/"+created.ID, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get = %d: %s", rec.Code, rec.Body)
+	}
+
+	var detail calendarDetailResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatalf("get parse: %v", err)
+	}
+
+	if detail.ID != created.ID || detail.Name != "Summer" {
+		t.Fatalf("detail = %+v, want the created calendar", detail)
+	}
+
+	if detail.StartDate != "2026-07-01" || detail.EndDate != "2026-07-14" {
+		t.Errorf("detail range = %s..%s", detail.StartDate, detail.EndDate)
+	}
+
+	if detail.Active {
+		t.Error("detail reports active, want inactive")
+	}
+
+	if len(detail.Pool) != 2 || detail.Pool[0] != second.ID || detail.Pool[1] != first.ID {
+		t.Errorf("pool = %v, want [%s %s] in position order", detail.Pool, second.ID, first.ID)
+	}
+
+	rec = calendarRequest(t, handler, http.MethodGet, "/api/v1/calendars/no-such-id", "")
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("unknown id get = %d, want 404: %s", rec.Code, rec.Body)
+	}
+}
+
 func TestCalendarValidationAPI(t *testing.T) {
 	handler, db := newCalendarTestAPI(t)
 

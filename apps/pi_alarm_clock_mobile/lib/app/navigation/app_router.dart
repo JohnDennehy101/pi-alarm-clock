@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/alarms_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/board_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/preset_builder_screen.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/presentation/calendar_builder_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/calendar_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/media_library_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/home_screen.dart';
@@ -125,6 +126,16 @@ List<RouteBase> appRoutes() => [
                       GoRoute(
                         path: 'media',
                         builder: (context, state) => const MediaLibraryScreen(),
+                      ),
+                      // The builder is pushed above the shell, the
+                      // same pattern as the preset builder; the
+                      // `calendar` query parameter switches it to the
+                      // edit variant.
+                      GoRoute(
+                        path: 'builder',
+                        builder: (context, state) => CalendarBuilderScreen(
+                          calendarId: state.uri.queryParameters['calendar'],
+                        ),
                       ),
                     ],
                   ),

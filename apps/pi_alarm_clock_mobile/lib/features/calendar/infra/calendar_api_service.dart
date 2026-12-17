@@ -25,6 +25,13 @@ class CalendarApiService implements CalendarApi {
   }
 
   @override
+  Future<CalendarInfo> getCalendar(String id) async {
+    final response = await _apiClient.get(_calendarPath(id));
+
+    return CalendarInfo.fromJson(_parseObject(response));
+  }
+
+  @override
   Future<CalendarInfo> createCalendar(CalendarDraft draft) async {
     final response = await _apiClient.post('/api/v1/calendars', draft.toJson());
 

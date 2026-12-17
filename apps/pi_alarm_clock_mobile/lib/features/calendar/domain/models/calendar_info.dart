@@ -1,6 +1,8 @@
 /// One item of the server's calendar listing: the stored calendar —
 /// its name and inclusive date range — with the active flag and the
-/// content summary the list surface reports.
+/// content summary the list surface reports. The pool arrives only on
+/// the single-calendar read the builder's edit variant prefills from;
+/// the listing reports the pool count, never its membership.
 class CalendarInfo {
   const CalendarInfo({
     required this.id,
@@ -9,6 +11,7 @@ class CalendarInfo {
     required this.endDate,
     required this.active,
     required this.summary,
+    this.pool = const [],
   });
 
   final String id;
@@ -22,6 +25,10 @@ class CalendarInfo {
   final bool active;
 
   final CalendarContentSummary summary;
+
+  /// The ordered media IDs the calendar's content is drawn from.
+  /// Empty on every surface except the single-calendar read.
+  final List<String> pool;
 
   factory CalendarInfo.fromJson(Map<String, dynamic> json) {
     // A missing content detail is empty, never a parse failure: a
@@ -41,6 +48,7 @@ class CalendarInfo {
               entries: 0,
               assignments: 0,
             ),
+      pool: (json['pool'] as List? ?? const []).cast<String>(),
     );
   }
 }

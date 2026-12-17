@@ -74,6 +74,37 @@ func (a *API) listCalendars(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": calendarViewsOf(calendars)})
 }
 
+// getCalendar answers the addressed calendar with its ordered pool,
+// the one read that exposes pool membership: the list surface carries
+// only content counts, and the app's edit-variant builder prefills
+// from this answer. An unknown id answers 404.
+func (a *API) getCalendar(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	calendar, err := a.services.Calendars.Get(id)
+	if err != nil {
+		writeCalendarError(w, err, "")
+
+		return
+	}
+
+	pool, err := a.services.Calendars.Pool(id)
+	if err != nil {
+		writeCalendarError(w, err, "")
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":        calendar.ID,
+		"name":      calendar.Name,
+		"startDate": calendar.StartDate,
+		"endDate":   calendar.EndDate,
+		"active":    calendar.Active,
+		"pool":      pool,
+	})
+}
+
 // createCalendar stores a new calendar with its pool, answering 201
 // with the stored calendar. A validation refusal (an empty name, an
 // inverted range, an unknown media ID) answers 400 naming the

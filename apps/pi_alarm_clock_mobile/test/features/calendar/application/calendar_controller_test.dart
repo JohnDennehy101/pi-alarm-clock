@@ -27,12 +27,19 @@ class _FakeCalendarApi implements CalendarApi {
   Object? activateError;
   Object? createError;
   Object? deleteError;
+  Object? fetchError;
 
   /// The acknowledged calendar create and update answer with.
   CalendarInfo? created;
   CalendarInfo? updated;
 
+  /// The stored calendar the single-calendar read answers with.
+  CalendarInfo? fetched;
+
   int listCalls = 0;
+  int fetchCalls = 0;
+
+  final fetchedIds = <String>[];
 
   final activatedIds = <String>[];
   final deletedIds = <String>[];
@@ -76,6 +83,16 @@ class _FakeCalendarApi implements CalendarApi {
                     summary: calendar.summary,
                   ),
         ];
+  }
+
+  @override
+  Future<CalendarInfo> getCalendar(String id) async {
+    fetchedIds.add(id);
+    fetchCalls++;
+
+    if (fetchError != null) throw fetchError!;
+
+    return fetched!;
   }
 
   @override
@@ -184,6 +201,43 @@ void main() {
     expect(controller.calendars.last.active, isFalse);
     expect(controller.error, isNull);
     expect(controller.isLoading, isFalse);
+  });
+
+  test('fetchCalendar reads the addressed calendar with its pool', () async {
+    final stored = CalendarInfo(
+      id: 'summer',
+      name: 'Summer',
+      startDate: '2026-06-01',
+      endDate: '2026-08-31',
+      active: false,
+      summary: const CalendarContentSummary(
+        poolItems: 2,
+        entries: 0,
+        assignments: 0,
+      ),
+      pool: const ['media-1', 'media-2'],
+    );
+    final api = _FakeCalendarApi()..fetched = stored;
+    final controller = CalendarController(api);
+
+    final result = await controller.fetchCalendar('summer');
+
+    expect(api.fetchedIds, ['summer']);
+    expect(result, same(stored));
+    // The read leaves the list state untouched.
+    expect(controller.calendars, isEmpty);
+    expect(controller.error, isNull);
+  });
+
+  test('a failed fetchCalendar propagates the failure', () async {
+    final failure = HttpException('server offline');
+    final api = _FakeCalendarApi()..fetchError = failure;
+    final controller = CalendarController(api);
+
+    await expectLater(
+      controller.fetchCalendar('summer'),
+      throwsA(same(failure)),
+    );
   });
 
   test('a failed load records the error without state', () async {

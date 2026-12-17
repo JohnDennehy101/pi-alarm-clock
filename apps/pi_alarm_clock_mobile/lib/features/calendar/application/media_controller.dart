@@ -74,15 +74,13 @@ class MediaController extends ChangeNotifier {
   }
 
   /// Upload one image from the device and adopt the acknowledged
-  /// item at the top of the grid. Returns true when the server
-  /// acknowledged the upload; a refusal keeps the grid and records
-  /// its explanation.
-  Future<bool> upload({
+  /// item at the top of the grid. Returns the acknowledged item;
+  /// null on a refusal, which keeps the grid and records its
+  /// explanation.
+  Future<MediaItem?> upload({
     required String filename,
     required List<int> bytes,
   }) async {
-    var acknowledged = true;
-
     try {
       final item = await _mediaApi.uploadMedia(
         filename: filename,
@@ -91,13 +89,15 @@ class MediaController extends ChangeNotifier {
 
       _items = [item, ..._items.where((existing) => existing.id != item.id)];
       _actionError = null;
+
+      notifyListeners();
+      return item;
     } catch (error) {
       _actionError = error;
-      acknowledged = false;
-    }
 
-    notifyListeners();
-    return acknowledged;
+      notifyListeners();
+      return null;
+    }
   }
 
   /// Delete an unreferenced item and reload the listing, since the

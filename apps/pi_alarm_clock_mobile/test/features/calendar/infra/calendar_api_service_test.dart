@@ -214,6 +214,37 @@ void main() {
     });
 
     test(
+      'getCalendar GETs the addressed calendar and parses its pool',
+      () async {
+        final api = _RecordingApiClient(
+          body: {
+            ..._summerJson,
+            'pool': ['media-2', 'media-1'],
+          },
+        );
+        final service = CalendarApiService(api);
+
+        final result = await service.getCalendar('summer-1');
+
+        expect(api.requests, [
+          const _RecordedRequest('GET', '/api/v1/calendars/summer-1', null),
+        ]);
+        expect(result.id, 'summer-1');
+        expect(result.name, 'Summer');
+        expect(result.pool, ['media-2', 'media-1']);
+      },
+    );
+
+    test('a listing calendar parses its missing pool as empty', () async {
+      final api = _RecordingApiClient(body: _summerJson);
+      final service = CalendarApiService(api);
+
+      final result = await service.getCalendar('summer-1');
+
+      expect(result.pool, isEmpty);
+    });
+
+    test(
       'createCalendar POSTs the composed payload and parses the calendar',
       () async {
         final api = _RecordingApiClient(body: _summerJson, statusCode: 201);

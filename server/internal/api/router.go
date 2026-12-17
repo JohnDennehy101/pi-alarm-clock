@@ -111,6 +111,7 @@ func (a *API) registerMediaRoutes(mux *http.ServeMux) {
 func (a *API) registerCalendarRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/calendars", a.listCalendars)
 	mux.HandleFunc("POST /api/v1/calendars", a.createCalendar)
+	mux.HandleFunc("GET /api/v1/calendars/{id}", a.getCalendar)
 	mux.HandleFunc("PUT /api/v1/calendars/{id}", a.updateCalendar)
 	mux.HandleFunc("DELETE /api/v1/calendars/{id}", a.deleteCalendar)
 	mux.HandleFunc("POST /api/v1/calendars/{id}/activate", a.activateCalendar)

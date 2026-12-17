@@ -75,6 +75,15 @@ class CalendarController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reads the addressed stored calendar with its ordered pool —
+  /// the builder's edit variant prefills name, range, and pool from
+  /// here, since the listing carries only content counts. The read
+  /// leaves the list state untouched; a failure propagates to the
+  /// caller.
+  Future<CalendarInfo> fetchCalendar(String id) {
+    return _calendarApi.getCalendar(id);
+  }
+
   /// Make the addressed calendar active and adopt the list the
   /// activate call acknowledges, so the active flag follows the
   /// server without a second read. Returns true when the server

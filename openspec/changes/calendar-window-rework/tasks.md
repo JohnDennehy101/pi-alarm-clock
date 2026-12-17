@@ -162,7 +162,7 @@
       an inactive calendar deletes after confirmation, and the
       window's first load renders without error against an empty
       server
-- [ ] 5.3 Build the calendar builder screen (full route, create and
+- [x] 5.3 Build the calendar builder screen (full route, create and
       edit variants): name field, start and end date pickers, and
       the target content as a pool picked from the media library
       with inline upload, reorderable, prefilled from the stored

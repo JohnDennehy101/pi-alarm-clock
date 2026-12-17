@@ -99,6 +99,11 @@ class _FakeCalendarApi implements CalendarApi {
   }
 
   @override
+  Future<CalendarInfo> getCalendar(String id) {
+    throw UnimplementedError();
+  }
+
+  @override
   Future<CalendarInfo> createCalendar(CalendarDraft draft) {
     throw UnimplementedError();
   }
