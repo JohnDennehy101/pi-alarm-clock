@@ -11,13 +11,22 @@ import (
 )
 
 // calendarView is the JSON projection of a stored calendar row: the
-// list surface shows every calendar with its content summary.
+// list surface shows every calendar with its type, the alarms whose
+// board cast references it, and its content summary.
 type calendarView struct {
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	StartDate string          `json:"startDate"`
-	EndDate   string          `json:"endDate"`
-	Summary   calendarSummary `json:"summary"`
+	ID        string              `json:"id"`
+	Name      string              `json:"name"`
+	Type      string              `json:"type"`
+	StartDate string              `json:"startDate"`
+	EndDate   string              `json:"endDate"`
+	Alarms    []calendarAlarmView `json:"alarms"`
+	Summary   calendarSummary     `json:"summary"`
+}
+
+// calendarAlarmView is an alarm whose board cast references a calendar.
+type calendarAlarmView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // calendarSummary counts the content a calendar holds; a calendar with
@@ -74,10 +83,11 @@ func (a *API) listCalendars(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": calendarViewsOf(calendars)})
 }
 
-// getCalendar answers the addressed calendar with its ordered pool,
-// the one read that exposes pool membership: the list surface carries
-// only content counts, and the app's edit-variant builder prefills
-// from this answer. An unknown id answers 404.
+// getCalendar answers the addressed calendar with its type,
+// referencing alarms, and ordered pool, the one read that exposes pool
+// membership: the list surface carries only content counts, and the
+// app's edit-variant builder prefills from this answer. An unknown id
+// answers 404.
 func (a *API) getCalendar(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
@@ -98,8 +108,10 @@ func (a *API) getCalendar(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id":        calendar.ID,
 		"name":      calendar.Name,
+		"type":      calendar.Type,
 		"startDate": calendar.StartDate,
 		"endDate":   calendar.EndDate,
+		"alarms":    calendarAlarmViewsOf(calendar.Alarms),
 		"pool":      pool,
 	})
 }
@@ -411,14 +423,27 @@ func calendarViewOf(calendar database.Calendar) calendarView {
 	return calendarView{
 		ID:        calendar.ID,
 		Name:      calendar.Name,
+		Type:      calendar.Type,
 		StartDate: calendar.StartDate,
 		EndDate:   calendar.EndDate,
+		Alarms:    calendarAlarmViewsOf(calendar.Alarms),
 		Summary: calendarSummary{
 			PoolItems:   calendar.Summary.PoolItems,
 			Entries:     calendar.Summary.Entries,
 			Assignments: calendar.Summary.Assignments,
 		},
 	}
+}
+
+// calendarAlarmViewsOf always yields a non-nil slice, so a calendar
+// referenced by no alarm answers an empty list rather than null.
+func calendarAlarmViewsOf(alarms []database.CalendarAlarm) []calendarAlarmView {
+	views := make([]calendarAlarmView, 0, len(alarms))
+	for _, alarm := range alarms {
+		views = append(views, calendarAlarmView{ID: alarm.ID, Name: alarm.Name})
+	}
+
+	return views
 }
 
 func calendarAssignmentViewsOf(assignments []database.CalendarAssignment) []calendarAssignmentView {

@@ -179,10 +179,22 @@ func (r *CalendarRepository) referencingAlarms() (map[string][]CalendarAlarm, er
 	return alarms, nil
 }
 
-// Get returns one calendar by ID, refusing an unknown id with
-// ErrCalendarNotFound.
+// Get returns one calendar by ID with the alarms whose board cast
+// references it, refusing an unknown id with ErrCalendarNotFound.
 func (r *CalendarRepository) Get(id string) (Calendar, error) {
-	return r.get(id)
+	calendar, err := r.get(id)
+	if err != nil {
+		return Calendar{}, err
+	}
+
+	alarms, err := r.referencingAlarms()
+	if err != nil {
+		return Calendar{}, err
+	}
+
+	calendar.Alarms = alarms[calendar.ID]
+
+	return calendar, nil
 }
 
 // Create inserts a calendar of the given type with its ordered media

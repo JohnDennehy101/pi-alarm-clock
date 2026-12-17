@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 )
@@ -82,11 +83,13 @@ func insertCalendarTestMedia(t *testing.T, db *database.Database, name string) d
 }
 
 type calendarItem struct {
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	StartDate string          `json:"startDate"`
-	EndDate   string          `json:"endDate"`
-	Summary   calendarSummary `json:"summary"`
+	ID        string              `json:"id"`
+	Name      string              `json:"name"`
+	Type      string              `json:"type"`
+	StartDate string              `json:"startDate"`
+	EndDate   string              `json:"endDate"`
+	Alarms    []calendarAlarmView `json:"alarms"`
+	Summary   calendarSummary     `json:"summary"`
 }
 
 type calendarListResponse struct {
@@ -137,6 +140,15 @@ func TestCalendarListAPI(t *testing.T) {
 		t.Errorf("imported calendar = %+v, want Advent", advent)
 	}
 
+	// The migration types the imported Advent calendar as advent.
+	if advent.Type != database.CalendarTypeAdvent {
+		t.Errorf("imported calendar type = %q, want %q", advent.Type, database.CalendarTypeAdvent)
+	}
+
+	if len(advent.Alarms) != 0 {
+		t.Errorf("imported calendar alarms = %+v, want none", advent.Alarms)
+	}
+
 	if advent.StartDate == "" || advent.EndDate == "" {
 		t.Errorf("imported calendar range = %s..%s, want the configured range", advent.StartDate, advent.EndDate)
 	}
@@ -167,6 +179,10 @@ func TestCalendarCRUDAPI(t *testing.T) {
 		t.Fatalf("created calendar = %+v", created)
 	}
 
+	if created.Type != database.CalendarTypeStandard {
+		t.Errorf("created calendar type = %q, want %q", created.Type, database.CalendarTypeStandard)
+	}
+
 	if created.StartDate != "2026-07-01" || created.EndDate != "2026-07-14" {
 		t.Errorf("created calendar range = %s..%s", created.StartDate, created.EndDate)
 	}
@@ -195,6 +211,10 @@ func TestCalendarCRUDAPI(t *testing.T) {
 		t.Errorf("updated calendar = %+v, want the new name and range", updated)
 	}
 
+	if updated.Type != database.CalendarTypeStandard {
+		t.Errorf("updated calendar type = %q, want %q", updated.Type, database.CalendarTypeStandard)
+	}
+
 	if updated.Summary.PoolItems != 0 {
 		t.Errorf("updated calendar summary = %+v, want an empty pool", updated.Summary)
 	}
@@ -220,11 +240,13 @@ func TestCalendarCRUDAPI(t *testing.T) {
 }
 
 type calendarDetailResponse struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	StartDate string   `json:"startDate"`
-	EndDate   string   `json:"endDate"`
-	Pool      []string `json:"pool"`
+	ID        string              `json:"id"`
+	Name      string              `json:"name"`
+	Type      string              `json:"type"`
+	StartDate string              `json:"startDate"`
+	EndDate   string              `json:"endDate"`
+	Alarms    []calendarAlarmView `json:"alarms"`
+	Pool      []string            `json:"pool"`
 }
 
 func TestCalendarGetAPI(t *testing.T) {
@@ -260,8 +282,16 @@ func TestCalendarGetAPI(t *testing.T) {
 		t.Fatalf("detail = %+v, want the created calendar", detail)
 	}
 
+	if detail.Type != database.CalendarTypeStandard {
+		t.Errorf("detail type = %q, want %q", detail.Type, database.CalendarTypeStandard)
+	}
+
 	if detail.StartDate != "2026-07-01" || detail.EndDate != "2026-07-14" {
 		t.Errorf("detail range = %s..%s", detail.StartDate, detail.EndDate)
+	}
+
+	if len(detail.Alarms) != 0 {
+		t.Errorf("detail alarms = %+v, want none", detail.Alarms)
 	}
 
 	if len(detail.Pool) != 2 || detail.Pool[0] != second.ID || detail.Pool[1] != first.ID {
@@ -336,6 +366,12 @@ func TestCalendarValidationAPI(t *testing.T) {
 			http.StatusNotFound, "",
 		},
 		{
+			"update unknown type",
+			http.MethodPut, "/api/v1/calendars/" + adventID,
+			`{"name":"Summer","type":"bogus","startDate":"2026-07-01","endDate":"2026-07-14"}`,
+			http.StatusBadRequest, "type",
+		},
+		{
 			"entry unknown media",
 			http.MethodPost, "/api/v1/calendars/" + adventID + "/entries/2025-12-24",
 			`{"mediaId":"missing","message":"x"}`,
@@ -374,6 +410,92 @@ func TestCalendarValidationAPI(t *testing.T) {
 				t.Errorf("error = %q, want it to name %q", failure.Error, test.wantField)
 			}
 		})
+	}
+}
+
+// TestCalendarTypeAndAlarmAssociationsAPI covers the type surface's
+// create-and-read round trip: an advent create answers with its type,
+// and a calendar referenced by an alarm's board cast carries the alarm's
+// id and name in both the list and the get view. No view emits the
+// removed active flag.
+func TestCalendarTypeAndAlarmAssociationsAPI(t *testing.T) {
+	handler, db := newCalendarTestAPI(t)
+
+	rec := calendarRequest(t, handler, http.MethodPost, "/api/v1/calendars", `{"name":"Winter","type":"advent","startDate":"2026-12-01","endDate":"2026-12-24"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d: %s", rec.Code, rec.Body)
+	}
+
+	assertNoActiveFlag(t, rec.Body.String())
+
+	var created calendarItem
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("create parse: %v", err)
+	}
+	if created.Type != database.CalendarTypeAdvent {
+		t.Fatalf("created calendar type = %q, want %q", created.Type, database.CalendarTypeAdvent)
+	}
+
+	a := &alarm.Alarm{
+		Name:    "morning board",
+		Time:    "07:00",
+		Enabled: true,
+		Days:    []alarm.Weekday{alarm.Monday},
+		Chromecast: alarm.ChromecastSettings{
+			Enabled:    true,
+			DeviceID:   "cast-uuid",
+			CalendarID: created.ID,
+		},
+	}
+	if err := db.AlarmRepository.Create(context.Background(), a); err != nil {
+		t.Fatalf("create alarm: %v", err)
+	}
+
+	listing := calendarListGET(t, handler)
+
+	var winter calendarItem
+	for _, item := range listing.Items {
+		if item.Name == "Winter" {
+			winter = item
+		}
+	}
+	if winter.ID != created.ID {
+		t.Fatalf("listing lacks Winter: %+v", listing.Items)
+	}
+
+	if winter.Type != database.CalendarTypeAdvent {
+		t.Errorf("listed type = %q, want %q", winter.Type, database.CalendarTypeAdvent)
+	}
+	if len(winter.Alarms) != 1 || winter.Alarms[0].ID != a.ID || winter.Alarms[0].Name != a.Name {
+		t.Errorf("listed alarms = %+v, want the referencing alarm %s %q", winter.Alarms, a.ID, a.Name)
+	}
+
+	rec = calendarRequest(t, handler, http.MethodGet, "/api/v1/calendars/"+created.ID, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get = %d: %s", rec.Code, rec.Body)
+	}
+
+	assertNoActiveFlag(t, rec.Body.String())
+
+	var detail calendarDetailResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatalf("get parse: %v", err)
+	}
+	if detail.Type != database.CalendarTypeAdvent {
+		t.Errorf("detail type = %q, want %q", detail.Type, database.CalendarTypeAdvent)
+	}
+	if len(detail.Alarms) != 1 || detail.Alarms[0].ID != a.ID || detail.Alarms[0].Name != a.Name {
+		t.Errorf("detail alarms = %+v, want the referencing alarm %s %q", detail.Alarms, a.ID, a.Name)
+	}
+}
+
+// assertNoActiveFlag guards the removed global active pointer: no
+// calendar view may carry an active field anymore.
+func assertNoActiveFlag(t *testing.T, body string) {
+	t.Helper()
+
+	if strings.Contains(body, `"active"`) {
+		t.Errorf("response emits an active flag: %s", body)
 	}
 }
 

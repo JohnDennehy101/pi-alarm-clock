@@ -43,7 +43,7 @@
 
 ## 2. Server: API and per-request resolution
 
-- [ ] 2.1.1 Extend the calendar API's type surface: create and
+- [x] 2.1.1 Extend the calendar API's type surface: create and
       update accept and validate `type` (naming the field on an
       unknown value), and the list and get views carry `type` and
       `alarms` (the referencing alarms' ids and names) while
