@@ -251,8 +251,12 @@ type BoardService struct {
 	renderer   *display.BoardRenderer
 	boardsRoot string
 	baseURL    string
-	calendar   *CalendarService
-	video      *videoStore
+	// previewBaseURL is the media server's base URL without a path
+	// suffix; preview URLs for the single-panel render endpoint are
+	// built from it.
+	previewBaseURL string
+	calendar       *CalendarService
+	video          *videoStore
 
 	timetable    *bus.Timetable
 	realtime     *BusRealtimeService
@@ -417,11 +421,15 @@ func (b *BoardService) Configure(renderer *display.BoardRenderer, baseURL string
 	b.baseURL = baseURL
 }
 
-func (b *BoardService) setBaseURL(url string) {
+// setBaseURL records the media server's base URL (no path suffix) and
+// derives both the board-render URL base and the single-panel render
+// preview base from it.
+func (b *BoardService) setBaseURL(mediaBaseURL string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	b.baseURL = url
+	b.baseURL = mediaBaseURL + "/display/boards"
+	b.previewBaseURL = mediaBaseURL
 }
 
 func (b *BoardService) Handler() http.Handler {

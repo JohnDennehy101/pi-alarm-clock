@@ -179,7 +179,7 @@ func (s *Services) initBoardURL(mediaPort int) {
 	}
 
 	s.mediaBaseURL = fmt.Sprintf("http://%s:%d", ip, mediaPort)
-	s.Board.setBaseURL(s.mediaBaseURL + "/display/boards")
+	s.Board.setBaseURL(s.mediaBaseURL)
 }
 
 // MediaURL resolves a media-server path (for example

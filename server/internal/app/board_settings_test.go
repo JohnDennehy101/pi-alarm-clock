@@ -689,6 +689,94 @@ func TestLoadTimelineCatalogWithoutActivePreset(t *testing.T) {
 	}
 }
 
+func TestBoardServiceTimelineSettingsViewPreviews(t *testing.T) {
+	board := NewBoardService("", nil, nil, BoardTimelineConfig{
+		Timeline:     nil,
+		Catalog:      nil,
+		TimelinePath: filepath.Join(t.TempDir(), "board-timeline.yml"),
+	})
+	board.setBaseURL("http://10.0.0.5:8080")
+
+	settings := board.TimelineSettings()
+
+	const prefix = "http://10.0.0.5:8080/display/board.png?panel="
+
+	if len(settings.ViewPreviews) != len(settings.AvailableViews) {
+		t.Fatalf(
+			"viewPreviews has %d entries, want one per offered view (%d)",
+			len(settings.ViewPreviews),
+			len(settings.AvailableViews),
+		)
+	}
+
+	for _, name := range settings.AvailableViews {
+		url, ok := settings.ViewPreviews[name]
+		if !ok {
+			t.Fatalf("offered view %q has no preview URL", name)
+		}
+
+		if !strings.HasPrefix(url, prefix) {
+			t.Fatalf("preview URL for %q = %q, want prefix %q", name, url, prefix)
+		}
+
+		// The URL's panel parameter must parse back to the view's panel.
+		panel, err := display.ParsePanel(strings.TrimPrefix(url, prefix))
+		if err != nil {
+			t.Fatalf("preview URL for %q: parsing panel parameter: %v", name, err)
+		}
+
+		wantPanel, err := panelForViewName(name)
+		if err != nil {
+			t.Fatalf("panelForViewName(%q): %v", name, err)
+		}
+
+		if panel != wantPanel {
+			t.Fatalf(
+				"preview URL for %q resolves to panel %s, want %s",
+				name,
+				panel,
+				wantPanel,
+			)
+		}
+	}
+
+	wantParameters := map[string]string{
+		"bus":                "schedule",
+		"schedule":           "schedule",
+		"bus.map":            "bus-map",
+		"bus.progress":       "progress",
+		"weather":            "weather",
+		"calendar.countdown": "calendar.countdown",
+		"calendar.grid":      "calendar.grid",
+		"calendar.reveal":    "calendar.reveal",
+		"calendar.content":   "calendar.content",
+	}
+
+	for name, parameter := range wantParameters {
+		if got := settings.ViewPreviews[name]; got != prefix+parameter {
+			t.Fatalf("preview URL for %q = %q, want %q", name, got, prefix+parameter)
+		}
+	}
+}
+
+func TestBoardServiceTimelineSettingsViewPreviewsWithoutBaseURL(t *testing.T) {
+	board := NewBoardService("", nil, nil, BoardTimelineConfig{
+		Timeline:     nil,
+		Catalog:      nil,
+		TimelinePath: filepath.Join(t.TempDir(), "board-timeline.yml"),
+	})
+
+	settings := board.TimelineSettings()
+
+	if len(settings.ViewPreviews) != 0 {
+		t.Fatalf("viewPreviews without a base URL = %v, want empty", settings.ViewPreviews)
+	}
+
+	if len(settings.AvailableViews) == 0 || len(settings.Views) == 0 {
+		t.Fatalf("settings without a base URL lost their content: %+v", settings)
+	}
+}
+
 func mustReadFile(t *testing.T, path string) []byte {
 	t.Helper()
 

@@ -97,6 +97,12 @@ func TestBoardTimelineAPIGetAndUpdateView(t *testing.T) {
 		t.Fatalf("settings missing views or availableViews: %+v", settings)
 	}
 
+	// This service has no media base URL recorded, so the response
+	// still succeeds with an empty viewPreviews map.
+	if len(settings.ViewPreviews) != 0 {
+		t.Fatalf("viewPreviews without a media base URL = %v, want empty", settings.ViewPreviews)
+	}
+
 	rec = performBoardRequest(
 		t,
 		handler,

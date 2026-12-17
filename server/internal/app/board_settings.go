@@ -49,6 +49,7 @@ type BoardTimelineSettings struct {
 	Intro          []string                     `json:"intro"`
 	ActivePreset   string                       `json:"activePreset"`
 	AvailableViews []string                     `json:"availableViews"`
+	ViewPreviews   map[string]string            `json:"viewPreviews"`
 }
 
 func availableViewNames() []string {
@@ -644,8 +645,52 @@ func (b *BoardService) snapshotCatalog() *TimelineCatalog {
 func (b *BoardService) TimelineSettings() BoardTimelineSettings {
 	settings := b.snapshotCatalog().settings()
 	settings.Presets = b.storedPresets()
+	settings.ViewPreviews = b.viewPreviews(settings.AvailableViews)
 
 	return settings
+}
+
+// viewPreviews maps each offered view name to a preview URL of the
+// media server's single-panel render of that view. With no media base
+// URL recorded (the local IP lookup failed at startup), the map stays
+// empty and clients fall back to their placeholder.
+func (b *BoardService) viewPreviews(views []string) map[string]string {
+	b.mu.Lock()
+	baseURL := b.previewBaseURL
+	b.mu.Unlock()
+
+	previews := map[string]string{}
+	if baseURL == "" {
+		return previews
+	}
+
+	for _, name := range views {
+		panel, err := panelForViewName(name)
+		if err != nil {
+			continue
+		}
+
+		previews[name] = fmt.Sprintf(
+			"%s/display/board.png?panel=%s",
+			baseURL,
+			previewPanelParameter(panel),
+		)
+	}
+
+	return previews
+}
+
+func previewPanelParameter(panel display.Panel) string {
+	switch panel {
+	case display.PanelBus:
+		return "schedule"
+	case display.PanelBusMap:
+		return "bus-map"
+	case display.PanelBusProgress:
+		return "progress"
+	default:
+		return panel.String()
+	}
 }
 
 func (b *BoardService) ListPresets() []BoardPreset {

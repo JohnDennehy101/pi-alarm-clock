@@ -2,7 +2,7 @@
 
 ## 1. Server: preview URLs in the settings response
 
-- [ ] 1.1 Extend the board timeline settings response with a
+- [x] 1.1 Extend the board timeline settings response with a
       `viewPreviews` map: one entry per `availableViews` view, its
       value the media base URL plus the existing single-panel render
       path with the view mapped to its panel parameter
