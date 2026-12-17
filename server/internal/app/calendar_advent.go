@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"image"
 	"log"
+	mathrand "math/rand/v2"
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
@@ -126,6 +128,94 @@ func (s *CalendarService) DayContent(
 	}
 
 	return s.contentFor(now, "", chosen)
+}
+
+// RandomAssignments proposes a date-to-media mapping for the addressed
+// calendar: every date in the calendar's range draws from the pool
+// without repeats until the pool is exhausted, leftover dates stay
+// unassigned. Nothing is recorded — applying the proposal is a
+// client-side decision. The pool is re-seeded per call, so two calls
+// for the same calendar produce different mappings.
+func (s *CalendarService) RandomAssignments(calendarID string) (map[string]string, error) {
+	if s.calendars == nil {
+		return nil, errors.New("calendar store unavailable")
+	}
+
+	calendar, err := s.calendars.Get(calendarID)
+	if err != nil {
+		return nil, fmt.Errorf("reading calendar %q: %w", calendarID, err)
+	}
+
+	pool, err := s.calendars.Pool(calendar.ID)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"reading pool for calendar %q: %w", calendar.Name, err,
+		)
+	}
+
+	dates, err := datesInRange(calendar.StartDate, calendar.EndDate)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"ranging calendar %q: %w", calendar.Name, err,
+		)
+	}
+
+	// Seeded from the crypto source per call: two proposals for the
+	// same calendar must differ.
+	seed := make([]byte, 8)
+	if _, err := rand.Read(seed); err != nil {
+		return nil, fmt.Errorf("seeding random sweep: %w", err)
+	}
+
+	shuffled := make([]string, len(pool))
+	copy(shuffled, pool)
+
+	rng := mathrand.New(mathrand.NewPCG(0, seedUint64(seed)))
+	rng.Shuffle(len(shuffled), func(i, j int) {
+		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
+	})
+
+	proposal := make(map[string]string, len(dates))
+	for _, date := range dates {
+		if len(shuffled) == 0 {
+			break
+		}
+
+		proposal[date] = shuffled[0]
+		shuffled = shuffled[1:]
+	}
+
+	return proposal, nil
+}
+
+// datesInRange lists every date from start to end inclusive, one per
+// day, in "2006-01-02" form.
+func datesInRange(start, end string) ([]string, error) {
+	from, err := time.Parse("2006-01-02", start)
+	if err != nil {
+		return nil, fmt.Errorf("parsing start date %q: %w", start, err)
+	}
+
+	to, err := time.Parse("2006-01-02", end)
+	if err != nil {
+		return nil, fmt.Errorf("parsing end date %q: %w", end, err)
+	}
+
+	var dates []string
+	for day := from; !day.After(to); day = day.AddDate(0, 0, 1) {
+		dates = append(dates, day.Format("2006-01-02"))
+	}
+
+	return dates, nil
+}
+
+func seedUint64(seed []byte) uint64 {
+	var value uint64
+	for _, b := range seed {
+		value = value<<8 | uint64(b)
+	}
+
+	return value
 }
 
 // contentKeyFor reports the identity of the content a date resolves to

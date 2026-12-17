@@ -31,7 +31,7 @@
       (empty stays no reference). Verify with the alarm repository
       tests: the reference round-trips through create and update,
       and an alarm without one stays unset
-- [ ] 1.4 Add the random sweep the proposal endpoint serves: for a
+- [x] 1.4 Add the random sweep the proposal endpoint serves: for a
       calendar's range and pool, a mapping drawing every in-range
       date without repeats from the pool until it is exhausted
       (leftover dates unassigned), seeded per call so two calls
