@@ -23,7 +23,7 @@
       imported calendar, pool, entries, and assignments as rows with
       the active pointer set; down drops the new tables and leaves
       the YAML and ledger files untouched
-- [ ] 1.2 Add a media repository: list (with the calendars
+- [x] 1.2 Add a media repository: list (with the calendars
       referencing each item), insert (storing the original
       normalised to the board canvas and a generated thumbnail under
       the media data directory), and delete (refused by the database

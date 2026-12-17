@@ -11,6 +11,8 @@ type Database struct {
 	DB                    *sql.DB
 	AlarmRepository       *AlarmRepository
 	BoardPresetRepository *BoardPresetRepository
+	MediaRepository       *MediaRepository
+	CalendarRepository    *CalendarRepository
 }
 
 func New(ctx context.Context, dataDir string) (*Database, error) {
@@ -36,6 +38,8 @@ func New(ctx context.Context, dataDir string) (*Database, error) {
 		DB:                    db,
 		AlarmRepository:       NewAlarmRepository(db),
 		BoardPresetRepository: NewBoardPresetRepository(db),
+		MediaRepository:       NewMediaRepository(db, mediaDataDir(dataDir)),
+		CalendarRepository:    NewCalendarRepository(db),
 	}, nil
 }
 

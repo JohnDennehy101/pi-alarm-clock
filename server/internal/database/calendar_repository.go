@@ -1,0 +1,732 @@
+package database
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+var (
+	ErrCalendarNotFound           = errors.New("calendar not found")
+	ErrCalendarNameTaken          = errors.New("calendar name already taken")
+	ErrCalendarEmptyName          = errors.New("calendar name cannot be empty")
+	ErrCalendarInvalidRange       = errors.New("calendar end date precedes start date")
+	ErrCalendarActive             = errors.New("calendar is the active calendar")
+	ErrCalendarUnknownMedia       = errors.New("calendar references an unknown media item")
+	ErrCalendarEntryNotFound      = errors.New("calendar entry not found")
+	ErrCalendarAssignmentNotFound = errors.New("calendar assignment not found")
+)
+
+// CalendarSummary counts the content a calendar holds; the list surface
+// shows it so a calendar with no pool or entries reports empty rather
+// than failing.
+type CalendarSummary struct {
+	PoolItems   int
+	Entries     int
+	Assignments int
+}
+
+// Calendar is a stored calendar row. Active reports whether the
+// calendar_settings row points at it.
+type Calendar struct {
+	ID        string
+	Name      string
+	StartDate string
+	EndDate   string
+	Active    bool
+	Summary   CalendarSummary
+}
+
+// CalendarEntry is a pinned entry for one date. An entry's media link
+// is optional: an entry naming a missing image keeps its message with
+// no media.
+type CalendarEntry struct {
+	Date     string
+	MediaID  string
+	HasMedia bool
+	Message  string
+}
+
+// CalendarAssignment maps one date to a media item.
+type CalendarAssignment struct {
+	Date    string
+	MediaID string
+}
+
+// DayResolution is the per-calendar input the content resolution
+// derives a date's content from: the pinned entry, the existing
+// assignment, and the calendar's pool with the media already drawn into
+// assignments (the no-repeat draw's used set).
+type DayResolution struct {
+	Entry         CalendarEntry
+	HasEntry      bool
+	Assignment    CalendarAssignment
+	HasAssignment bool
+	Pool          []string
+	HasPool       bool
+	Used          map[string]bool
+}
+
+// CalendarRepository CRUDs the calendars table and the per-calendar
+// content tables (pool, entries, assignments). The active pointer lives
+// in the single-row calendar_settings table. Calendar-scoped content
+// deletes cascade; media references use ON DELETE RESTRICT so content
+// mutations naming an unknown media item are refused.
+type CalendarRepository struct {
+	db *sql.DB
+}
+
+func NewCalendarRepository(db *sql.DB) *CalendarRepository {
+	return &CalendarRepository{db: db}
+}
+
+// List returns every calendar ordered by name, each with the active
+// flag and its content summary.
+func (r *CalendarRepository) List() ([]Calendar, error) {
+	rows, err := r.db.Query(
+		`SELECT c.id, c.name, c.start_date, c.end_date,
+		        (SELECT COUNT(*) FROM calendar_pool p WHERE p.calendar_id = c.id),
+		        (SELECT COUNT(*) FROM calendar_entries e WHERE e.calendar_id = c.id),
+		        (SELECT COUNT(*) FROM calendar_assignments a WHERE a.calendar_id = c.id)
+		 FROM calendars c ORDER BY c.name`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("listing calendars: %w", err)
+	}
+	defer rows.Close()
+
+	calendars := make([]Calendar, 0)
+
+	for rows.Next() {
+		var calendar Calendar
+
+		if err := rows.Scan(
+			&calendar.ID, &calendar.Name, &calendar.StartDate, &calendar.EndDate,
+			&calendar.Summary.PoolItems, &calendar.Summary.Entries, &calendar.Summary.Assignments,
+		); err != nil {
+			return nil, fmt.Errorf("scanning calendar: %w", err)
+		}
+
+		calendars = append(calendars, calendar)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating calendars: %w", err)
+	}
+
+	activeID, err := r.activeCalendarID()
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range calendars {
+		calendars[i].Active = activeID != "" && calendars[i].ID == activeID
+	}
+
+	return calendars, nil
+}
+
+// Active returns the calendar the settings row points at.
+func (r *CalendarRepository) Active() (Calendar, error) {
+	activeID, err := r.activeCalendarID()
+	if err != nil {
+		return Calendar{}, err
+	}
+
+	if activeID == "" {
+		return Calendar{}, ErrCalendarNotFound
+	}
+
+	calendars, err := r.List()
+	if err != nil {
+		return Calendar{}, err
+	}
+
+	for _, calendar := range calendars {
+		if calendar.ID == activeID {
+			return calendar, nil
+		}
+	}
+
+	return Calendar{}, ErrCalendarNotFound
+}
+
+// Create inserts a calendar with its ordered media pool.
+func (r *CalendarRepository) Create(name, startDate, endDate string, pool []string) (Calendar, error) {
+	name, startDate, endDate, err := normalizeCalendar(name, startDate, endDate)
+	if err != nil {
+		return Calendar{}, err
+	}
+
+	id, err := newID()
+	if err != nil {
+		return Calendar{}, fmt.Errorf("generating calendar id: %w", err)
+	}
+
+	tx, err := r.db.Begin()
+	if err != nil {
+		return Calendar{}, fmt.Errorf("beginning calendar create: %w", err)
+	}
+	defer tx.Rollback()
+
+	if err := insertCalendar(tx, id, name, startDate, endDate); err != nil {
+		return Calendar{}, err
+	}
+
+	if err := replacePool(tx, id, pool); err != nil {
+		return Calendar{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return Calendar{}, fmt.Errorf("committing calendar create: %w", err)
+	}
+
+	return r.get(id)
+}
+
+// Update replaces a calendar's name, range, and pool.
+func (r *CalendarRepository) Update(id, name, startDate, endDate string, pool []string) (Calendar, error) {
+	if _, err := r.get(id); err != nil {
+		return Calendar{}, err
+	}
+
+	name, startDate, endDate, err := normalizeCalendar(name, startDate, endDate)
+	if err != nil {
+		return Calendar{}, err
+	}
+
+	tx, err := r.db.Begin()
+	if err != nil {
+		return Calendar{}, fmt.Errorf("beginning calendar update: %w", err)
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(
+		`UPDATE calendars SET name = ?, start_date = ?, end_date = ? WHERE id = ?`,
+		name, startDate, endDate, id,
+	); err != nil {
+		return Calendar{}, calendarWriteError(err, "updating calendar")
+	}
+
+	if err := replacePool(tx, id, pool); err != nil {
+		return Calendar{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return Calendar{}, fmt.Errorf("committing calendar update: %w", err)
+	}
+
+	return r.get(id)
+}
+
+// Delete removes a calendar and cascades its pool, entries, and
+// assignments. The media it referenced remains in the library. The
+// database refuses the delete while the calendar is active.
+func (r *CalendarRepository) Delete(id string) error {
+	if _, err := r.get(id); err != nil {
+		return err
+	}
+
+	activeID, err := r.activeCalendarID()
+	if err != nil {
+		return err
+	}
+
+	if activeID == id {
+		return ErrCalendarActive
+	}
+
+	result, err := r.db.Exec(`DELETE FROM calendars WHERE id = ?`, id)
+	if err != nil {
+		// The ON DELETE RESTRICT reference on calendar_settings also
+		// refuses deleting the active calendar; surface that as a typed
+		// error instead of an opaque constraint failure.
+		if strings.Contains(err.Error(), foreignKeyViolation) {
+			return ErrCalendarActive
+		}
+
+		return fmt.Errorf("deleting calendar: %w", err)
+	}
+
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("checking deleted calendar: %w", err)
+	}
+
+	if affected == 0 {
+		return ErrCalendarNotFound
+	}
+
+	return nil
+}
+
+// Activate points the settings row at the calendar.
+func (r *CalendarRepository) Activate(id string) error {
+	if _, err := r.get(id); err != nil {
+		return err
+	}
+
+	if _, err := r.db.Exec(
+		`INSERT INTO calendar_settings (id, active_calendar_id) VALUES (0, ?)
+		 ON CONFLICT(id) DO UPDATE SET active_calendar_id = excluded.active_calendar_id`,
+		id,
+	); err != nil {
+		return fmt.Errorf("activating calendar: %w", err)
+	}
+
+	return nil
+}
+
+// ListEntries returns a calendar's entries ordered by date.
+func (r *CalendarRepository) ListEntries(calendarID string) ([]CalendarEntry, error) {
+	if err := r.ensureExists(calendarID); err != nil {
+		return nil, err
+	}
+
+	rows, err := r.db.Query(
+		`SELECT date, media_id, message FROM calendar_entries
+		 WHERE calendar_id = ? ORDER BY date`,
+		calendarID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("listing calendar entries: %w", err)
+	}
+	defer rows.Close()
+
+	entries := make([]CalendarEntry, 0)
+
+	for rows.Next() {
+		var entry CalendarEntry
+		var mediaID sql.NullString
+
+		if err := rows.Scan(&entry.Date, &mediaID, &entry.Message); err != nil {
+			return nil, fmt.Errorf("scanning calendar entry: %w", err)
+		}
+
+		entry.MediaID = mediaID.String
+		entry.HasMedia = mediaID.Valid
+
+		entries = append(entries, entry)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating calendar entries: %w", err)
+	}
+
+	return entries, nil
+}
+
+// SetEntry pins (or re-pins) the entry for a date. An empty mediaID
+// stores the entry with no media link.
+func (r *CalendarRepository) SetEntry(calendarID, date, mediaID, message string) error {
+	if err := r.ensureExists(calendarID); err != nil {
+		return err
+	}
+
+	date, err := normalizeCalendarDate("date", date)
+	if err != nil {
+		return err
+	}
+
+	var media any
+	if mediaID != "" {
+		media = mediaID
+	}
+
+	if _, err := r.db.Exec(
+		`INSERT INTO calendar_entries (calendar_id, date, media_id, message)
+		 VALUES (?, ?, ?, ?)
+		 ON CONFLICT(calendar_id, date) DO UPDATE SET media_id = excluded.media_id, message = excluded.message`,
+		calendarID, date, media, message,
+	); err != nil {
+		return calendarWriteError(err, fmt.Sprintf("setting calendar entry %s", date))
+	}
+
+	return nil
+}
+
+// DeleteEntry unpins the entry for a date.
+func (r *CalendarRepository) DeleteEntry(calendarID, date string) error {
+	if err := r.ensureExists(calendarID); err != nil {
+		return err
+	}
+
+	result, err := r.db.Exec(
+		`DELETE FROM calendar_entries WHERE calendar_id = ? AND date = ?`,
+		calendarID, date,
+	)
+	if err != nil {
+		return fmt.Errorf("deleting calendar entry: %w", err)
+	}
+
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("checking deleted calendar entry: %w", err)
+	}
+
+	if affected == 0 {
+		return ErrCalendarEntryNotFound
+	}
+
+	return nil
+}
+
+// ListAssignments returns a calendar's assignments ordered by date.
+func (r *CalendarRepository) ListAssignments(calendarID string) ([]CalendarAssignment, error) {
+	if err := r.ensureExists(calendarID); err != nil {
+		return nil, err
+	}
+
+	rows, err := r.db.Query(
+		`SELECT date, media_id FROM calendar_assignments
+		 WHERE calendar_id = ? ORDER BY date`,
+		calendarID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("listing calendar assignments: %w", err)
+	}
+	defer rows.Close()
+
+	assignments := make([]CalendarAssignment, 0)
+
+	for rows.Next() {
+		var assignment CalendarAssignment
+
+		if err := rows.Scan(&assignment.Date, &assignment.MediaID); err != nil {
+			return nil, fmt.Errorf("scanning calendar assignment: %w", err)
+		}
+
+		assignments = append(assignments, assignment)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating calendar assignments: %w", err)
+	}
+
+	return assignments, nil
+}
+
+// SetAssignment records (or replaces) the assignment for a date.
+func (r *CalendarRepository) SetAssignment(calendarID, date, mediaID string) error {
+	if err := r.ensureExists(calendarID); err != nil {
+		return err
+	}
+
+	date, err := normalizeCalendarDate("date", date)
+	if err != nil {
+		return err
+	}
+
+	if _, err := r.db.Exec(
+		`INSERT INTO calendar_assignments (calendar_id, date, media_id)
+		 VALUES (?, ?, ?)
+		 ON CONFLICT(calendar_id, date) DO UPDATE SET media_id = excluded.media_id`,
+		calendarID, date, mediaID,
+	); err != nil {
+		return calendarWriteError(err, fmt.Sprintf("setting calendar assignment %s", date))
+	}
+
+	return nil
+}
+
+// DeleteAssignment removes the assignment for a date.
+func (r *CalendarRepository) DeleteAssignment(calendarID, date string) error {
+	if err := r.ensureExists(calendarID); err != nil {
+		return err
+	}
+
+	result, err := r.db.Exec(
+		`DELETE FROM calendar_assignments WHERE calendar_id = ? AND date = ?`,
+		calendarID, date,
+	)
+	if err != nil {
+		return fmt.Errorf("deleting calendar assignment: %w", err)
+	}
+
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("checking deleted calendar assignment: %w", err)
+	}
+
+	if affected == 0 {
+		return ErrCalendarAssignmentNotFound
+	}
+
+	return nil
+}
+
+// ReplaceAssignments swaps a calendar's whole assignment set, keyed by
+// date to media ID, in one transaction.
+func (r *CalendarRepository) ReplaceAssignments(calendarID string, assignments map[string]string) error {
+	if err := r.ensureExists(calendarID); err != nil {
+		return err
+	}
+
+	dates := make([]string, 0, len(assignments))
+	for date := range assignments {
+		normalized, err := normalizeCalendarDate("date", date)
+		if err != nil {
+			return err
+		}
+
+		dates = append(dates, normalized)
+	}
+	sort.Strings(dates)
+
+	tx, err := r.db.Begin()
+	if err != nil {
+		return fmt.Errorf("beginning calendar assignment replace: %w", err)
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(
+		`DELETE FROM calendar_assignments WHERE calendar_id = ?`,
+		calendarID,
+	); err != nil {
+		return fmt.Errorf("clearing calendar assignments: %w", err)
+	}
+
+	for _, date := range dates {
+		if _, err := tx.Exec(
+			`INSERT INTO calendar_assignments (calendar_id, date, media_id) VALUES (?, ?, ?)`,
+			calendarID, date, assignments[date],
+		); err != nil {
+			return calendarWriteError(err, fmt.Sprintf("setting calendar assignment %s", date))
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("committing calendar assignment replace: %w", err)
+	}
+
+	return nil
+}
+
+// Pool returns a calendar's pool media IDs in position order.
+func (r *CalendarRepository) Pool(calendarID string) ([]string, error) {
+	if err := r.ensureExists(calendarID); err != nil {
+		return nil, err
+	}
+
+	rows, err := r.db.Query(
+		`SELECT media_id FROM calendar_pool
+		 WHERE calendar_id = ? ORDER BY position`,
+		calendarID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("listing calendar pool: %w", err)
+	}
+	defer rows.Close()
+
+	pool := make([]string, 0)
+
+	for rows.Next() {
+		var mediaID string
+
+		if err := rows.Scan(&mediaID); err != nil {
+			return nil, fmt.Errorf("scanning calendar pool: %w", err)
+		}
+
+		pool = append(pool, mediaID)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating calendar pool: %w", err)
+	}
+
+	return pool, nil
+}
+
+// DayResolution gathers the rows the content resolution derives a date's
+// content from: the pinned entry, the existing assignment, the ordered
+// pool, and the set of media already drawn into assignments.
+func (r *CalendarRepository) DayResolution(calendarID, date string) (DayResolution, error) {
+	if _, err := r.get(calendarID); err != nil {
+		return DayResolution{}, err
+	}
+
+	resolution := DayResolution{Used: map[string]bool{}}
+
+	var mediaID sql.NullString
+	var message string
+
+	err := r.db.QueryRow(
+		`SELECT media_id, message FROM calendar_entries WHERE calendar_id = ? AND date = ?`,
+		calendarID, date,
+	).Scan(&mediaID, &message)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return DayResolution{}, fmt.Errorf("reading calendar entry %s: %w", date, err)
+	default:
+		resolution.Entry = CalendarEntry{
+			Date:     date,
+			MediaID:  mediaID.String,
+			HasMedia: mediaID.Valid,
+			Message:  message,
+		}
+		resolution.HasEntry = true
+	}
+
+	err = r.db.QueryRow(
+		`SELECT media_id FROM calendar_assignments WHERE calendar_id = ? AND date = ?`,
+		calendarID, date,
+	).Scan(&mediaID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return DayResolution{}, fmt.Errorf("reading calendar assignment %s: %w", date, err)
+	default:
+		resolution.Assignment = CalendarAssignment{Date: date, MediaID: mediaID.String}
+		resolution.HasAssignment = true
+	}
+
+	pool, err := r.Pool(calendarID)
+	if err != nil {
+		return DayResolution{}, err
+	}
+	resolution.Pool = pool
+	resolution.HasPool = len(pool) > 0
+
+	assignments, err := r.ListAssignments(calendarID)
+	if err != nil {
+		return DayResolution{}, err
+	}
+
+	for _, assignment := range assignments {
+		resolution.Used[assignment.MediaID] = true
+	}
+
+	return resolution, nil
+}
+
+func (r *CalendarRepository) get(id string) (Calendar, error) {
+	var calendar Calendar
+
+	err := r.db.QueryRow(
+		`SELECT id, name, start_date, end_date FROM calendars WHERE id = ?`,
+		id,
+	).Scan(&calendar.ID, &calendar.Name, &calendar.StartDate, &calendar.EndDate)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Calendar{}, ErrCalendarNotFound
+	}
+	if err != nil {
+		return Calendar{}, fmt.Errorf("getting calendar: %w", err)
+	}
+
+	activeID, err := r.activeCalendarID()
+	if err != nil {
+		return Calendar{}, err
+	}
+	calendar.Active = activeID == id
+
+	return calendar, nil
+}
+
+func (r *CalendarRepository) ensureExists(id string) error {
+	_, err := r.get(id)
+
+	return err
+}
+
+// activeCalendarID returns the settings row's active calendar ID, or
+// the empty string when none is set.
+func (r *CalendarRepository) activeCalendarID() (string, error) {
+	var activeID sql.NullString
+
+	err := r.db.QueryRow(
+		`SELECT active_calendar_id FROM calendar_settings WHERE id = 0`,
+	).Scan(&activeID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("reading active calendar: %w", err)
+	}
+
+	return activeID.String, nil
+}
+
+// insertCalendar inserts one calendar row, mapping a duplicate name to
+// ErrCalendarNameTaken.
+func insertCalendar(tx *sql.Tx, id, name, startDate, endDate string) error {
+	if _, err := tx.Exec(
+		`INSERT INTO calendars (id, name, start_date, end_date) VALUES (?, ?, ?, ?)`,
+		id, name, startDate, endDate,
+	); err != nil {
+		return calendarWriteError(err, "creating calendar")
+	}
+
+	return nil
+}
+
+// replacePool swaps a calendar's pool for the given ordered media IDs.
+func replacePool(tx *sql.Tx, calendarID string, pool []string) error {
+	if _, err := tx.Exec(
+		`DELETE FROM calendar_pool WHERE calendar_id = ?`,
+		calendarID,
+	); err != nil {
+		return fmt.Errorf("clearing calendar pool: %w", err)
+	}
+
+	for position, mediaID := range pool {
+		if _, err := tx.Exec(
+			`INSERT INTO calendar_pool (calendar_id, media_id, position) VALUES (?, ?, ?)`,
+			calendarID, mediaID, position,
+		); err != nil {
+			return calendarWriteError(err, fmt.Sprintf("setting calendar pool position %d", position))
+		}
+	}
+
+	return nil
+}
+
+// calendarWriteError maps a failed calendar or content write: the
+// RESTRICT media references refuse rows naming an unknown media item,
+// and the calendars.name uniqueness refuses a taken name.
+func calendarWriteError(err error, what string) error {
+	switch {
+	case strings.Contains(err.Error(), foreignKeyViolation):
+		return ErrCalendarUnknownMedia
+	case strings.Contains(err.Error(), "UNIQUE constraint failed"):
+		return ErrCalendarNameTaken
+	default:
+		return fmt.Errorf("%s: %w", what, err)
+	}
+}
+
+// normalizeCalendar trims and validates a calendar's name and range.
+func normalizeCalendar(name, startDate, endDate string) (string, string, string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", "", "", ErrCalendarEmptyName
+	}
+
+	start, err := normalizeCalendarDate("start date", startDate)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	end, err := normalizeCalendarDate("end date", endDate)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	if start > end {
+		return "", "", "", ErrCalendarInvalidRange
+	}
+
+	return name, start, end, nil
+}
+
+func normalizeCalendarDate(what, value string) (string, error) {
+	parsed, err := time.Parse("2006-01-02", strings.TrimSpace(value))
+	if err != nil {
+		return "", fmt.Errorf("calendar: %s %q: expected date YYYY-MM-DD", what, value)
+	}
+
+	return parsed.Format("2006-01-02"), nil
+}
