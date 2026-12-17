@@ -3,6 +3,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controll
 import 'package:pi_alarm_clock_mobile/features/alarms/application/device_options_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/board/application/board_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/application/media_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/services/application/services_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/pairing/application/pairing_controller.dart';
@@ -45,6 +46,7 @@ Widget bootstrap() {
       ChangeNotifierProvider(create: (_) => resolve<DeviceOptionsController>()),
       ChangeNotifierProvider(create: (_) => resolve<BoardController>()),
       ChangeNotifierProvider(create: (_) => resolve<CalendarController>()),
+      ChangeNotifierProvider(create: (_) => resolve<MediaController>()),
       ChangeNotifierProvider(create: (_) => resolve<ServicesController>()),
       ChangeNotifierProvider(create: (_) => resolve<PairedDevicesController>()),
     ],

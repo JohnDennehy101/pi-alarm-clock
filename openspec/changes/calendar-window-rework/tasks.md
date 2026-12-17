@@ -116,7 +116,7 @@
       or a sibling media service test): the listing parses items with
       reference info, an upload posts multipart and adopts the
       acknowledged item, and a delete surfaces the 409 explanation
-- [ ] 4.2 Build the media library screen (replacing the old media
+- [x] 4.2 Build the media library screen (replacing the old media
       subpage): a thumbnail grid served from the media server, each
       item's link state shown (referenced calendars or
       unreferenced), an upload action that picks an image from the

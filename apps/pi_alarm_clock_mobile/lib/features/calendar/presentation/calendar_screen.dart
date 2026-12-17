@@ -17,8 +17,7 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
 /// The calendar screen: the day view for the selected date with a
 /// date browser, the pinned entry for that date, and the advent
-/// assignment ledger. The advent image directory and the seasonal
-/// video render live on the media subpage reached from the header.
+/// assignment ledger. The media library is reached from the header.
 /// Edits are acknowledge-based — each one dispatches through the
 /// controller and the screen renders whatever the server
 /// acknowledged. The render's status polling pauses while the app is
@@ -88,10 +87,9 @@ class _CalendarScreenState extends State<CalendarScreen>
               title: 'Calendar',
               subtitle: 'Browse the advent calendar and manage its content',
               actions: [
-                // The image directory and the video render live on
-                // the media subpage, pushed above the shell.
+                // The media library is pushed above the shell.
                 IconButton(
-                  tooltip: 'Calendar media',
+                  tooltip: 'Media library',
                   icon: const Icon(Icons.perm_media_outlined),
                   onPressed: () => context.push('/manage/calendar/media'),
                 ),

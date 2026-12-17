@@ -15,8 +15,11 @@ import 'package:pi_alarm_clock_mobile/features/board/application/board_controlle
 import 'package:pi_alarm_clock_mobile/features/board/domain/interfaces/board_api.dart';
 import 'package:pi_alarm_clock_mobile/features/board/infra/board_api_service.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/application/media_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/media_api.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/infra/calendar_api_service.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/infra/media_api_service.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/infra/devices_api_service.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
@@ -126,6 +129,14 @@ void setupDependencies() {
 
   _container.registerFactory<CalendarController>(
     (c) => CalendarController(c.resolve<CalendarApi>()),
+  );
+
+  _container.registerFactory<MediaApi>(
+    (c) => MediaApiService(c.resolve<ApiClient>()),
+  );
+
+  _container.registerFactory<MediaController>(
+    (c) => MediaController(c.resolve<MediaApi>()),
   );
 
   _container.registerFactory<ServicesApi>(
