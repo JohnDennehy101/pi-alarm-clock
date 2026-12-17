@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"image"
 	"image/jpeg"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,8 +32,50 @@ func newMediaTestAPI(t *testing.T) (http.Handler, *database.Database) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/media", a.listMedia)
+	mux.HandleFunc("POST /api/v1/media", a.uploadMedia)
+	mux.Handle(
+		"/media/",
+		http.StripPrefix("/media/", app.NewMediaHandler(db.MediaRepository)),
+	)
 
 	return mux, db
+}
+
+// multipartImageUpload builds a multipart body carrying content in the
+// "file" field, returning the body with its content type.
+func multipartImageUpload(t *testing.T, filename string, content []byte) (*bytes.Buffer, string) {
+	t.Helper()
+
+	var body bytes.Buffer
+
+	writer := multipart.NewWriter(&body)
+
+	part, err := writer.CreateFormFile("file", filename)
+	if err != nil {
+		t.Fatalf("CreateFormFile: %v", err)
+	}
+
+	if _, err := part.Write(content); err != nil {
+		t.Fatalf("writing part: %v", err)
+	}
+
+	if err := writer.Close(); err != nil {
+		t.Fatalf("closing multipart writer: %v", err)
+	}
+
+	return &body, writer.FormDataContentType()
+}
+
+func postMediaUpload(t *testing.T, handler http.Handler, body *bytes.Buffer, contentType string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/media", body)
+	req.Header.Set("Content-Type", contentType)
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	return rec
 }
 
 // encodeMediaTestJPEG renders a solid-colour JPEG in memory, standing
@@ -241,5 +284,155 @@ func TestMediaServingImportedOriginalAPI(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Errorf("%s = %d: %s", path, rec.Code, rec.Body)
 		}
+	}
+}
+
+func TestMediaUploadAPI(t *testing.T) {
+	handler, db := newMediaTestAPI(t)
+
+	body, contentType := multipartImageUpload(t, "santa.jpg", encodeMediaTestJPEG(t))
+
+	rec := postMediaUpload(t, handler, body, contentType)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload = %d: %s", rec.Code, rec.Body)
+	}
+
+	var uploaded mediaListingItem
+	if err := json.Unmarshal(rec.Body.Bytes(), &uploaded); err != nil {
+		t.Fatalf("upload parse: %v", err)
+	}
+
+	if uploaded.ID == "" || uploaded.Name != "santa.jpg" {
+		t.Fatalf("uploaded item = %+v", uploaded)
+	}
+
+	listing := httptest.NewRecorder()
+	handler.ServeHTTP(listing, httptest.NewRequest(http.MethodGet, "/api/v1/media", nil))
+	if listing.Code != http.StatusOK {
+		t.Fatalf("list = %d: %s", listing.Code, listing.Body)
+	}
+
+	var afterUpload struct {
+		Items []mediaListingItem `json:"items"`
+	}
+	if err := json.Unmarshal(listing.Body.Bytes(), &afterUpload); err != nil {
+		t.Fatalf("list parse: %v", err)
+	}
+
+	if len(afterUpload.Items) != 1 || afterUpload.Items[0].ID != uploaded.ID {
+		t.Fatalf("listing = %+v, want the uploaded item", afterUpload.Items)
+	}
+
+	preview := httptest.NewRecorder()
+	handler.ServeHTTP(preview, httptest.NewRequest(
+		http.MethodGet, "/media/thumbs/"+uploaded.ID+".jpg", nil,
+	))
+	if preview.Code != http.StatusOK {
+		t.Fatalf("preview = %d: %s", preview.Code, preview.Body)
+	}
+
+	if preview.Body.Len() == 0 {
+		t.Error("preview body is empty")
+	}
+
+	items, err := db.MediaRepository.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+
+	if len(items) != 1 || items[0].ByteSize != uploaded.ByteSize || items[0].ByteSize == 0 {
+		t.Fatalf("stored items = %+v, want the uploaded item", items)
+	}
+}
+
+func TestMediaUploadRejectsUnsupported(t *testing.T) {
+	handler, _ := newMediaTestAPI(t)
+
+	body, contentType := multipartImageUpload(t, "notes.txt", []byte("not an image"))
+
+	rec := postMediaUpload(t, handler, body, contentType)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("upload = %d: %s", rec.Code, rec.Body)
+	}
+
+	var failure struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &failure); err != nil {
+		t.Fatalf("error parse: %v", err)
+	}
+
+	if !strings.Contains(failure.Error, "unsupported") {
+		t.Errorf("error = %q, want it to name the unsupported format", failure.Error)
+	}
+
+	listing := httptest.NewRecorder()
+	handler.ServeHTTP(listing, httptest.NewRequest(http.MethodGet, "/api/v1/media", nil))
+
+	var after struct {
+		Items []mediaListingItem `json:"items"`
+	}
+	if err := json.Unmarshal(listing.Body.Bytes(), &after); err != nil {
+		t.Fatalf("list parse: %v", err)
+	}
+
+	if len(after.Items) != 0 {
+		t.Errorf("listing = %+v, want nothing stored", after.Items)
+	}
+}
+
+func TestMediaUploadRejectsOversized(t *testing.T) {
+	handler, _ := newMediaTestAPI(t)
+
+	body, contentType := multipartImageUpload(
+		t, "huge.jpg", make([]byte, maxMediaUploadBytes+1),
+	)
+
+	rec := postMediaUpload(t, handler, body, contentType)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("upload = %d: %s", rec.Code, rec.Body)
+	}
+
+	var failure struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &failure); err != nil {
+		t.Fatalf("error parse: %v", err)
+	}
+
+	if !strings.Contains(failure.Error, "upload limit") {
+		t.Errorf("error = %q, want it to name the size limit", failure.Error)
+	}
+
+	listing := httptest.NewRecorder()
+	handler.ServeHTTP(listing, httptest.NewRequest(http.MethodGet, "/api/v1/media", nil))
+
+	var after struct {
+		Items []mediaListingItem `json:"items"`
+	}
+	if err := json.Unmarshal(listing.Body.Bytes(), &after); err != nil {
+		t.Fatalf("list parse: %v", err)
+	}
+
+	if len(after.Items) != 0 {
+		t.Errorf("listing = %+v, want nothing stored", after.Items)
+	}
+}
+
+func TestMediaUploadWithoutFileField(t *testing.T) {
+	handler, _ := newMediaTestAPI(t)
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	if err := writer.WriteField("note", "no image here"); err != nil {
+		t.Fatalf("WriteField: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("closing multipart writer: %v", err)
+	}
+
+	rec := postMediaUpload(t, handler, &body, writer.FormDataContentType())
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("upload = %d: %s", rec.Code, rec.Body)
 	}
 }

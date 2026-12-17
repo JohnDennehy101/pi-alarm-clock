@@ -47,7 +47,7 @@
       (`server/internal/api/`): a listing answers items with their
       reference info, and a library original and its thumbnail are
       fetchable from the media server
-- [ ] 2.2 Add the media upload endpoint: `POST /api/v1/media`
+- [x] 2.2 Add the media upload endpoint: `POST /api/v1/media`
       accepts a multipart image upload and stores it through the
       media repository, rejecting an unsupported or over-cap file
       with a named explanation. Verify with API tests

@@ -19,6 +19,11 @@ import (
 var (
 	ErrMediaNotFound = errors.New("media item not found")
 	ErrMediaInUse    = errors.New("media item is referenced by calendars")
+	// ErrUnsupportedMedia reports an upload the image decoder cannot
+	// decode — a non-image file or an unsupported format. Only the
+	// JPEG and PNG decoders are registered, so those are the formats
+	// the library stores.
+	ErrUnsupportedMedia = errors.New("unsupported image format")
 )
 
 // storedMediaQuality is the JPEG quality for stored normalised
@@ -119,7 +124,9 @@ func (r *MediaRepository) List() ([]MediaItem, error) {
 func (r *MediaRepository) Insert(name string, source []byte) (MediaItem, error) {
 	img, _, err := image.Decode(bytes.NewReader(source))
 	if err != nil {
-		return MediaItem{}, fmt.Errorf("decoding media image %q: %w", name, err)
+		return MediaItem{}, fmt.Errorf(
+			"decoding media image %q: %w: %w", name, ErrUnsupportedMedia, err,
+		)
 	}
 
 	id, err := newID()
