@@ -194,7 +194,7 @@
 
 ## 7. Integration verification
 
-- [ ] 7.1 Run the full suites and smoke builds (`cd server &&
+- [x] 7.1 Run the full suites and smoke builds (`cd server &&
       go test ./... && go vet ./...` and `cd apps/pi_alarm_clock_mobile
       && flutter test && flutter analyze &&
       dart format --output=none --set-exit-if-changed . &&
@@ -202,7 +202,7 @@
       reworked calendar window, builder, media library, and advent
       view tests replacing the removed day/entry/assignment and
       media subpage tests
-- [ ] 7.2 Manual pass on a device: the calendar window lists
+- [x] 7.2 Manual pass on a device: the calendar window lists
       calendars with the active one identified, a created calendar
       round-trips with its range and pool, media uploaded from the
       device appears in the library and is usable as calendar
