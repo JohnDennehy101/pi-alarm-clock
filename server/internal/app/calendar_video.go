@@ -355,8 +355,8 @@ func (b *BoardService) boardVideoURLForTimeline(
 
 	// Resolve the day content first: the first request of a date records
 	// the day's assignment, and the cache key must include it so the clip
-	// and its key agree.
-	if _, err := b.calendar.DayContent(ctx, stepStart); err != nil {
+	// and its key agree. The legacy video endpoints address no calendar.
+	if _, err := b.calendar.DayContent(ctx, "", stepStart); err != nil {
 		log.Printf("Calendar: resolving day content for video cache key: %v", err)
 	}
 
@@ -443,7 +443,7 @@ func (b *BoardService) videoCacheKeyForRequest(
 
 	stepStart := renderTime.Add(-state.timeline.StepElapsed(sessionStart, renderTime, slot))
 
-	if _, err := b.calendar.DayContent(ctx, stepStart); err != nil {
+	if _, err := b.calendar.DayContent(ctx, "", stepStart); err != nil {
 		log.Printf("Calendar: resolving day content for video cache key: %v", err)
 	}
 
@@ -467,9 +467,9 @@ func (b *BoardService) videoCacheKey(
 
 	// The day content was resolved (and any draw recorded) just before
 	// this key is computed, so the assignment read reflects the clip.
-	content := b.calendar.contentKeyFor(date)
+	content := b.calendar.contentKeyFor("", date)
 
-	grid := b.calendar.gridData(stepStart)
+	grid := b.calendar.gridData("", stepStart)
 	theme := b.calendar.themeFor(stepStart)
 
 	summary := fmt.Sprintf(
@@ -511,7 +511,7 @@ func (b *BoardService) storyboardRender(
 	stepStart time.Time,
 	slot BoardSlot,
 ) (func(FrameSpec) ([]byte, error), error) {
-	grid := b.calendar.gridData(stepStart)
+	grid := b.calendar.gridData("", stepStart)
 	theme := b.calendar.themeFor(stepStart)
 
 	var (
@@ -520,7 +520,7 @@ func (b *BoardService) storyboardRender(
 		message  string
 	)
 
-	if content, err := b.calendar.DayContent(ctx, stepStart); err != nil {
+	if content, err := b.calendar.DayContent(ctx, "", stepStart); err != nil {
 		log.Printf("Calendar: loading storyboard day content: %v", err)
 	} else if content != nil {
 		dayImage = content.Image

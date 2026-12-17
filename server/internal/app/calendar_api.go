@@ -26,13 +26,13 @@ func (b *BoardService) LiveCalendarView(
 
 	switch panel {
 	case display.PanelCalendarCountdown:
-		return calendar.CountdownView(now, 90*time.Second)
+		return calendar.CountdownView("", now, 90*time.Second)
 	case display.PanelCalendarReveal:
-		return calendar.RevealView(ctx, now, 2)
+		return calendar.RevealView(ctx, "", now, 2)
 	case display.PanelCalendarContent:
-		return calendar.ContentView(ctx, now)
+		return calendar.ContentView(ctx, "", now)
 	default:
-		return calendar.GridView(now)
+		return calendar.GridView("", now)
 	}
 }
 

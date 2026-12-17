@@ -15,7 +15,7 @@
       calendar typed `advent`, other calendars default `standard`,
       the alarm column is nullable, and down restores the previous
       schema
-- [ ] 1.2 Rework the calendar repository: create/update/list
+- [x] 1.2 Rework the calendar repository: create/update/list
       round-trip the type, the list reports each calendar's
       referencing alarms (id and name), the active pointer read and
       the activate write are removed, and a delete of a calendar an
@@ -43,18 +43,23 @@
 
 ## 2. Server: API and per-request resolution
 
-- [ ] 2.1 Rework the calendar API surface: create and update
-      accept and validate `type` (naming the field on an unknown
-      value), the list and get views carry `type` and `alarms` (the
-      referencing alarms' ids and names) and drop the active flag,
-      the activate endpoint is removed, and `DELETE
+- [ ] 2.1.1 Extend the calendar API's type surface: create and
+      update accept and validate `type` (naming the field on an
+      unknown value), and the list and get views carry `type` and
+      `alarms` (the referencing alarms' ids and names) while
+      dropping the active flag. Verify with API tests
+      (`server/internal/api/calendar_test.go` reworked): the type
+      round-trips with the validation error naming the field, the
+      list carries type and alarm associations, and no view emits
+      an active flag
+- [ ] 2.1.2 Remove the activate endpoint and add the delete guard:
+      the activate route is removed from the router, and `DELETE
       /api/v1/calendars/{id}` answers 409 naming the referencing
       alarms when the database refuses the delete. Verify with API
-      tests (`server/internal/api/calendar_test.go` reworked): the
-      type round-trips with the validation error naming the field,
-      the list carries type and alarm associations, activation is
-      gone from the router, and a referenced delete answers 409
-      naming the alarm while an unreferenced one deletes
+      tests (`server/internal/api/calendar_test.go`): activation is
+      gone from the router, a referenced delete answers 409 naming
+      the alarm and keeps the calendar, and an unreferenced one
+      deletes
 - [ ] 2.2 Extend the alarm API: create and update accept
       `chromecast.calendarId` (empty meaning none), and validation
       rejects an unknown calendar ID naming the field, through the
@@ -62,31 +67,46 @@
       Verify with API tests (`server/internal/api/alarm_test.go`
       extended): the reference round-trips, an empty value stays
       unset, and an unknown ID is rejected with the field named
-- [ ] 2.3 Resolve the board's calendar content per request: the
-      calendar service's content, key, season, and grid resolution
-      take the addressed calendar instead of reading the active
-      pointer (no reference resolving no content), with two
-      variants of the one choice function — the recording draw the
-      alarm cast uses today, and a transient draw that answers the
-      same deterministic choice without writing, serving the day
-      endpoint's would-draw answer and every preview render;
+- [ ] 2.3.1 Resolve the calendar service against an addressed
+      calendar: `activeCalendar()` and the settings-row read are
+      replaced by the repository's by-ID lookup, and the content,
+      key, season, and grid/theme resolution take the addressed
+      calendar — an empty or unknown reference resolving to no
+      content, so the panels render their off-season fallbacks.
+      Verify with app tests
+      (`server/internal/app/calendar_test.go` reworked): day
+      content resolves against the named calendar, and an empty or
+      unknown reference resolves no content
+- [ ] 2.3.2 Add the transient draw and the day endpoint's
+      would-draw answer: a no-write variant of the one choice
+      function (pinned entry, then recorded assignment, then the
+      deterministic draw) resolves the same choice without
+      writing, and the day endpoint reports the would-draw image
+      for an in-range date with no entry or assignment without
+      recording it. Verify with app and API tests
+      (`server/internal/app/calendar_test.go`,
+      `server/internal/api/calendar_test.go`): the transient draw
+      resolves the choice without writing an assignment, the day
+      endpoint's would-draw records nothing, and the recording
+      draw still writes as today
+- [ ] 2.3.3 Wire the alarm's calendar through the board cast:
       `BoardRenderRequest` gains the calendar reference, the alarm
-      executor and the board prewarm pass the firing alarm's stored
-      reference, the manual order-based board cast renders no
-      calendar content, the single-panel render used by view
-      previews accepts an optional calendar parameter (rendering
-      the no-content state without one), the day endpoint reports
-      the would-draw image for an in-range date with no entry or
-      assignment without recording it, and the video cache key
-      includes the calendar and the resolved media. Verify with app
-      tests (`server/internal/app/calendar_test.go`,
-      `alarm_board_preset_test.go`, and the board render tests
-      reworked): day content resolves against the named calendar,
-      an empty reference renders the no-content state, the
-      transient draw resolves the choice without writing an
-      assignment, the day endpoint's would-draw
-      records nothing, two calendars never share a cache key, and
-      the prewarm keys the alarm's calendar
+      executor passes the firing alarm's stored reference into the
+      cast, the board prewarm passes the same reference so the
+      warm clip matches the alarm's render, and the manual
+      order-based board cast renders no calendar content. Verify
+      with app tests (`server/internal/app/alarm_executor_test.go`,
+      `board_prewarm_test.go`, `alarm_board_preset_test.go`
+      reworked): the executor and prewarm carry the alarm's stored
+      reference, and a cast without one renders no calendar content
+- [ ] 2.3.4 Scope the preview render and the video cache key: the
+      single-panel render used by view previews accepts an
+      optional calendar parameter (rendering the no-content state
+      without one), and the video cache key includes the calendar
+      and the resolved media. Verify with app tests (the board
+      render tests reworked): the preview render renders a named
+      calendar's content and no content without the parameter,
+      and two calendars never share a cache key
 - [ ] 2.4 Add the random proposal endpoint: `POST
       /api/v1/calendars/{id}/assignments/random` answers the
       proposed mapping for the addressed calendar without
@@ -94,43 +114,53 @@
       API tests: the proposal covers the calendar's range without
       repeats, the recorded assignments are unchanged by a
       proposal, and an unknown calendar answers 404
-- [ ] 2.5 Rework the video render endpoints: both move under
-      `/api/v1/calendars/{id}/video/` with the existing `panel`
-      and `date` query parameters (same defaults and validation).
-      The render resolves its date's content through the transient
-      draw (task 2.3) so previewing records no assignment, starts
+- [ ] 2.5.1 Move the video endpoints under the calendar scope with
+      the preview namespace: both endpoints move to
+      `/api/v1/calendars/{id}/video/render` and `.../status` with
+      the existing `panel` and `date` query parameters (same
+      defaults and validation), resolving the addressed calendar's
+      date content through the transient draw (task 2.3.2) so
+      previewing records no assignment. Workbench clips are keyed
+      and stored in their own preview namespace — the key carries
+      the workbench render's moment and a preview marker — so an
+      alarm cast never reuses or plays a preview clip. The old
+      `/api/v1/calendar/video/*` routes are removed. Verify with
+      API and app tests (`server/internal/api/calendar_test.go`,
+      `server/internal/app/calendar_video_test.go` reworked): a
+      render of an unassigned date records no assignment, a bad
+      panel or date answers 400, an unknown calendar answers 404,
+      and the old routes are gone
+- [ ] 2.5.2 Make the render asynchronous-start: the render starts
       the encode on a context detached from the request (the
       prewarm without-cancel pattern), registers the in-flight key
       before answering, and answers 202 with the status object
-      instead of holding the request (the in-flight single-flight
-      still answers the encoding status). The status endpoint keeps
-      its shape — its state now derived from the in-memory
-      in-flight set as well as the cache files — and resolves its
-      target in the cast namespace first: a cached clip the
-      alarm's board cast rendered for the same calendar, panel,
-      and date answers ready with its URL without encoding (the
-      cast cache retains clips for 24 hours, so the morning's
+      instead of holding the request — the in-flight single-flight
+      still answers the encoding status. Verify with API and app
+      tests (`server/internal/api/calendar_test.go`,
+      `server/internal/app/calendar_video_test.go`): the render
+      answers immediately with an encoding status, a second
+      trigger of the in-flight clip answers the encoding status
+      rather than double-encoding, and an encode started by a
+      render survives its request ending
+- [ ] 2.5.3 Rework the status resolution: the status state derives
+      from the in-memory in-flight set as well as the cache files,
+      resolves its target in the cast namespace first — a cached
+      clip the alarm's board cast rendered for the same calendar,
+      panel, and date answers ready with its URL without encoding
+      (the cast cache retains clips for 24 hours, so the morning's
       render stays viewable after its alarm), falling back to the
-      preview clip when none exists. It gains a
-      `failed` state from the encoder's failure count and an
-      `unavailable` state once the encoder has disabled itself, so
-      a failed encode no longer reads as `missing`. The old
-      `/api/v1/calendar/video/*` routes are removed. Workbench clips
-      are keyed and stored in their own preview namespace — the key
-      carries the workbench render's moment and a preview marker —
-      so an alarm cast never reuses or plays a preview clip. Verify
-      with API and app tests (`server/internal/api/calendar_test.go`,
-      `server/internal/app/calendar_video_test.go` reworked): the
-      render answers immediately with an encoding status, a render
-      of an unassigned date records no assignment, a status for a
+      preview clip when none exists — and gains a `failed` state
+      from the encoder's failure count and an `unavailable` state
+      once the encoder has disabled itself, so a failed encode no
+      longer reads as `missing`. Verify with API and app tests
+      (`server/internal/api/calendar_test.go`,
+      `server/internal/app/calendar_video_test.go`): a status for a
       target whose alarm-cast clip is cached answers ready with
-      that clip's URL without encoding, the status
-      reaches ready with the clip fetchable, a failed encode
-      reports failed (and unavailable after the threshold) rather
-      than reverting to missing, a bad panel or date answers 400,
-      an alarm cast after a workbench render encodes its own clip
-      rather than reusing the preview's, and the alarm cast still
-      records its draw
+      that clip's URL without encoding, the status reaches ready
+      with the clip fetchable, a failed encode reports failed (and
+      unavailable after the threshold) rather than reverting to
+      missing, and an alarm cast after a workbench render encodes
+      its own clip rather than reusing the preview's
 - [ ] 2.6 Add the clip cast endpoint: `POST
       /api/v1/calendars/{id}/video/cast?panel=&date=` casts the
       finished clip to the paired Chromecast device through the
@@ -186,20 +216,25 @@
       reworked): the type and associations parse, an absent
       association list parses as none, and an active field in a
       response is ignored
-- [ ] 4.2 Rework the calendar list and builder screens: the builder
-      gains a required type selector (standard/advent, prefilled on
-      edit), the list tiles show the type and the alarm association
-      (no alarm, the alarm's name, or the count of alarms), the
-      activate action and active badge are removed, the per-date
-      view entry point renders for every calendar, and a refused
-      delete explains the referencing alarms inline. Verify
-      with widget and controller tests
+- [ ] 4.2.1 Rework the calendar list screen: the list tiles show
+      the type and the alarm association (no alarm, the alarm's
+      name, or the count of alarms), the activate action and
+      active badge are removed, the per-date view entry point
+      renders for every calendar, and a refused delete explains
+      the referencing alarms inline. Verify with widget tests
       (`test/features/calendar/presentation/calendar_screen_test.dart`
-      and `calendar_builder_screen_test.dart` reworked,
+      reworked): the association display covers none/one/multiple,
+      activation is gone, and a 409 delete is explained naming the
+      alarms
+- [ ] 4.2.2 Add the type selector to the calendar builder: a
+      required standard/advent selector, prefilled on edit and
+      validating on save. Verify with widget tests
+      (`test/features/calendar/presentation/calendar_builder_screen_test.dart`
+      reworked and
       `test/features/calendar/application/calendar_controller_test.dart`
-      extended): the association display covers none/one/multiple,
-      activation is gone, the type selector validates on save, and
-      a 409 delete is explained naming the alarms
+      extended): creating without a type is explained at the
+      builder, and a chosen type round-trips through create and
+      edit
 - [ ] 4.3 Split the pushed view's sections by calendar type: the
       day browsing and entry pinning sections render for every
       calendar, while the assignment ledger, the random generator,
@@ -247,17 +282,21 @@
 
 ## 6. Mobile: advent random proposal flow
 
-- [ ] 6.1 Extend the calendar API service and the advent
-      controller with the proposal flow: fetching the random
-      proposal stores it as preview state without touching the
-      ledger, applying merges the proposal onto the recorded
-      ledger — the proposal wins on the dates it covers, recorded
-      assignments on uncovered dates are carried through — and
-      saves the merged ledger through the existing assignment PUT,
-      settling on its answer, and discarding clears the preview.
-      Verify with service and controller tests
+- [ ] 6.1.1 Add the random proposal call to the calendar API
+      service: fetching the proposal for the addressed calendar and
+      parsing the proposed mapping. Verify with service tests
       (`test/features/calendar/infra/calendar_api_service_test.dart`
-      extended and a new advent controller test
+      extended): the call targets the calendar and parses the
+      proposal, and an unknown calendar surfaces the server's
+      error
+- [ ] 6.1.2 Add the proposal flow to the advent controller:
+      fetching stores the proposal as preview state without
+      touching the ledger, applying merges the proposal onto the
+      recorded ledger — the proposal wins on the dates it covers,
+      recorded assignments on uncovered dates are carried
+      through — and saves the merged ledger through the existing
+      assignment PUT, settling on its answer, and discarding
+      clears the preview. Verify with controller tests (a new
       `test/features/calendar/application/advent_controller_test.dart`):
       a proposal stays unrecorded until applied, applying overwrites
       only the covered dates and leaves uncovered assignments
@@ -277,41 +316,50 @@
 
 ## 7. Mobile: video render workbench
 
-- [ ] 7.1 Rework the render models, API service, and advent
-      controller for the calendar-scoped asynchronous render: the
-      render call targets the addressed calendar with panel and
-      date parameters and expects the immediate status answer, and
-      the controller owns the picked panel and date, the trigger,
-      the cast call for a ready clip, and the existing poll
-      lifecycle (paused in background, resumed from status),
-      stopping the poll on a ready or failed/unavailable status and
-      resetting the shown status when the panel or date changes.
-      Verify with service and controller tests
+- [ ] 7.1.1 Rework the render models and API service for the
+      calendar-scoped render: the render call targets the
+      addressed calendar with panel and date parameters and
+      expects the immediate status answer, the status parse covers
+      the `failed` and `unavailable` states, and the cast call
+      carries the panel and date. Verify with service tests
       (`test/features/calendar/infra/calendar_api_service_test.dart`
-      and `test/features/calendar/application/advent_controller_test.dart`
-      extended): the render call carries the panel and date and
-      parses the status answer including the failed state, the cast
-      call carries the panel and date and surfaces a refusal, the
-      poll starts on trigger and stops on ready or failed, and
-      changing the panel or date resets the shown status
-- [ ] 7.2 Rework the render section UI into the workbench: panel
+      extended): the render and cast calls carry the panel and
+      date, and the status parse covers every state including a
+      refusal's error
+- [ ] 7.1.2 Rework the advent controller's render state: the
+      controller owns the picked panel and date, the trigger, the
+      cast call for a ready clip, and the existing poll lifecycle
+      (paused in background, resumed from status), stopping the
+      poll on a ready or failed/unavailable status and resetting
+      the shown status when the panel or date changes. Verify with
+      controller tests
+      (`test/features/calendar/application/advent_controller_test.dart`
+      extended): the poll starts on trigger and stops on ready or
+      failed, a cast surfaces its answer or refusal, and changing
+      the panel or date resets the shown status
+- [ ] 7.2.1 Add the in-app clip player: the `video_player`
+      dependency added to the app, a clip player widget rendering
+      a clip URL with the local-network cleartext allowance
+      extended to the clip URL's domain when it is plain HTTP.
+      Verify with a widget test and the smoke build
+      (`flutter build apk --debug`): the player widget renders a
+      clip URL and reports an unloadable clip without crashing
+- [ ] 7.2.2 Rework the render section UI into the workbench: panel
       dropdown (reveal, countdown), date field, render trigger,
       the generating indicator while the polled status is not
-      resolved, and — both enabled only on a ready status — an
-      in-app player for the finished clip (the `video_player`
-      dependency added to the app, with the local-network cleartext
-      allowance extended to the clip URL's domain when it is plain
-      HTTP) and a cast action sending the cast endpoint with the
-      server's answer shown (a refusal explained inline). A failed
-      or unavailable status shows inline with retry instead of a
-      stuck generating indicator. Verify with widget tests
+      resolved, and — both enabled only on a ready status — the
+      in-app player for the finished clip and a cast action
+      sending the cast endpoint with the server's answer shown (a
+      refusal explained inline). A failed or unavailable status
+      shows inline with retry instead of a stuck generating
+      indicator. Verify with widget tests
       (`test/features/calendar/presentation/advent_view_test.dart`
       extended): picking panel and date and triggering shows
       generating until ready, neither the player nor the cast is
       offered while generating or after a failure, the ready clip
-      renders the player with the returned URL and offers the cast,
-      a cast refusal shows inline, and the section keeps working
-      while polls pause and resume
+      renders the player with the returned URL and offers the
+      cast, a cast refusal shows inline, and the section keeps
+      working while polls pause and resume
 
 ## 8. Integration verification
 

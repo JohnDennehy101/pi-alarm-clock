@@ -14,10 +14,17 @@ var (
 	ErrCalendarNameTaken          = errors.New("calendar name already taken")
 	ErrCalendarEmptyName          = errors.New("calendar name cannot be empty")
 	ErrCalendarInvalidRange       = errors.New("calendar end date precedes start date")
-	ErrCalendarActive             = errors.New("calendar is the active calendar")
+	ErrCalendarInvalidType        = errors.New("calendar type must be advent or standard")
+	ErrCalendarReferenced         = errors.New("calendar is referenced by an alarm")
 	ErrCalendarUnknownMedia       = errors.New("calendar references an unknown media item")
 	ErrCalendarEntryNotFound      = errors.New("calendar entry not found")
 	ErrCalendarAssignmentNotFound = errors.New("calendar assignment not found")
+)
+
+// The two calendar types the type column's CHECK accepts.
+const (
+	CalendarTypeAdvent   = "advent"
+	CalendarTypeStandard = "standard"
 )
 
 // CalendarSummary counts the content a calendar holds; the list surface
@@ -29,14 +36,21 @@ type CalendarSummary struct {
 	Assignments int
 }
 
-// Calendar is a stored calendar row. Active reports whether the
-// calendar_settings row points at it.
+// CalendarAlarm is an alarm whose board cast references a calendar.
+type CalendarAlarm struct {
+	ID   string
+	Name string
+}
+
+// Calendar is a stored calendar row. Alarms lists the alarms whose
+// board cast references it.
 type Calendar struct {
 	ID        string
 	Name      string
+	Type      string
 	StartDate string
 	EndDate   string
-	Active    bool
+	Alarms    []CalendarAlarm
 	Summary   CalendarSummary
 }
 
@@ -71,10 +85,11 @@ type DayResolution struct {
 }
 
 // CalendarRepository CRUDs the calendars table and the per-calendar
-// content tables (pool, entries, assignments). The active pointer lives
-// in the single-row calendar_settings table. Calendar-scoped content
+// content tables (pool, entries, assignments). Calendar-scoped content
 // deletes cascade; media references use ON DELETE RESTRICT so content
-// mutations naming an unknown media item are refused.
+// mutations naming an unknown media item are refused. Alarms reference
+// calendars the same way, so the database refuses deleting a calendar
+// an alarm still references.
 type CalendarRepository struct {
 	db *sql.DB
 }
@@ -83,11 +98,11 @@ func NewCalendarRepository(db *sql.DB) *CalendarRepository {
 	return &CalendarRepository{db: db}
 }
 
-// List returns every calendar ordered by name, each with the active
-// flag and its content summary.
+// List returns every calendar ordered by name, each with its type,
+// the alarms whose board cast references it, and its content summary.
 func (r *CalendarRepository) List() ([]Calendar, error) {
 	rows, err := r.db.Query(
-		`SELECT c.id, c.name, c.start_date, c.end_date,
+		`SELECT c.id, c.name, c.type, c.start_date, c.end_date,
 		        (SELECT COUNT(*) FROM calendar_pool p WHERE p.calendar_id = c.id),
 		        (SELECT COUNT(*) FROM calendar_entries e WHERE e.calendar_id = c.id),
 		        (SELECT COUNT(*) FROM calendar_assignments a WHERE a.calendar_id = c.id)
@@ -104,7 +119,8 @@ func (r *CalendarRepository) List() ([]Calendar, error) {
 		var calendar Calendar
 
 		if err := rows.Scan(
-			&calendar.ID, &calendar.Name, &calendar.StartDate, &calendar.EndDate,
+			&calendar.ID, &calendar.Name, &calendar.Type,
+			&calendar.StartDate, &calendar.EndDate,
 			&calendar.Summary.PoolItems, &calendar.Summary.Entries, &calendar.Summary.Assignments,
 		); err != nil {
 			return nil, fmt.Errorf("scanning calendar: %w", err)
@@ -117,52 +133,67 @@ func (r *CalendarRepository) List() ([]Calendar, error) {
 		return nil, fmt.Errorf("iterating calendars: %w", err)
 	}
 
-	activeID, err := r.activeCalendarID()
+	alarms, err := r.referencingAlarms()
 	if err != nil {
 		return nil, err
 	}
 
 	for i := range calendars {
-		calendars[i].Active = activeID != "" && calendars[i].ID == activeID
+		calendars[i].Alarms = alarms[calendars[i].ID]
 	}
 
 	return calendars, nil
 }
 
-// Active returns the calendar the settings row points at.
-func (r *CalendarRepository) Active() (Calendar, error) {
-	activeID, err := r.activeCalendarID()
+// referencingAlarms groups the alarms whose board cast references each
+// calendar, keyed by calendar ID. Alarms come back ordered by name.
+func (r *CalendarRepository) referencingAlarms() (map[string][]CalendarAlarm, error) {
+	rows, err := r.db.Query(
+		`SELECT chromecast_calendar_id, id, name FROM alarms
+		 WHERE chromecast_calendar_id IS NOT NULL ORDER BY name`,
+	)
 	if err != nil {
-		return Calendar{}, err
+		return nil, fmt.Errorf("listing calendar references: %w", err)
 	}
+	defer rows.Close()
 
-	if activeID == "" {
-		return Calendar{}, ErrCalendarNotFound
-	}
+	alarms := map[string][]CalendarAlarm{}
 
-	calendars, err := r.List()
-	if err != nil {
-		return Calendar{}, err
-	}
+	for rows.Next() {
+		var (
+			calendarID string
+			alarm      CalendarAlarm
+		)
 
-	for _, calendar := range calendars {
-		if calendar.ID == activeID {
-			return calendar, nil
+		if err := rows.Scan(&calendarID, &alarm.ID, &alarm.Name); err != nil {
+			return nil, fmt.Errorf("scanning calendar reference: %w", err)
 		}
+
+		alarms[calendarID] = append(alarms[calendarID], alarm)
 	}
 
-	return Calendar{}, ErrCalendarNotFound
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating calendar references: %w", err)
+	}
+
+	return alarms, nil
 }
 
-// Get returns one calendar with its active flag, refusing an unknown id
-// with ErrCalendarNotFound.
+// Get returns one calendar by ID, refusing an unknown id with
+// ErrCalendarNotFound.
 func (r *CalendarRepository) Get(id string) (Calendar, error) {
 	return r.get(id)
 }
 
-// Create inserts a calendar with its ordered media pool.
-func (r *CalendarRepository) Create(name, startDate, endDate string, pool []string) (Calendar, error) {
-	name, startDate, endDate, err := normalizeCalendar(name, startDate, endDate)
+// Create inserts a calendar of the given type with its ordered media
+// pool.
+func (r *CalendarRepository) Create(
+	name, calendarType, startDate, endDate string,
+	pool []string,
+) (Calendar, error) {
+	name, calendarType, startDate, endDate, err := normalizeCalendar(
+		name, calendarType, startDate, endDate,
+	)
 	if err != nil {
 		return Calendar{}, err
 	}
@@ -178,7 +209,7 @@ func (r *CalendarRepository) Create(name, startDate, endDate string, pool []stri
 	}
 	defer tx.Rollback()
 
-	if err := insertCalendar(tx, id, name, startDate, endDate); err != nil {
+	if err := insertCalendar(tx, id, name, calendarType, startDate, endDate); err != nil {
 		return Calendar{}, err
 	}
 
@@ -198,13 +229,18 @@ func (r *CalendarRepository) Create(name, startDate, endDate string, pool []stri
 	return r.withSummary(calendar)
 }
 
-// Update replaces a calendar's name, range, and pool.
-func (r *CalendarRepository) Update(id, name, startDate, endDate string, pool []string) (Calendar, error) {
+// Update replaces a calendar's name, type, range, and pool.
+func (r *CalendarRepository) Update(
+	id, name, calendarType, startDate, endDate string,
+	pool []string,
+) (Calendar, error) {
 	if _, err := r.get(id); err != nil {
 		return Calendar{}, err
 	}
 
-	name, startDate, endDate, err := normalizeCalendar(name, startDate, endDate)
+	name, calendarType, startDate, endDate, err := normalizeCalendar(
+		name, calendarType, startDate, endDate,
+	)
 	if err != nil {
 		return Calendar{}, err
 	}
@@ -216,8 +252,8 @@ func (r *CalendarRepository) Update(id, name, startDate, endDate string, pool []
 	defer tx.Rollback()
 
 	if _, err := tx.Exec(
-		`UPDATE calendars SET name = ?, start_date = ?, end_date = ? WHERE id = ?`,
-		name, startDate, endDate, id,
+		`UPDATE calendars SET name = ?, type = ?, start_date = ?, end_date = ? WHERE id = ?`,
+		name, calendarType, startDate, endDate, id,
 	); err != nil {
 		return Calendar{}, calendarWriteError(err, "updating calendar")
 	}
@@ -240,28 +276,19 @@ func (r *CalendarRepository) Update(id, name, startDate, endDate string, pool []
 
 // Delete removes a calendar and cascades its pool, entries, and
 // assignments. The media it referenced remains in the library. The
-// database refuses the delete while the calendar is active.
+// database refuses the delete while an alarm references the calendar.
 func (r *CalendarRepository) Delete(id string) error {
 	if _, err := r.get(id); err != nil {
 		return err
 	}
 
-	activeID, err := r.activeCalendarID()
-	if err != nil {
-		return err
-	}
-
-	if activeID == id {
-		return ErrCalendarActive
-	}
-
 	result, err := r.db.Exec(`DELETE FROM calendars WHERE id = ?`, id)
 	if err != nil {
-		// The ON DELETE RESTRICT reference on calendar_settings also
-		// refuses deleting the active calendar; surface that as a typed
-		// error instead of an opaque constraint failure.
+		// The ON DELETE RESTRICT reference from alarms also refuses
+		// deleting a referenced calendar; surface that as a typed error
+		// instead of an opaque constraint failure.
 		if strings.Contains(err.Error(), foreignKeyViolation) {
-			return ErrCalendarActive
+			return ErrCalendarReferenced
 		}
 
 		return fmt.Errorf("deleting calendar: %w", err)
@@ -274,23 +301,6 @@ func (r *CalendarRepository) Delete(id string) error {
 
 	if affected == 0 {
 		return ErrCalendarNotFound
-	}
-
-	return nil
-}
-
-// Activate points the settings row at the calendar.
-func (r *CalendarRepository) Activate(id string) error {
-	if _, err := r.get(id); err != nil {
-		return err
-	}
-
-	if _, err := r.db.Exec(
-		`INSERT INTO calendar_settings (id, active_calendar_id) VALUES (0, ?)
-		 ON CONFLICT(id) DO UPDATE SET active_calendar_id = excluded.active_calendar_id`,
-		id,
-	); err != nil {
-		return fmt.Errorf("activating calendar: %w", err)
 	}
 
 	return nil
@@ -623,21 +633,15 @@ func (r *CalendarRepository) get(id string) (Calendar, error) {
 	var calendar Calendar
 
 	err := r.db.QueryRow(
-		`SELECT id, name, start_date, end_date FROM calendars WHERE id = ?`,
+		`SELECT id, name, type, start_date, end_date FROM calendars WHERE id = ?`,
 		id,
-	).Scan(&calendar.ID, &calendar.Name, &calendar.StartDate, &calendar.EndDate)
+	).Scan(&calendar.ID, &calendar.Name, &calendar.Type, &calendar.StartDate, &calendar.EndDate)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Calendar{}, ErrCalendarNotFound
 	}
 	if err != nil {
 		return Calendar{}, fmt.Errorf("getting calendar: %w", err)
 	}
-
-	activeID, err := r.activeCalendarID()
-	if err != nil {
-		return Calendar{}, err
-	}
-	calendar.Active = activeID == id
 
 	return calendar, nil
 }
@@ -669,30 +673,12 @@ func (r *CalendarRepository) ensureExists(id string) error {
 	return err
 }
 
-// activeCalendarID returns the settings row's active calendar ID, or
-// the empty string when none is set.
-func (r *CalendarRepository) activeCalendarID() (string, error) {
-	var activeID sql.NullString
-
-	err := r.db.QueryRow(
-		`SELECT active_calendar_id FROM calendar_settings WHERE id = 0`,
-	).Scan(&activeID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("reading active calendar: %w", err)
-	}
-
-	return activeID.String, nil
-}
-
 // insertCalendar inserts one calendar row, mapping a duplicate name to
 // ErrCalendarNameTaken.
-func insertCalendar(tx *sql.Tx, id, name, startDate, endDate string) error {
+func insertCalendar(tx *sql.Tx, id, name, calendarType, startDate, endDate string) error {
 	if _, err := tx.Exec(
-		`INSERT INTO calendars (id, name, start_date, end_date) VALUES (?, ?, ?, ?)`,
-		id, name, startDate, endDate,
+		`INSERT INTO calendars (id, name, type, start_date, end_date) VALUES (?, ?, ?, ?, ?)`,
+		id, name, calendarType, startDate, endDate,
 	); err != nil {
 		return calendarWriteError(err, "creating calendar")
 	}
@@ -735,28 +721,35 @@ func calendarWriteError(err error, what string) error {
 	}
 }
 
-// normalizeCalendar trims and validates a calendar's name and range.
-func normalizeCalendar(name, startDate, endDate string) (string, string, string, error) {
+// normalizeCalendar trims and validates a calendar's name, type, and
+// range.
+func normalizeCalendar(name, calendarType, startDate, endDate string) (string, string, string, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return "", "", "", ErrCalendarEmptyName
+		return "", "", "", "", ErrCalendarEmptyName
+	}
+
+	switch calendarType {
+	case CalendarTypeAdvent, CalendarTypeStandard:
+	default:
+		return "", "", "", "", ErrCalendarInvalidType
 	}
 
 	start, err := normalizeCalendarDate("start date", startDate)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
 
 	end, err := normalizeCalendarDate("end date", endDate)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
 
 	if start > end {
-		return "", "", "", ErrCalendarInvalidRange
+		return "", "", "", "", ErrCalendarInvalidRange
 	}
 
-	return name, start, end, nil
+	return name, calendarType, start, end, nil
 }
 
 func normalizeCalendarDate(what, value string) (string, error) {

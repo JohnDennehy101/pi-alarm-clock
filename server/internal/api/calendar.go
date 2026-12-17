@@ -11,14 +11,12 @@ import (
 )
 
 // calendarView is the JSON projection of a stored calendar row: the
-// list surface shows every calendar with its active flag and content
-// summary.
+// list surface shows every calendar with its content summary.
 type calendarView struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	StartDate string          `json:"startDate"`
 	EndDate   string          `json:"endDate"`
-	Active    bool            `json:"active"`
 	Summary   calendarSummary `json:"summary"`
 }
 
@@ -55,9 +53,11 @@ type calendarDayView struct {
 }
 
 // calendarPayload is the create/update request body: the name, the
-// inclusive range, and the ordered pool of media IDs.
+// type (advent or standard), the inclusive range, and the ordered pool
+// of media IDs.
 type calendarPayload struct {
 	Name      string   `json:"name"`
+	Type      string   `json:"type"`
 	StartDate string   `json:"startDate"`
 	EndDate   string   `json:"endDate"`
 	Pool      []string `json:"pool"`
@@ -100,7 +100,6 @@ func (a *API) getCalendar(w http.ResponseWriter, r *http.Request) {
 		"name":      calendar.Name,
 		"startDate": calendar.StartDate,
 		"endDate":   calendar.EndDate,
-		"active":    calendar.Active,
 		"pool":      pool,
 	})
 }
@@ -121,7 +120,7 @@ func (a *API) createCalendar(w http.ResponseWriter, r *http.Request) {
 	}
 
 	calendar, err := a.services.Calendars.Create(
-		request.Name, startDate, endDate, request.Pool,
+		request.Name, request.Type, startDate, endDate, request.Pool,
 	)
 	if err != nil {
 		writeCalendarError(w, err, "pool carries an unknown media item")
@@ -146,7 +145,7 @@ func (a *API) updateCalendar(w http.ResponseWriter, r *http.Request) {
 	}
 
 	calendar, err := a.services.Calendars.Update(
-		r.PathValue("id"), request.Name, startDate, endDate, request.Pool,
+		r.PathValue("id"), request.Name, request.Type, startDate, endDate, request.Pool,
 	)
 	if err != nil {
 		writeCalendarError(w, err, "pool carries an unknown media item")
@@ -157,43 +156,22 @@ func (a *API) updateCalendar(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, calendarViewOf(calendar))
 }
 
-// deleteCalendar removes an inactive calendar and cascades its content,
-// answering 204. The database refuses the delete while the calendar is
-// active; that refusal answers 409. An unknown id answers 404.
+// deleteCalendar removes a calendar and cascades its content,
+// answering 204. The database refuses the delete while an alarm
+// references the calendar; that refusal answers 409. An unknown id
+// answers 404.
 func (a *API) deleteCalendar(w http.ResponseWriter, r *http.Request) {
 	err := a.services.Calendars.Delete(r.PathValue("id"))
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
-	case errors.Is(err, database.ErrCalendarActive):
-		writeError(w, http.StatusConflict, "the active calendar cannot be deleted")
+	case errors.Is(err, database.ErrCalendarReferenced):
+		writeError(w, http.StatusConflict, "the calendar cannot be deleted while alarms reference it")
 	case errors.Is(err, database.ErrCalendarNotFound):
 		writeError(w, http.StatusNotFound, "calendar not found")
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	}
-}
-
-// activateCalendar points the settings row at the addressed calendar
-// and answers 200 with the acknowledged list, so the client adopts the
-// new active flag without a second read.
-func (a *API) activateCalendar(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-
-	if err := a.services.Calendars.Activate(id); err != nil {
-		writeCalendarError(w, err, "")
-
-		return
-	}
-
-	calendars, err := a.services.Calendars.List()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"items": calendarViewsOf(calendars)})
 }
 
 // calendarDay answers the addressed calendar's content for one date:
@@ -364,12 +342,14 @@ func writeCalendarError(w http.ResponseWriter, err error, unknownMedia string) {
 	switch {
 	case errors.Is(err, database.ErrCalendarNotFound):
 		writeError(w, http.StatusNotFound, "calendar not found")
-	case errors.Is(err, database.ErrCalendarActive):
-		writeError(w, http.StatusConflict, "the active calendar cannot be deleted")
+	case errors.Is(err, database.ErrCalendarReferenced):
+		writeError(w, http.StatusConflict, "the calendar cannot be deleted while alarms reference it")
 	case errors.Is(err, database.ErrCalendarNameTaken):
 		writeError(w, http.StatusConflict, "name is already taken")
 	case errors.Is(err, database.ErrCalendarEmptyName):
 		writeError(w, http.StatusBadRequest, "name cannot be empty")
+	case errors.Is(err, database.ErrCalendarInvalidType):
+		writeError(w, http.StatusBadRequest, `type must be "advent" or "standard"`)
 	case errors.Is(err, database.ErrCalendarInvalidRange):
 		writeError(w, http.StatusBadRequest, "endDate must not precede startDate")
 	case errors.Is(err, database.ErrCalendarUnknownMedia):
@@ -433,7 +413,6 @@ func calendarViewOf(calendar database.Calendar) calendarView {
 		Name:      calendar.Name,
 		StartDate: calendar.StartDate,
 		EndDate:   calendar.EndDate,
-		Active:    calendar.Active,
 		Summary: calendarSummary{
 			PoolItems:   calendar.Summary.PoolItems,
 			Entries:     calendar.Summary.Entries,

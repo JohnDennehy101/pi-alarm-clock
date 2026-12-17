@@ -98,7 +98,7 @@ func TestMediaRepositoryRoundTrip(t *testing.T) {
 	}
 
 	// A calendar referencing an item shows up in its link state.
-	calendar, err := db.CalendarRepository.Create("Winter", "2026-12-01", "2026-12-24", []string{aurora.ID})
+	calendar, err := db.CalendarRepository.Create("Winter", CalendarTypeStandard, "2026-12-01", "2026-12-24", []string{aurora.ID})
 	if err != nil {
 		t.Fatalf("Create calendar: %v", err)
 	}

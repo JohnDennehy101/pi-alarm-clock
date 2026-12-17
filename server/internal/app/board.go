@@ -586,13 +586,15 @@ func (b *BoardService) buildBoardView(
 		}
 		view.Progress = progress
 	case display.PanelCalendarCountdown:
+		// Board renders address no calendar, so the calendar panels
+		// render their no-content state.
 		if b.calendar != nil {
 			remaining := timeline.StepRemaining(sessionStart, renderTime, slot)
-			view.Calendar = b.calendar.CountdownView(renderTime, remaining)
+			view.Calendar = b.calendar.CountdownView("", renderTime, remaining)
 		}
 	case display.PanelCalendarGrid:
 		if b.calendar != nil {
-			view.Calendar = b.calendar.GridView(renderTime)
+			view.Calendar = b.calendar.GridView("", renderTime)
 		}
 	case display.PanelCalendarReveal:
 		if b.calendar != nil {
@@ -600,11 +602,11 @@ func (b *BoardService) buildBoardView(
 				int(timeline.StepElapsed(sessionStart, renderTime, slot)/degradedVideoRefresh),
 				calendarRevealStages-1,
 			)
-			view.Calendar = b.calendar.RevealView(ctx, renderTime, stage)
+			view.Calendar = b.calendar.RevealView(ctx, "", renderTime, stage)
 		}
 	case display.PanelCalendarContent:
 		if b.calendar != nil {
-			view.Calendar = b.calendar.ContentView(ctx, renderTime)
+			view.Calendar = b.calendar.ContentView(ctx, "", renderTime)
 		}
 	}
 

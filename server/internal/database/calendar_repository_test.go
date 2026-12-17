@@ -15,17 +15,21 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 
 	repo := db.CalendarRepository
 
-	// The import leaves one active Advent calendar with empty content.
+	// The import leaves one advent-typed Advent calendar with empty
+	// content and no referencing alarms.
 	calendars, err := repo.List()
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(calendars) != 1 || calendars[0].Name != "Advent" || !calendars[0].Active {
-		t.Fatalf("List after import = %+v, want one active Advent calendar", calendars)
+	if len(calendars) != 1 || calendars[0].Name != "Advent" || calendars[0].Type != CalendarTypeAdvent {
+		t.Fatalf("List after import = %+v, want one advent-typed Advent calendar", calendars)
+	}
+	if len(calendars[0].Alarms) != 0 {
+		t.Errorf("imported calendar alarms = %v, want none", calendars[0].Alarms)
 	}
 	advent := calendars[0]
 
-	// Create carries the name, range, and ordered pool.
+	// Create carries the name, type, range, and ordered pool.
 	first, err := db.MediaRepository.Insert("first.jpg", encodeTestJPEG(t, 640, 360))
 	if err != nil {
 		t.Fatalf("Insert first: %v", err)
@@ -35,15 +39,13 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 		t.Fatalf("Insert second: %v", err)
 	}
 
-	summer, err := repo.Create("Summer", "2026-07-01", "2026-07-14", []string{second.ID, first.ID})
+	summer, err := repo.Create("Summer", CalendarTypeStandard, "2026-07-01", "2026-07-14", []string{second.ID, first.ID})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if summer.Name != "Summer" || summer.StartDate != "2026-07-01" || summer.EndDate != "2026-07-14" {
-		t.Errorf("created calendar = %+v, want Jul 1-14 range", summer)
-	}
-	if summer.Active {
-		t.Error("created calendar reports active, want inactive")
+	if summer.Name != "Summer" || summer.Type != CalendarTypeStandard ||
+		summer.StartDate != "2026-07-01" || summer.EndDate != "2026-07-14" {
+		t.Errorf("created calendar = %+v, want standard Summer over Jul 1-14", summer)
 	}
 
 	pool, err := repo.Pool(summer.ID)
@@ -63,19 +65,26 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 	}
 	for _, calendar := range calendars {
 		if calendar.Name == "Summer" {
+			if calendar.Type != CalendarTypeStandard {
+				t.Errorf("Summer type = %q, want standard", calendar.Type)
+			}
 			if calendar.Summary.PoolItems != 2 || calendar.Summary.Entries != 0 || calendar.Summary.Assignments != 0 {
 				t.Errorf("Summer summary = %+v, want pool 2, entries 0, assignments 0", calendar.Summary)
+			}
+			if len(calendar.Alarms) != 0 {
+				t.Errorf("Summer alarms = %v, want none", calendar.Alarms)
 			}
 		}
 	}
 
-	// Update replaces the name, range, and pool.
-	updated, err := repo.Update(summer.ID, "Summer 2027", "2027-07-01", "2027-07-14", []string{first.ID})
+	// Update replaces the name, type, range, and pool; the type
+	// round-trips through the update.
+	updated, err := repo.Update(summer.ID, "Summer 2027", CalendarTypeAdvent, "2027-07-01", "2027-07-14", []string{first.ID})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	if updated.Name != "Summer 2027" || updated.StartDate != "2027-07-01" {
-		t.Errorf("updated calendar = %+v, want Summer 2027 from 2027-07-01", updated)
+	if updated.Name != "Summer 2027" || updated.Type != CalendarTypeAdvent || updated.StartDate != "2027-07-01" {
+		t.Errorf("updated calendar = %+v, want advent-typed Summer 2027 from 2027-07-01", updated)
 	}
 
 	pool, err = repo.Pool(summer.ID)
@@ -86,49 +95,23 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 		t.Errorf("pool after update = %v, want [%s]", pool, first.ID)
 	}
 
-	// Activation moves the active flag; the acknowledged state is what
-	// the list and Active report.
-	if err := repo.Activate(summer.ID); err != nil {
-		t.Fatalf("Activate: %v", err)
-	}
-
-	active, err := repo.Active()
+	// The by-ID lookup answers the known calendar with its stored type
+	// and refuses an unknown id.
+	byID, err := repo.Get(summer.ID)
 	if err != nil {
-		t.Fatalf("Active: %v", err)
+		t.Fatalf("Get: %v", err)
 	}
-	if active.ID != summer.ID {
-		t.Errorf("Active = %q, want %q", active.ID, summer.ID)
+	if byID.ID != summer.ID || byID.Name != "Summer 2027" || byID.Type != CalendarTypeAdvent {
+		t.Errorf("Get = %+v, want the updated calendar", byID)
 	}
-
-	calendars, err = repo.List()
-	if err != nil {
-		t.Fatalf("List after activate: %v", err)
-	}
-	for _, calendar := range calendars {
-		switch calendar.Name {
-		case "Summer 2027":
-			if !calendar.Active {
-				t.Error("Summer 2027 not active after activation")
-			}
-		case "Advent":
-			if calendar.Active {
-				t.Error("Advent still active after activation moved elsewhere")
-			}
-		}
+	if _, err := repo.Get("no-such-id"); !errors.Is(err, ErrCalendarNotFound) {
+		t.Errorf("Get unknown = %v, want ErrCalendarNotFound", err)
 	}
 
-	// The active calendar cannot be deleted; activating another one
-	// frees it, and deleting it leaves its media in the library.
-	if err := repo.Delete(summer.ID); !errors.Is(err, ErrCalendarActive) {
-		t.Errorf("Delete active = %v, want ErrCalendarActive", err)
-	}
-
-	if err := repo.Activate(advent.ID); err != nil {
-		t.Fatalf("Activate Advent: %v", err)
-	}
-
+	// An unreferenced calendar deletes, leaving its media in the
+	// library.
 	if err := repo.Delete(summer.ID); err != nil {
-		t.Fatalf("Delete inactive: %v", err)
+		t.Fatalf("Delete unreferenced: %v", err)
 	}
 
 	media, err := db.MediaRepository.List()
@@ -144,30 +127,63 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 		}
 	}
 
-	// Validation refuses an empty name, an unknown calendar, and a
-	// taken name or unknown media.
-	if _, err := repo.Create("  ", "2026-07-01", "2026-07-14", nil); !errors.Is(err, ErrCalendarEmptyName) {
+	// The alarms referencing a calendar ride along in the listing with
+	// their ids and names, and the database refuses the delete.
+	if err := insertAlarmWithCalendar(t, db.DB, "alarm-wake", advent.ID); err != nil {
+		t.Fatalf("inserting referencing alarm: %v", err)
+	}
+	if err := insertAlarmWithCalendar(t, db.DB, "alarm-run", advent.ID); err != nil {
+		t.Fatalf("inserting second referencing alarm: %v", err)
+	}
+
+	calendars, err = repo.List()
+	if err != nil {
+		t.Fatalf("List with references: %v", err)
+	}
+	for _, calendar := range calendars {
+		if calendar.ID != advent.ID {
+			continue
+		}
+		if len(calendar.Alarms) != 2 {
+			t.Fatalf("Advent alarms = %+v, want the two referencing alarms", calendar.Alarms)
+		}
+		if calendar.Alarms[0].ID != "alarm-run" || calendar.Alarms[0].Name != "alarm-run" ||
+			calendar.Alarms[1].ID != "alarm-wake" || calendar.Alarms[1].Name != "alarm-wake" {
+			t.Errorf("Advent alarms = %+v, want alarm-run then alarm-wake (name order)", calendar.Alarms)
+		}
+	}
+
+	if err := repo.Delete(advent.ID); !errors.Is(err, ErrCalendarReferenced) {
+		t.Errorf("Delete referenced = %v, want ErrCalendarReferenced", err)
+	}
+
+	// Validation refuses an empty name, an unknown type, a malformed
+	// date, an inverted range, a taken name, and unknown media.
+	if _, err := repo.Create("  ", CalendarTypeStandard, "2026-07-01", "2026-07-14", nil); !errors.Is(err, ErrCalendarEmptyName) {
 		t.Errorf("Create with empty name = %v, want ErrCalendarEmptyName", err)
 	}
-	if _, err := repo.Create("Bad", "not-a-date", "2026-07-14", nil); err == nil {
+	if _, err := repo.Create("Bad", "bogus", "2026-07-01", "2026-07-14", nil); !errors.Is(err, ErrCalendarInvalidType) {
+		t.Errorf("Create with unknown type = %v, want ErrCalendarInvalidType", err)
+	}
+	if _, err := repo.Create("Bad", "", "2026-07-01", "2026-07-14", nil); !errors.Is(err, ErrCalendarInvalidType) {
+		t.Errorf("Create with empty type = %v, want ErrCalendarInvalidType", err)
+	}
+	if _, err := repo.Create("Bad", CalendarTypeStandard, "not-a-date", "2026-07-14", nil); err == nil {
 		t.Error("Create with malformed date succeeded, want error")
 	}
-	if _, err := repo.Create("Inverted", "2026-07-14", "2026-07-01", nil); !errors.Is(err, ErrCalendarInvalidRange) {
+	if _, err := repo.Create("Inverted", CalendarTypeStandard, "2026-07-14", "2026-07-01", nil); !errors.Is(err, ErrCalendarInvalidRange) {
 		t.Errorf("Create with inverted range = %v, want ErrCalendarInvalidRange", err)
 	}
-	if _, err := repo.Create("Advent", "2026-07-01", "2026-07-14", nil); !errors.Is(err, ErrCalendarNameTaken) {
+	if _, err := repo.Create("Advent", CalendarTypeStandard, "2026-07-01", "2026-07-14", nil); !errors.Is(err, ErrCalendarNameTaken) {
 		t.Errorf("Create with taken name = %v, want ErrCalendarNameTaken", err)
 	}
-	if _, err := repo.Create("Ghost", "2026-07-01", "2026-07-14", []string{"no-such-media"}); !errors.Is(err, ErrCalendarUnknownMedia) {
+	if _, err := repo.Create("Ghost", CalendarTypeStandard, "2026-07-01", "2026-07-14", []string{"no-such-media"}); !errors.Is(err, ErrCalendarUnknownMedia) {
 		t.Errorf("Create with unknown media = %v, want ErrCalendarUnknownMedia", err)
 	}
 	if err := repo.Delete("no-such-id"); !errors.Is(err, ErrCalendarNotFound) {
 		t.Errorf("Delete unknown = %v, want ErrCalendarNotFound", err)
 	}
-	if err := repo.Activate("no-such-id"); !errors.Is(err, ErrCalendarNotFound) {
-		t.Errorf("Activate unknown = %v, want ErrCalendarNotFound", err)
-	}
-	if _, err := repo.Update("no-such-id", "X", "2026-07-01", "2026-07-14", nil); !errors.Is(err, ErrCalendarNotFound) {
+	if _, err := repo.Update("no-such-id", "X", CalendarTypeStandard, "2026-07-01", "2026-07-14", nil); !errors.Is(err, ErrCalendarNotFound) {
 		t.Errorf("Update unknown = %v, want ErrCalendarNotFound", err)
 	}
 }
@@ -195,7 +211,7 @@ func TestCalendarRepositoryContent(t *testing.T) {
 	}
 
 	if _, err := db.CalendarRepository.Update(
-		calendarID, calendars[0].Name, calendars[0].StartDate, calendars[0].EndDate,
+		calendarID, calendars[0].Name, calendars[0].Type, calendars[0].StartDate, calendars[0].EndDate,
 		[]string{first.ID, second.ID},
 	); err != nil {
 		t.Fatalf("Update pool: %v", err)

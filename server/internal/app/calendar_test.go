@@ -112,9 +112,9 @@ func insertTestMedia(
 	return item
 }
 
-// activateCalendar creates a calendar with the given pool and makes it
-// the active one.
-func activateCalendar(
+// createCalendar creates a calendar with the given pool; content
+// resolution addresses it by ID, so nothing activates it.
+func createCalendar(
 	t *testing.T,
 	db *database.Database,
 	name, start, end string,
@@ -122,13 +122,11 @@ func activateCalendar(
 ) database.Calendar {
 	t.Helper()
 
-	calendar, err := db.CalendarRepository.Create(name, start, end, pool)
+	calendar, err := db.CalendarRepository.Create(
+		name, database.CalendarTypeStandard, start, end, pool,
+	)
 	if err != nil {
 		t.Fatalf("creating calendar %q: %v", name, err)
-	}
-
-	if err := db.CalendarRepository.Activate(calendar.ID); err != nil {
-		t.Fatalf("activating calendar %q: %v", name, err)
 	}
 
 	return calendar
@@ -157,7 +155,7 @@ func TestCalendarPinnedEntryWins(t *testing.T) {
 	pinned := insertTestMedia(t, db, "pinned.jpg", 320, 240)
 	other := insertTestMedia(t, db, "other.jpg", 320, 240)
 
-	calendar := activateCalendar(
+	calendar := createCalendar(
 		t, db, "Winter Advent", "2025-12-01", "2025-12-24",
 		[]string{other.ID},
 	)
@@ -177,7 +175,7 @@ func TestCalendarPinnedEntryWins(t *testing.T) {
 
 	now := time.Date(2025, 12, 7, 7, 0, 0, 0, time.UTC)
 
-	content, err := service.DayContent(context.Background(), now)
+	content, err := service.DayContent(context.Background(), calendar.ID, now)
 	if err != nil {
 		t.Fatalf("day content: %v", err)
 	}
@@ -196,6 +194,7 @@ func TestCalendarPinnedEntryWins(t *testing.T) {
 
 	wordsOnly, err := service.DayContent(
 		context.Background(),
+		calendar.ID,
 		time.Date(2025, 12, 8, 7, 0, 0, 0, time.UTC),
 	)
 	if err != nil {
@@ -220,14 +219,14 @@ func TestCalendarDrawnAssignmentRecordedOnce(t *testing.T) {
 	a := insertTestMedia(t, db, "a.jpg", 320, 240)
 	b := insertTestMedia(t, db, "b.jpg", 320, 240)
 
-	calendar := activateCalendar(
+	calendar := createCalendar(
 		t, db, "Winter Advent", "2025-12-01", "2025-12-24",
 		[]string{a.ID, b.ID},
 	)
 
 	now := time.Date(2025, 12, 3, 7, 0, 0, 0, time.UTC)
 
-	content, err := service.DayContent(context.Background(), now)
+	content, err := service.DayContent(context.Background(), calendar.ID, now)
 	if err != nil {
 		t.Fatalf("day content: %v", err)
 	}
@@ -252,7 +251,7 @@ func TestCalendarDrawnAssignmentRecordedOnce(t *testing.T) {
 		db.MediaRepository,
 	)
 
-	again, err := reread.DayContent(context.Background(), now)
+	again, err := reread.DayContent(context.Background(), calendar.ID, now)
 	if err != nil {
 		t.Fatalf("re-read day content: %v", err)
 	}
@@ -284,14 +283,14 @@ func TestCalendarDrawsNeverRepeat(t *testing.T) {
 		pool = append(pool, item.ID)
 	}
 
-	calendar := activateCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", pool)
+	calendar := createCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", pool)
 
 	drawn := map[string]bool{}
 
 	for day := 1; day <= 3; day++ {
 		now := time.Date(2025, 12, day, 7, 0, 0, 0, time.UTC)
 
-		if _, err := service.DayContent(context.Background(), now); err != nil {
+		if _, err := service.DayContent(context.Background(), calendar.ID, now); err != nil {
 			t.Fatalf("day %d: %v", day, err)
 		}
 	}
@@ -320,10 +319,11 @@ func TestCalendarPoolExhaustedResolvesWithoutContent(t *testing.T) {
 
 	only := insertTestMedia(t, db, "only.jpg", 320, 240)
 
-	activateCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{only.ID})
+	calendar := createCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{only.ID})
 
 	first, err := service.DayContent(
 		context.Background(),
+		calendar.ID,
 		time.Date(2025, 12, 1, 7, 0, 0, 0, time.UTC),
 	)
 	if err != nil {
@@ -336,6 +336,7 @@ func TestCalendarPoolExhaustedResolvesWithoutContent(t *testing.T) {
 
 	second, err := service.DayContent(
 		context.Background(),
+		calendar.ID,
 		time.Date(2025, 12, 2, 7, 0, 0, 0, time.UTC),
 	)
 	if err != nil {
@@ -352,7 +353,7 @@ func TestCalendarOutsideRangeResolvesWithoutContent(t *testing.T) {
 
 	only := insertTestMedia(t, db, "a.jpg", 320, 240)
 
-	activateCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{only.ID})
+	calendar := createCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{only.ID})
 
 	tests := []time.Time{
 		time.Date(2025, 7, 4, 7, 0, 0, 0, time.UTC),
@@ -361,7 +362,7 @@ func TestCalendarOutsideRangeResolvesWithoutContent(t *testing.T) {
 	}
 
 	for _, now := range tests {
-		content, err := service.DayContent(context.Background(), now)
+		content, err := service.DayContent(context.Background(), calendar.ID, now)
 		if err != nil {
 			t.Fatalf("day content %s: %v", now, err)
 		}
@@ -372,22 +373,18 @@ func TestCalendarOutsideRangeResolvesWithoutContent(t *testing.T) {
 	}
 }
 
-// DayContent follows the active calendar: activation moves both the
-// content and the range that gates it.
-func TestCalendarDayContentFollowsActivation(t *testing.T) {
+// DayContent follows the calendar it addresses: the same service
+// resolves each addressed calendar by ID, its range gating the content,
+// and an empty or unknown reference resolves to no content.
+func TestCalendarDayContentResolvesAgainstAddressedCalendar(t *testing.T) {
 	service, db := contentCalendarService(t)
 
-	north := activateCalendar(
+	north := createCalendar(
 		t, db, "North", "2025-12-01", "2025-12-24", nil,
 	)
-	south := activateCalendar(
+	south := createCalendar(
 		t, db, "South", "2026-01-01", "2026-01-31", nil,
 	)
-
-	// North is active first, then swapped for South.
-	if err := db.CalendarRepository.Activate(north.ID); err != nil {
-		t.Fatalf("activating north: %v", err)
-	}
 
 	if err := db.CalendarRepository.SetEntry(
 		north.ID, "2025-12-07", "", "north pole",
@@ -403,7 +400,7 @@ func TestCalendarDayContentFollowsActivation(t *testing.T) {
 
 	december := time.Date(2025, 12, 7, 7, 0, 0, 0, time.UTC)
 
-	content, err := service.DayContent(context.Background(), december)
+	content, err := service.DayContent(context.Background(), north.ID, december)
 	if err != nil {
 		t.Fatalf("north day content: %v", err)
 	}
@@ -412,12 +409,8 @@ func TestCalendarDayContentFollowsActivation(t *testing.T) {
 		t.Fatalf("north day content = %+v, want the north entry", content)
 	}
 
-	if err := db.CalendarRepository.Activate(south.ID); err != nil {
-		t.Fatalf("activating south: %v", err)
-	}
-
-	// The same December date now falls outside South's range.
-	content, err = service.DayContent(context.Background(), december)
+	// The same December date falls outside South's range.
+	content, err = service.DayContent(context.Background(), south.ID, december)
 	if err != nil {
 		t.Fatalf("south day content: %v", err)
 	}
@@ -428,13 +421,32 @@ func TestCalendarDayContentFollowsActivation(t *testing.T) {
 
 	january := time.Date(2026, 1, 15, 7, 0, 0, 0, time.UTC)
 
-	content, err = service.DayContent(context.Background(), january)
+	content, err = service.DayContent(context.Background(), south.ID, january)
 	if err != nil {
 		t.Fatalf("south january content: %v", err)
 	}
 
 	if content == nil || content.Message != "south pole" {
 		t.Fatalf("south january content = %+v, want the south entry", content)
+	}
+
+	// An empty or unknown reference resolves to no content.
+	content, err = service.DayContent(context.Background(), "", january)
+	if err != nil {
+		t.Fatalf("unaddressed day content: %v", err)
+	}
+
+	if content != nil {
+		t.Fatalf("expected no content without an addressed calendar, got %+v", content)
+	}
+
+	content, err = service.DayContent(context.Background(), "no-such-id", january)
+	if err != nil {
+		t.Fatalf("unknown-reference day content: %v", err)
+	}
+
+	if content != nil {
+		t.Fatalf("expected no content under an unknown reference, got %+v", content)
 	}
 }
 
@@ -443,11 +455,11 @@ func TestCalendarNormalisesImages(t *testing.T) {
 
 	item := insertTestMedia(t, db, "wide.jpg", 640, 360)
 
-	activateCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{item.ID})
+	calendar := createCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{item.ID})
 
 	now := time.Date(2025, 12, 9, 7, 0, 0, 0, time.UTC)
 
-	content, err := service.DayContent(context.Background(), now)
+	content, err := service.DayContent(context.Background(), calendar.ID, now)
 	if err != nil {
 		t.Fatalf("day content: %v", err)
 	}
@@ -475,11 +487,11 @@ func TestCalendarNormalisationLetterboxesPortraitImages(t *testing.T) {
 
 	item := insertTestMedia(t, db, "portrait.jpg", 300, 400)
 
-	activateCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{item.ID})
+	calendar := createCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{item.ID})
 
 	now := time.Date(2025, 12, 9, 7, 0, 0, 0, time.UTC)
 
-	content, err := service.DayContent(context.Background(), now)
+	content, err := service.DayContent(context.Background(), calendar.ID, now)
 	if err != nil {
 		t.Fatalf("day content: %v", err)
 	}
@@ -531,12 +543,12 @@ func abs(value int) int {
 func TestCalendarGridStyleByMonth(t *testing.T) {
 	service := NewCalendarService(t.TempDir())
 
-	january := service.gridData(time.Date(2026, 1, 14, 7, 0, 0, 0, time.UTC))
+	january := service.gridData("", time.Date(2026, 1, 14, 7, 0, 0, 0, time.UTC))
 	if january.Style != display.CalendarGridMonth {
 		t.Errorf("january style = %v, want month", january.Style)
 	}
 
-	december := service.gridData(time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC))
+	december := service.gridData("", time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC))
 	if december.Style != display.CalendarGridDoors {
 		t.Errorf("december style = %v, want doors", december.Style)
 	}
@@ -549,14 +561,14 @@ func TestCalendarGridDoorsInsideCalendarRange(t *testing.T) {
 
 	item := insertTestMedia(t, db, "hot chocolate.jpeg", 400, 300)
 
-	activateCalendar(
+	calendar := createCalendar(
 		t, db, "Winter", "2026-11-20", "2026-12-27",
 		[]string{item.ID},
 	)
 
 	november := time.Date(2026, 11, 30, 7, 0, 0, 0, time.UTC)
 
-	content, err := service.DayContent(context.Background(), november)
+	content, err := service.DayContent(context.Background(), calendar.ID, november)
 	if err != nil {
 		t.Fatalf("november day content: %v", err)
 	}
@@ -565,7 +577,7 @@ func TestCalendarGridDoorsInsideCalendarRange(t *testing.T) {
 		t.Fatal("expected content inside the calendar's range")
 	}
 
-	if grid := service.gridData(november); grid.Style != display.CalendarGridDoors {
+	if grid := service.gridData(calendar.ID, november); grid.Style != display.CalendarGridDoors {
 		t.Fatalf("november grid style = %v, want doors inside the range", grid.Style)
 	}
 }
@@ -623,18 +635,17 @@ func renderRevealFrame(
 	return img
 }
 
-// The reveal panel renders the active calendar's content through the
-// unchanged board code path: a full still render 25s into the step (past
-// the two refresh ticks that settle the reveal onto its content frame)
-// carries the active calendar's pinned entry image. A styling-only
-// service at the same moment renders the no-content fallback instead, so
-// the difference is the content store the reworked service resolves.
-func TestRevealPanelRendersActiveCalendarContent(t *testing.T) {
+// A board render addresses no calendar, so the reveal panel renders the
+// no-content fallback even when a calendar row carries content: the
+// content only reaches the frame through a render that addresses the
+// calendar. The styling-only control at the same moment renders the same
+// fallback, so the two frames must agree.
+func TestRevealPanelRendersNoContentWithoutAddressedCalendar(t *testing.T) {
 	service, db := contentCalendarService(t)
 
 	pinned := insertTestMedia(t, db, "pinned.jpg", 320, 240)
 
-	calendar := activateCalendar(
+	calendar := createCalendar(
 		t, db, "Winter Advent", "2025-12-01", "2025-12-24", nil,
 	)
 
@@ -653,21 +664,6 @@ func TestRevealPanelRendersActiveCalendarContent(t *testing.T) {
 
 	frame := renderRevealFrame(t, service, timeline, start, render)
 
-	// The board centre sits inside the contain-fit entry image, above the
-	// caption bar. The entry image is a warm gradient with a constant
-	// blue channel of 90, which must survive to the rendered frame.
-	r32, g32, b32, _ := frame.At(display.BoardWidth/2, display.BoardHeight/2).RGBA()
-	r, g, b := int(r32>>8), int(g32>>8), int(b32>>8)
-
-	if abs(b-90) > 20 || r <= b {
-		t.Fatalf(
-			"frame centre = %d,%d,%d; the active calendar's entry image did not reach the reveal frame",
-			r,
-			g,
-			b,
-		)
-	}
-
 	control := renderRevealFrame(
 		t,
 		NewCalendarService(t.TempDir()),
@@ -676,8 +672,10 @@ func TestRevealPanelRendersActiveCalendarContent(t *testing.T) {
 		render,
 	)
 
-	if imageFingerprint(control) == imageFingerprint(frame) {
-		t.Fatal("the content-backed render matches the no-content fallback")
+	if imageFingerprint(control) != imageFingerprint(frame) {
+		t.Fatal(
+			"the content-backed service rendered content through an unaddressed board render",
+		)
 	}
 }
 
@@ -728,7 +726,7 @@ themes:
 		t.Fatalf("june style = %v, want plain outside the active range", june.Style)
 	}
 
-	grid := service.GridView(time.Date(2025, 12, 14, 7, 0, 13, 0, time.UTC))
+	grid := service.GridView("", time.Date(2025, 12, 14, 7, 0, 13, 0, time.UTC))
 	if grid.Phase <= 0 {
 		t.Fatalf("grid view phase = %v, want a wall-clock decoration phase", grid.Phase)
 	}

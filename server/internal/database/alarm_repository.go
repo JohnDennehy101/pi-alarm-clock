@@ -36,26 +36,27 @@ const alarmColumns = `id, name, time, enabled, days, date,
 			chromecast_enabled, chromecast_device_id,
 			chromecast_display_offset, chromecast_display_duration,
 			board_timeline, board_timeline_preset, board_intro, board_intro_duration,
+			chromecast_calendar_id,
 			created_at, updated_at`
 
 // alarmValues encodes the JSON columns and nullable scalars for
-// INSERT/UPDATE. The board preset reference and intro duration store
-// NULL when unset, matching the shapes migrations 000009 and 000010
-// leave behind.
-func alarmValues(a *alarm.Alarm) (days string, lightIDs string, plugIDs string, date any, colourTemperature any, boardTimelinePreset any, boardIntroDuration any, err error) {
+// INSERT/UPDATE. The board preset reference, intro duration, and the
+// calendar reference store NULL when unset, matching the shapes
+// migrations 000009, 000010, and 000012 leave behind.
+func alarmValues(a *alarm.Alarm) (days string, lightIDs string, plugIDs string, date any, colourTemperature any, boardTimelinePreset any, boardIntroDuration any, calendarID any, err error) {
 	daysRaw, err := json.Marshal(a.Days)
 	if err != nil {
-		return "", "", "", nil, nil, nil, nil, fmt.Errorf("encoding alarm days: %w", err)
+		return "", "", "", nil, nil, nil, nil, nil, fmt.Errorf("encoding alarm days: %w", err)
 	}
 
 	lightIDsRaw, err := json.Marshal(a.Hue.LightIDs)
 	if err != nil {
-		return "", "", "", nil, nil, nil, nil, fmt.Errorf("encoding Hue light IDs: %w", err)
+		return "", "", "", nil, nil, nil, nil, nil, fmt.Errorf("encoding Hue light IDs: %w", err)
 	}
 
 	plugIDsRaw, err := json.Marshal(a.Kasa.PlugIDs)
 	if err != nil {
-		return "", "", "", nil, nil, nil, nil, fmt.Errorf("encoding Kasa plug IDs: %w", err)
+		return "", "", "", nil, nil, nil, nil, nil, fmt.Errorf("encoding Kasa plug IDs: %w", err)
 	}
 
 	if a.Date != nil {
@@ -72,8 +73,14 @@ func alarmValues(a *alarm.Alarm) (days string, lightIDs string, plugIDs string, 
 	if a.Chromecast.BoardIntroDuration != nil {
 		boardIntroDuration = *a.Chromecast.BoardIntroDuration
 	}
+	// Trim to match the calendar lookup's IDs, so a padded reference
+	// cannot reach the foreign key and fail with an opaque constraint
+	// error.
+	if trimmed := strings.TrimSpace(a.Chromecast.CalendarID); trimmed != "" {
+		calendarID = trimmed
+	}
 
-	return string(daysRaw), string(lightIDsRaw), string(plugIDsRaw), date, colourTemperature, boardTimelinePreset, boardIntroDuration, nil
+	return string(daysRaw), string(lightIDsRaw), string(plugIDsRaw), date, colourTemperature, boardTimelinePreset, boardIntroDuration, calendarID, nil
 }
 
 func (r *AlarmRepository) Create(
@@ -87,7 +94,7 @@ func (r *AlarmRepository) Create(
 		return fmt.Errorf("generating alarm ID: %w", err)
 	}
 
-	days, lightIDs, plugIDs, date, colourTemperature, boardTimelinePreset, boardIntroDuration, err := alarmValues(a)
+	days, lightIDs, plugIDs, date, colourTemperature, boardTimelinePreset, boardIntroDuration, calendarID, err := alarmValues(a)
 	if err != nil {
 		return err
 	}
@@ -107,6 +114,7 @@ func (r *AlarmRepository) Create(
 			chromecast_enabled, chromecast_device_id,
 			chromecast_display_offset, chromecast_display_duration,
 			board_timeline, board_timeline_preset, board_intro, board_intro_duration,
+			chromecast_calendar_id,
 			created_at, updated_at
 		)
 		VALUES (
@@ -122,7 +130,7 @@ func (r *AlarmRepository) Create(
 			?, ?,
 			?, ?,
 			?, ?,
-			?, ?, ?, ?, ?, ?
+			?, ?, ?, ?, ?, ?, ?
 		)
 	`,
 		id,
@@ -160,6 +168,7 @@ func (r *AlarmRepository) Create(
 		boardTimelinePreset,
 		a.Chromecast.BoardIntro,
 		boardIntroDuration,
+		calendarID,
 		now.Format(time.RFC3339Nano),
 		now.Format(time.RFC3339Nano),
 	)
@@ -226,7 +235,7 @@ func (r *AlarmRepository) Update(
 	ctx context.Context,
 	a *alarm.Alarm,
 ) error {
-	days, lightIDs, plugIDs, date, colourTemperature, boardTimelinePreset, boardIntroDuration, err := alarmValues(a)
+	days, lightIDs, plugIDs, date, colourTemperature, boardTimelinePreset, boardIntroDuration, calendarID, err := alarmValues(a)
 	if err != nil {
 		return err
 	}
@@ -270,6 +279,7 @@ func (r *AlarmRepository) Update(
 			board_timeline_preset = ?,
 			board_intro = ?,
 			board_intro_duration = ?,
+			chromecast_calendar_id = ?,
 			updated_at = ?
 		WHERE id = ?
 	`,
@@ -307,6 +317,7 @@ func (r *AlarmRepository) Update(
 		boardTimelinePreset,
 		a.Chromecast.BoardIntro,
 		boardIntroDuration,
+		calendarID,
 		now.Format(time.RFC3339Nano),
 		a.ID,
 	)
@@ -374,6 +385,7 @@ func scanAlarm(row rowScanner) (*alarm.Alarm, error) {
 		colourTemperature   sql.NullInt64
 		boardTimelinePreset sql.NullString
 		boardIntroDuration  sql.NullInt64
+		calendarID          sql.NullString
 		createdAt           string
 		updatedAt           string
 	)
@@ -414,6 +426,7 @@ func scanAlarm(row rowScanner) (*alarm.Alarm, error) {
 		&boardTimelinePreset,
 		&a.Chromecast.BoardIntro,
 		&boardIntroDuration,
+		&calendarID,
 		&createdAt,
 		&updatedAt,
 	)
@@ -452,6 +465,10 @@ func scanAlarm(row rowScanner) (*alarm.Alarm, error) {
 	if boardIntroDuration.Valid {
 		duration := int(boardIntroDuration.Int64)
 		a.Chromecast.BoardIntroDuration = &duration
+	}
+
+	if calendarID.Valid {
+		a.Chromecast.CalendarID = calendarID.String
 	}
 
 	a.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)

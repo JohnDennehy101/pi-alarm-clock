@@ -86,7 +86,6 @@ type calendarItem struct {
 	Name      string          `json:"name"`
 	StartDate string          `json:"startDate"`
 	EndDate   string          `json:"endDate"`
-	Active    bool            `json:"active"`
 	Summary   calendarSummary `json:"summary"`
 }
 
@@ -128,14 +127,14 @@ func TestCalendarListAPI(t *testing.T) {
 
 	listing := calendarListGET(t, handler)
 
-	// The import leaves one active Advent calendar with empty content.
+	// The import leaves one Advent calendar with empty content.
 	if len(listing.Items) != 1 {
 		t.Fatalf("items = %d, want the imported Advent calendar: %+v", len(listing.Items), listing.Items)
 	}
 
 	advent := listing.Items[0]
-	if advent.Name != "Advent" || !advent.Active {
-		t.Errorf("imported calendar = %+v, want an active Advent", advent)
+	if advent.Name != "Advent" {
+		t.Errorf("imported calendar = %+v, want Advent", advent)
 	}
 
 	if advent.StartDate == "" || advent.EndDate == "" {
@@ -153,7 +152,7 @@ func TestCalendarCRUDAPI(t *testing.T) {
 	item := insertCalendarTestMedia(t, db, "santa.jpg")
 
 	rec := calendarRequest(t, handler, http.MethodPost, "/api/v1/calendars", fmt.Sprintf(
-		`{"name":"Summer","startDate":"2026-07-01","endDate":"2026-07-14","pool":[%q]}`, item.ID,
+		`{"name":"Summer","type":"standard","startDate":"2026-07-01","endDate":"2026-07-14","pool":[%q]}`, item.ID,
 	))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d: %s", rec.Code, rec.Body)
@@ -172,16 +171,13 @@ func TestCalendarCRUDAPI(t *testing.T) {
 		t.Errorf("created calendar range = %s..%s", created.StartDate, created.EndDate)
 	}
 
-	if created.Active {
-		t.Error("created calendar reports active, want inactive")
-	}
-
 	if created.Summary.PoolItems != 1 {
 		t.Errorf("created calendar summary = %+v, want one pool item", created.Summary)
 	}
 
 	rec = calendarRequest(t, handler, http.MethodPut, "/api/v1/calendars/"+created.ID, `{
 		"name":"Summer Vacation",
+		"type":"standard",
 		"startDate":"2026-08-01",
 		"endDate":"2026-08-15",
 		"pool":[]
@@ -218,8 +214,8 @@ func TestCalendarCRUDAPI(t *testing.T) {
 		t.Fatalf("listing lacks Summer Vacation: %+v", listing.Items)
 	}
 
-	if summer.ID != created.ID || summer.Active {
-		t.Errorf("Summer Vacation = %+v, want the updated inactive calendar", summer)
+	if summer.ID != created.ID {
+		t.Errorf("Summer Vacation = %+v, want the updated calendar", summer)
 	}
 }
 
@@ -228,7 +224,6 @@ type calendarDetailResponse struct {
 	Name      string   `json:"name"`
 	StartDate string   `json:"startDate"`
 	EndDate   string   `json:"endDate"`
-	Active    bool     `json:"active"`
 	Pool      []string `json:"pool"`
 }
 
@@ -239,7 +234,7 @@ func TestCalendarGetAPI(t *testing.T) {
 	second := insertCalendarTestMedia(t, db, "reindeer.jpg")
 
 	rec := calendarRequest(t, handler, http.MethodPost, "/api/v1/calendars", fmt.Sprintf(
-		`{"name":"Summer","startDate":"2026-07-01","endDate":"2026-07-14","pool":[%q,%q]}`,
+		`{"name":"Summer","type":"standard","startDate":"2026-07-01","endDate":"2026-07-14","pool":[%q,%q]}`,
 		second.ID, first.ID,
 	))
 	if rec.Code != http.StatusCreated {
@@ -267,10 +262,6 @@ func TestCalendarGetAPI(t *testing.T) {
 
 	if detail.StartDate != "2026-07-01" || detail.EndDate != "2026-07-14" {
 		t.Errorf("detail range = %s..%s", detail.StartDate, detail.EndDate)
-	}
-
-	if detail.Active {
-		t.Error("detail reports active, want inactive")
 	}
 
 	if len(detail.Pool) != 2 || detail.Pool[0] != second.ID || detail.Pool[1] != first.ID {
@@ -305,37 +296,43 @@ func TestCalendarValidationAPI(t *testing.T) {
 		{
 			"empty name",
 			http.MethodPost, "/api/v1/calendars",
-			`{"name":"  ","startDate":"2026-07-01","endDate":"2026-07-14"}`,
+			`{"name":"  ","type":"standard","startDate":"2026-07-01","endDate":"2026-07-14"}`,
 			http.StatusBadRequest, "name",
+		},
+		{
+			"unknown type",
+			http.MethodPost, "/api/v1/calendars",
+			`{"name":"Summer","type":"bogus","startDate":"2026-07-01","endDate":"2026-07-14"}`,
+			http.StatusBadRequest, "type",
 		},
 		{
 			"inverted range",
 			http.MethodPost, "/api/v1/calendars",
-			`{"name":"Summer","startDate":"2026-07-14","endDate":"2026-07-01"}`,
+			`{"name":"Summer","type":"standard","startDate":"2026-07-14","endDate":"2026-07-01"}`,
 			http.StatusBadRequest, "endDate",
 		},
 		{
 			"unknown pool media",
 			http.MethodPost, "/api/v1/calendars",
-			fmt.Sprintf(`{"name":"Summer","startDate":"2026-07-01","endDate":"2026-07-14","pool":[%q,"missing"]}`, item.ID),
+			fmt.Sprintf(`{"name":"Summer","type":"standard","startDate":"2026-07-01","endDate":"2026-07-14","pool":[%q,"missing"]}`, item.ID),
 			http.StatusBadRequest, "pool",
 		},
 		{
 			"bad start date",
 			http.MethodPost, "/api/v1/calendars",
-			`{"name":"Summer","startDate":"not-a-date","endDate":"2026-07-14"}`,
+			`{"name":"Summer","type":"standard","startDate":"not-a-date","endDate":"2026-07-14"}`,
 			http.StatusBadRequest, "startDate",
 		},
 		{
 			"taken name",
 			http.MethodPost, "/api/v1/calendars",
-			`{"name":"Advent","startDate":"2026-07-01","endDate":"2026-07-14"}`,
+			`{"name":"Advent","type":"standard","startDate":"2026-07-01","endDate":"2026-07-14"}`,
 			http.StatusConflict, "name",
 		},
 		{
 			"update unknown calendar",
 			http.MethodPut, "/api/v1/calendars/no-such-id",
-			`{"name":"Summer","startDate":"2026-07-01","endDate":"2026-07-14"}`,
+			`{"name":"Summer","type":"standard","startDate":"2026-07-01","endDate":"2026-07-14"}`,
 			http.StatusNotFound, "",
 		},
 		{
@@ -380,66 +377,26 @@ func TestCalendarValidationAPI(t *testing.T) {
 	}
 }
 
-func TestCalendarActivationAPI(t *testing.T) {
-	handler, db := newCalendarTestAPI(t)
-
-	summer, err := db.CalendarRepository.Create("Summer", "2026-07-01", "2026-07-14", nil)
-	if err != nil {
-		t.Fatalf("Create Summer: %v", err)
-	}
-
-	rec := calendarRequest(t, handler, http.MethodPost, "/api/v1/calendars/"+summer.ID+"/activate", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("activate = %d: %s", rec.Code, rec.Body)
-	}
-
-	var activated calendarListResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &activated); err != nil {
-		t.Fatalf("activate parse: %v", err)
-	}
-
-	for _, calendar := range activated.Items {
-		wantActive := calendar.ID == summer.ID
-		if calendar.Active != wantActive {
-			t.Errorf("%s active = %v, want %v", calendar.Name, calendar.Active, wantActive)
-		}
-	}
-
-	// The acknowledged activation is what the list reports.
-	listing := calendarListGET(t, handler)
-	for _, calendar := range listing.Items {
-		wantActive := calendar.ID == summer.ID
-		if calendar.Active != wantActive {
-			t.Errorf("list: %s active = %v, want %v", calendar.Name, calendar.Active, wantActive)
-		}
-	}
-}
-
 func TestCalendarDeleteAPI(t *testing.T) {
 	handler, db := newCalendarTestAPI(t)
 
 	listing := calendarListGET(t, handler)
-	if len(listing.Items) != 1 || !listing.Items[0].Active {
-		t.Fatalf("listing = %+v, want one active Advent calendar", listing.Items)
+	if len(listing.Items) != 1 {
+		t.Fatalf("listing = %+v, want the imported Advent calendar", listing.Items)
 	}
 
 	adventID := listing.Items[0].ID
 
-	rec := calendarRequest(t, handler, http.MethodDelete, "/api/v1/calendars/"+adventID, "")
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("delete active = %d: %s", rec.Code, rec.Body)
-	}
-
 	item := insertCalendarTestMedia(t, db, "santa.jpg")
 
-	summer, err := db.CalendarRepository.Create("Summer", "2026-07-01", "2026-07-14", []string{item.ID})
+	summer, err := db.CalendarRepository.Create("Summer", "standard", "2026-07-01", "2026-07-14", []string{item.ID})
 	if err != nil {
 		t.Fatalf("Create Summer: %v", err)
 	}
 
-	rec = calendarRequest(t, handler, http.MethodDelete, "/api/v1/calendars/"+summer.ID, "")
+	rec := calendarRequest(t, handler, http.MethodDelete, "/api/v1/calendars/"+summer.ID, "")
 	if rec.Code != http.StatusNoContent {
-		t.Fatalf("delete inactive = %d: %s", rec.Code, rec.Body)
+		t.Fatalf("delete = %d: %s", rec.Code, rec.Body)
 	}
 
 	listing = calendarListGET(t, handler)
@@ -468,12 +425,12 @@ func TestCalendarContentAPI(t *testing.T) {
 	itemA := insertCalendarTestMedia(t, db, "a.jpg")
 	itemB := insertCalendarTestMedia(t, db, "b.jpg")
 
-	calendarA, err := db.CalendarRepository.Create("A", "2025-12-01", "2025-12-24", []string{itemA.ID})
+	calendarA, err := db.CalendarRepository.Create("A", "standard", "2025-12-01", "2025-12-24", []string{itemA.ID})
 	if err != nil {
 		t.Fatalf("Create A: %v", err)
 	}
 
-	calendarB, err := db.CalendarRepository.Create("B", "2025-12-01", "2025-12-24", []string{itemB.ID})
+	calendarB, err := db.CalendarRepository.Create("B", "standard", "2025-12-01", "2025-12-24", []string{itemB.ID})
 	if err != nil {
 		t.Fatalf("Create B: %v", err)
 	}
