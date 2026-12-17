@@ -24,47 +24,47 @@ func TestNextOccurrence(t *testing.T) {
 	pastDate := time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)
 
 	tests := []struct {
-		name      string
-		alarm     alarm.Alarm
-		now       time.Time
-		wantTime  time.Time
-		wantOK    bool
+		name     string
+		alarm    alarm.Alarm
+		now      time.Time
+		wantTime time.Time
+		wantOK   bool
 	}{
 		{
-			name:    "disabled alarm never fires",
-			alarm:   alarm.Alarm{Enabled: false, Time: "07:00"},
-			now:     wedNoon,
-			wantOK:  false,
+			name:   "disabled alarm never fires",
+			alarm:  alarm.Alarm{Enabled: false, Time: "07:00"},
+			now:    wedNoon,
+			wantOK: false,
 		},
 		{
-			name:    "nil location never fires",
-			alarm:   alarm.Alarm{Enabled: true, Time: "07:00"},
-			now:     wedNoon,
-			wantOK:  false,
+			name:   "nil location never fires",
+			alarm:  alarm.Alarm{Enabled: true, Time: "07:00"},
+			now:    wedNoon,
+			wantOK: false,
 		},
 		{
-			name:    "invalid time hour out of range",
-			alarm:   alarm.Alarm{Enabled: true, Time: "25:00"},
-			now:     wedNoon,
-			wantOK:  false,
+			name:   "invalid time hour out of range",
+			alarm:  alarm.Alarm{Enabled: true, Time: "25:00"},
+			now:    wedNoon,
+			wantOK: false,
 		},
 		{
-			name:    "invalid time missing minutes component",
-			alarm:   alarm.Alarm{Enabled: true, Time: "7"},
-			now:     wedNoon,
-			wantOK:  false,
+			name:   "invalid time missing minutes component",
+			alarm:  alarm.Alarm{Enabled: true, Time: "7"},
+			now:    wedNoon,
+			wantOK: false,
 		},
 		{
-			name:    "invalid time empty string",
-			alarm:   alarm.Alarm{Enabled: true, Time: ""},
-			now:     wedNoon,
-			wantOK:  false,
+			name:   "invalid time empty string",
+			alarm:  alarm.Alarm{Enabled: true, Time: ""},
+			now:    wedNoon,
+			wantOK: false,
 		},
 		{
-			name:    "invalid time minute out of range",
-			alarm:   alarm.Alarm{Enabled: true, Time: "07:60"},
-			now:     wedNoon,
-			wantOK:  false,
+			name:   "invalid time minute out of range",
+			alarm:  alarm.Alarm{Enabled: true, Time: "07:60"},
+			now:    wedNoon,
+			wantOK: false,
 		},
 		{
 			name: "date in the past never fires",
