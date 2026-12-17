@@ -93,6 +93,21 @@ const _timeline = BoardTimelineResponse(
   availableViews: ['weather'],
 );
 
+/// A timeline whose server hands preview URLs: the offered views
+/// (weather, bus.map) each carry one, so a composed segment looks
+/// its preview up by view name.
+const _previewTimeline = BoardTimelineResponse(
+  views: {},
+  presets: [],
+  order: ['weather'],
+  intro: [],
+  availableViews: ['weather', 'bus.map'],
+  viewPreviews: {
+    'weather': 'http://board.local:8080/display/board.png?panel=weather',
+    'bus.map': 'http://board.local:8080/display/board.png?panel=bus-map',
+  },
+);
+
 /// The timeline the server acknowledges after a preset is applied or
 /// created: the preset list carries the preset and the server names
 /// it as active.
@@ -118,6 +133,35 @@ void main() {
     expect(controller.timeline, same(_timeline));
     expect(controller.error, isNull);
     expect(controller.isLoading, isFalse);
+  });
+
+  test('viewPreviews carries a preview URL per view once loaded', () async {
+    final api = _FakeBoardApi(timeline: _previewTimeline);
+    final controller = BoardController(api);
+
+    // No timeline yet, so no preview URLs.
+    expect(controller.viewPreviews, isEmpty);
+
+    await controller.load();
+
+    expect(
+      controller.viewPreviews['weather'],
+      'http://board.local:8080/display/board.png?panel=weather',
+    );
+    // A composed bus.map segment looks its preview up the same way.
+    expect(
+      controller.viewPreviews['bus.map'],
+      'http://board.local:8080/display/board.png?panel=bus-map',
+    );
+  });
+
+  test('a timeline without preview URLs leaves viewPreviews empty', () async {
+    final api = _FakeBoardApi(timeline: _timeline);
+    final controller = BoardController(api);
+
+    await controller.load();
+
+    expect(controller.viewPreviews, isEmpty);
   });
 
   test('a failed load records the error without a timeline', () async {

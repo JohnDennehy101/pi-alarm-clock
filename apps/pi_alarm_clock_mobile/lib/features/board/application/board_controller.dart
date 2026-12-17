@@ -27,6 +27,12 @@ class BoardController extends ChangeNotifier {
 
   BoardTimelineResponse? get timeline => _timeline;
 
+  /// Each offered view's preview URL for a live render of its board
+  /// panel, empty until a timeline lands or when the server has no
+  /// media base URL. Keyed by view name, so composed segments look
+  /// their preview up the same way.
+  Map<String, String> get viewPreviews => _timeline?.viewPreviews ?? const {};
+
   bool get isLoading => _isLoading;
 
   /// The last load error, if any.

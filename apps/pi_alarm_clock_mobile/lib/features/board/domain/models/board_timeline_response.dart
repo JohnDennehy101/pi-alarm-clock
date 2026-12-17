@@ -11,6 +11,7 @@ class BoardTimelineResponse {
     required this.intro,
     required this.availableViews,
     this.activePreset = '',
+    this.viewPreviews = const {},
   });
 
   /// Per-view timing settings, keyed by view name.
@@ -25,6 +26,11 @@ class BoardTimelineResponse {
 
   /// Every view name the server knows how to render.
   final List<String> availableViews;
+
+  /// Each view's preview URL for a live render of its board panel,
+  /// keyed by view name. Empty when the server has no media base
+  /// URL to build preview URLs from.
+  final Map<String, String> viewPreviews;
 
   /// The name of the last applied preset, or empty when the live
   /// timeline matches no preset.
@@ -45,6 +51,11 @@ class BoardTimelineResponse {
       intro: (json['intro'] as List<dynamic>).cast<String>(),
       availableViews: (json['availableViews'] as List<dynamic>).cast<String>(),
       activePreset: json['activePreset'] as String? ?? '',
+      viewPreviews:
+          (json['viewPreviews'] as Map<String, dynamic>?)?.map(
+            (name, url) => MapEntry(name, url as String),
+          ) ??
+          const {},
     );
   }
 }

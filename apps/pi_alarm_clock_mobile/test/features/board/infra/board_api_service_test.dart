@@ -125,6 +125,11 @@ const _timelineJson = {
   'order': ['weather', 'bus'],
   'intro': ['Good morning'],
   'availableViews': ['weather', 'bus', 'schedule'],
+  'viewPreviews': {
+    'weather': 'http://board.local:8080/display/board.png?panel=weather',
+    'bus': 'http://board.local:8080/display/board.png?panel=schedule',
+    'schedule': 'http://board.local:8080/display/board.png?panel=schedule',
+  },
   'activePreset': 'morning',
 };
 
@@ -150,8 +155,28 @@ void main() {
         expect(result.intro, ['Good morning']);
         expect(result.availableViews, contains('schedule'));
         expect(result.activePreset, 'morning');
+        // The preview map parses alongside availableViews, one URL
+        // per offered view.
+        expect(result.viewPreviews.keys.toSet(), result.availableViews.toSet());
+        expect(
+          result.viewPreviews['bus'],
+          'http://board.local:8080/display/board.png?panel=schedule',
+        );
       },
     );
+
+    test('a timeline without viewPreviews parses as empty', () async {
+      final json = Map<String, dynamic>.from(_timelineJson)
+        ..remove('viewPreviews');
+      final api = _RecordingApiClient(body: json);
+      final service = BoardApiService(api);
+
+      final result = await service.getTimeline();
+
+      expect(result.viewPreviews, isEmpty);
+      // The view catalog itself is untouched by the missing map.
+      expect(result.availableViews, ['weather', 'bus', 'schedule']);
+    });
 
     test('a timeline without activePreset parses as empty', () async {
       final json = Map<String, dynamic>.from(_timelineJson)

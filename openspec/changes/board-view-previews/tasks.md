@@ -18,7 +18,7 @@
 
 ## 2. Mobile: builder previews
 
-- [ ] 2.1 Parse `viewPreviews` in the board timeline response model
+- [x] 2.1 Parse `viewPreviews` in the board timeline response model
       and expose each view's preview URL to the board controller and
       preset builder. Verify with model and API service tests
       (`test/features/board/infra/board_api_service_test.dart` and
