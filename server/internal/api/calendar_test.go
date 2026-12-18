@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,7 +16,10 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 )
 
-func newCalendarTestAPI(t *testing.T) (http.Handler, *database.Database) {
+// newCalendarTestAPI builds the calendar routes over a fresh database
+// and returns its handler, database, and data directory (the board
+// service caches its clips under <dataDir>/boards).
+func newCalendarTestAPI(t *testing.T) (http.Handler, *database.Database, string) {
 	t.Helper()
 
 	dataDir := t.TempDir()
@@ -51,7 +55,7 @@ func newCalendarTestAPI(t *testing.T) (http.Handler, *database.Database) {
 	mux := http.NewServeMux()
 	a.registerCalendarRoutes(mux)
 
-	return mux, db
+	return mux, db, dataDir
 }
 
 func calendarRequest(
@@ -130,7 +134,7 @@ func calendarListGET(t *testing.T, handler http.Handler) calendarListResponse {
 }
 
 func TestCalendarListAPI(t *testing.T) {
-	handler, _ := newCalendarTestAPI(t)
+	handler, _, _ := newCalendarTestAPI(t)
 
 	listing := calendarListGET(t, handler)
 
@@ -163,7 +167,7 @@ func TestCalendarListAPI(t *testing.T) {
 }
 
 func TestCalendarCRUDAPI(t *testing.T) {
-	handler, db := newCalendarTestAPI(t)
+	handler, db, _ := newCalendarTestAPI(t)
 
 	item := insertCalendarTestMedia(t, db, "santa.jpg")
 
@@ -254,7 +258,7 @@ type calendarDetailResponse struct {
 }
 
 func TestCalendarGetAPI(t *testing.T) {
-	handler, db := newCalendarTestAPI(t)
+	handler, db, _ := newCalendarTestAPI(t)
 
 	first := insertCalendarTestMedia(t, db, "santa.jpg")
 	second := insertCalendarTestMedia(t, db, "reindeer.jpg")
@@ -309,7 +313,7 @@ func TestCalendarGetAPI(t *testing.T) {
 }
 
 func TestCalendarValidationAPI(t *testing.T) {
-	handler, db := newCalendarTestAPI(t)
+	handler, db, _ := newCalendarTestAPI(t)
 
 	listing := calendarListGET(t, handler)
 	if len(listing.Items) == 0 {
@@ -423,7 +427,7 @@ func TestCalendarValidationAPI(t *testing.T) {
 // id and name in both the list and the get view. No view emits the
 // removed active flag.
 func TestCalendarTypeAndAlarmAssociationsAPI(t *testing.T) {
-	handler, db := newCalendarTestAPI(t)
+	handler, db, _ := newCalendarTestAPI(t)
 
 	rec := calendarRequest(t, handler, http.MethodPost, "/api/v1/calendars", `{"name":"Winter","type":"advent","startDate":"2026-12-01","endDate":"2026-12-24"}`)
 	if rec.Code != http.StatusCreated {
@@ -504,7 +508,7 @@ func assertNoActiveFlag(t *testing.T, body string) {
 }
 
 func TestCalendarDeleteAPI(t *testing.T) {
-	handler, db := newCalendarTestAPI(t)
+	handler, db, _ := newCalendarTestAPI(t)
 
 	listing := calendarListGET(t, handler)
 	if len(listing.Items) != 1 {
@@ -582,7 +586,7 @@ func TestCalendarDeleteAPI(t *testing.T) {
 }
 
 func TestCalendarContentAPI(t *testing.T) {
-	handler, db := newCalendarTestAPI(t)
+	handler, db, _ := newCalendarTestAPI(t)
 
 	itemA := insertCalendarTestMedia(t, db, "a.jpg")
 	itemB := insertCalendarTestMedia(t, db, "b.jpg")
@@ -694,7 +698,7 @@ func TestCalendarContentAPI(t *testing.T) {
 // no entry or assignment, without recording it; a pinned entry, a
 // recorded assignment, and an out-of-range date carry no would-draw.
 func TestCalendarDayWouldDrawAPI(t *testing.T) {
-	handler, db := newCalendarTestAPI(t)
+	handler, db, _ := newCalendarTestAPI(t)
 
 	itemA := insertCalendarTestMedia(t, db, "a.jpg")
 	itemB := insertCalendarTestMedia(t, db, "b.jpg")
@@ -775,7 +779,7 @@ func TestCalendarDayWouldDrawAPI(t *testing.T) {
 // without recording anything: the recorded assignments stay untouched,
 // and an unknown calendar answers 404.
 func TestCalendarRandomProposalsAPI(t *testing.T) {
-	handler, db := newCalendarTestAPI(t)
+	handler, db, _ := newCalendarTestAPI(t)
 
 	itemA := insertCalendarTestMedia(t, db, "a.jpg")
 	itemB := insertCalendarTestMedia(t, db, "b.jpg")
@@ -899,7 +903,7 @@ func calendarAssignmentsGET(t *testing.T, handler http.Handler, calendarID strin
 }
 
 func TestCalendarVideoStatusAPI(t *testing.T) {
-	handler, _ := newCalendarTestAPI(t)
+	handler, _, _ := newCalendarTestAPI(t)
 
 	listing := calendarListGET(t, handler)
 	if len(listing.Items) == 0 {
@@ -931,8 +935,74 @@ func TestCalendarVideoStatusAPI(t *testing.T) {
 	}
 }
 
+func TestCalendarVideoStatusAnswersCachedAlarmCastClip(t *testing.T) {
+	handler, _, dataDir := newCalendarTestAPI(t)
+
+	listing := calendarListGET(t, handler)
+	if len(listing.Items) == 0 {
+		t.Fatal("listing is empty, want the imported Advent calendar")
+	}
+
+	base := "/api/v1/calendars/" + listing.Items[0].ID +
+		"/video/status?panel=calendar.reveal&date=2025-12-14"
+
+	// The missing status reports the preview key; the alarm's cast clip
+	// is the same key without the preview marker.
+	rec := calendarRequest(t, handler, http.MethodGet, base, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+
+	var status struct {
+		State string `json:"state"`
+		URL   string `json:"url"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatalf("status parse: %v", err)
+	}
+
+	if status.State != "missing" {
+		t.Fatalf("status = %+v, want missing before any clip is cached", status)
+	}
+
+	key := strings.TrimSuffix(strings.TrimPrefix(status.URL, "/videos/"), ".mp4")
+	if !strings.HasPrefix(key, "preview-") {
+		t.Fatalf("key = %q, want the preview marker", key)
+	}
+
+	castKey := strings.TrimPrefix(key, "preview-")
+
+	// Seed the cached clip the alarm's board cast rendered for this
+	// calendar, panel, and date.
+	videoDir := filepath.Join(dataDir, "boards", "videos")
+	if err := os.MkdirAll(videoDir, 0o755); err != nil {
+		t.Fatalf("video dir: %v", err)
+	}
+
+	if err := os.WriteFile(
+		filepath.Join(videoDir, castKey+".mp4"), []byte("fake mp4"), 0o644,
+	); err != nil {
+		t.Fatalf("seeding cast clip: %v", err)
+	}
+
+	// The cast-namespaced clip answers ready with its own URL, without
+	// encoding a preview clip.
+	rec = calendarRequest(t, handler, http.MethodGet, base, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatalf("status parse: %v", err)
+	}
+
+	if status.State != "ready" || status.URL != "/videos/"+castKey+".mp4" {
+		t.Fatalf("status = %+v, want ready with the alarm cast's clip URL", status)
+	}
+}
+
 func TestCalendarVideoEndpointsValidateTarget(t *testing.T) {
-	handler, _ := newCalendarTestAPI(t)
+	handler, _, _ := newCalendarTestAPI(t)
 
 	listing := calendarListGET(t, handler)
 	if len(listing.Items) == 0 {
@@ -962,7 +1032,7 @@ func TestCalendarVideoEndpointsValidateTarget(t *testing.T) {
 }
 
 func TestCalendarVideoEndpointsUnknownCalendar(t *testing.T) {
-	handler, _ := newCalendarTestAPI(t)
+	handler, _, _ := newCalendarTestAPI(t)
 
 	tests := []struct {
 		name   string
@@ -983,7 +1053,7 @@ func TestCalendarVideoEndpointsUnknownCalendar(t *testing.T) {
 }
 
 func TestCalendarVideoLegacyRoutesRemoved(t *testing.T) {
-	handler, _ := newCalendarTestAPI(t)
+	handler, _, _ := newCalendarTestAPI(t)
 
 	tests := []struct {
 		name   string
@@ -1004,7 +1074,7 @@ func TestCalendarVideoLegacyRoutesRemoved(t *testing.T) {
 }
 
 func TestCalendarAPIInvalidJSON(t *testing.T) {
-	handler, _ := newCalendarTestAPI(t)
+	handler, _, _ := newCalendarTestAPI(t)
 
 	listing := calendarListGET(t, handler)
 	if len(listing.Items) == 0 {
@@ -1042,7 +1112,7 @@ func TestCalendarAPIInvalidJSON(t *testing.T) {
 }
 
 func TestCalendarVideoRenderStartsAsynchronously(t *testing.T) {
-	handler, _ := newCalendarTestAPI(t)
+	handler, _, _ := newCalendarTestAPI(t)
 
 	listing := calendarListGET(t, handler)
 	if len(listing.Items) == 0 {

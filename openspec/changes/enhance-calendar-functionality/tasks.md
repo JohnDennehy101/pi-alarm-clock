@@ -142,7 +142,7 @@
       trigger of the in-flight clip answers the encoding status
       rather than double-encoding, and an encode started by a
       render survives its request ending
-- [ ] 2.5.3 Rework the status resolution: the status state derives
+- [x] 2.5.3 Rework the status resolution: the status state derives
       from the in-memory in-flight set as well as the cache files,
       resolves its target in the cast namespace first — a cached
       clip the alarm's board cast rendered for the same calendar,

@@ -304,6 +304,17 @@ func (v *videoStore) beginEncode(key string) (func(success bool), error) {
 	}, nil
 }
 
+// encodeState reports the store's encode state for a key: inFlight is
+// true while the key is claimed in the single-flight set, and the
+// failure state (consecutive failures, and the disabled latch) explains
+// why a clip that is neither cached nor encoding will not appear.
+func (v *videoStore) encodeState(key string) (inFlight bool, failures int, unavailable bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	return v.encoding[key], v.failures, v.unavailable
+}
+
 // acquirePrewarmSlot blocks until this background encode may run or the
 // context ends.
 func (v *videoStore) acquirePrewarmSlot(ctx context.Context) error {

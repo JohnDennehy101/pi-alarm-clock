@@ -914,6 +914,127 @@ func TestSecondPreviewRenderTriggerJoinsTheInFlightEncode(t *testing.T) {
 	}
 }
 
+func TestVideoPreviewStatusAnswersCachedAlarmCastClip(t *testing.T) {
+	board, _, _, calendar := contentVideoBoardService(t)
+
+	timeline := previewTimeline(t, board)
+	start := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	// The alarm cast renders and caches the clip for this calendar,
+	// panel, and moment. Its recording draw is recorded, so the status
+	// call's transient resolution agrees on the content and derives the
+	// same cast key.
+	castURL, err := board.BoardVideoURLForTimeline(context.Background(), BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   start,
+		Timeline:     timeline,
+		CalendarID:   calendar.ID,
+	})
+	if err != nil {
+		t.Fatalf("cast render: %v", err)
+	}
+
+	status, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, start)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+
+	if status["state"] != "ready" {
+		t.Fatalf("status = %+v, want ready from the cached alarm-cast clip", status)
+	}
+
+	if status["url"] != castURL {
+		t.Fatalf("url = %v, want the alarm cast's clip URL %q", status["url"], castURL)
+	}
+
+	if strings.Contains(castURL, "/videos/preview-") {
+		t.Fatalf("url = %v, want the cast namespace", status["url"])
+	}
+
+	// The cached clip needs no encode, and the ready clip is fetchable:
+	// its URL resolves to the cached file.
+	if encoder := board.video.encoder.(*fakeStoryboardEncoder); encoder.invocations() != 1 {
+		t.Fatalf("encodes = %d, want 1: the cached cast clip must not re-encode", encoder.invocations())
+	}
+
+	clipPath := strings.TrimPrefix(castURL, "http://boards.local/display/boards/")
+	if _, err := os.Stat(filepath.Join(board.boardsRoot, clipPath)); err != nil {
+		t.Fatalf("cached clip %s: %v", clipPath, err)
+	}
+}
+
+func TestVideoPreviewStatusReportsEncodingFromInFlightSet(t *testing.T) {
+	board, _, _, calendar := contentVideoBoardService(t)
+
+	gated := &gatedStoryboardEncoder{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	board.video.encoder = gated
+
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	if _, err := board.StartPreviewVideoRender(
+		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+	); err != nil {
+		t.Fatalf("start preview render: %v", err)
+	}
+
+	<-gated.entered
+
+	// The encode is claimed in the single-flight set but has written no
+	// cache file yet: the status reports encoding from the in-memory set.
+	status, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+
+	if status["state"] != "encoding" {
+		t.Fatalf("status = %+v, want encoding from the in-flight set", status)
+	}
+
+	close(gated.release)
+}
+
+func TestVideoPreviewStatusReportsFailedEncode(t *testing.T) {
+	board, _, _, calendar := contentVideoBoardService(t)
+	board.video.encoder = failingEncoder{}
+
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	render := func() {
+		if _, err := board.RenderPreviewVideo(
+			context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+		); err == nil {
+			t.Fatal("expected the failing encoder to error")
+		}
+	}
+
+	render()
+
+	status, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+
+	if status["state"] != "failed" {
+		t.Fatalf("status = %+v, want failed after one encode failure", status)
+	}
+
+	// The threshold trips the encoder's self-disable: the status reports
+	// unavailable rather than a failed clip that will never appear.
+	render()
+
+	status, err = board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+
+	if status["state"] != "unavailable" {
+		t.Fatalf("status = %+v, want unavailable after the failure threshold", status)
+	}
+}
+
 func TestPreviewRenderEncodeOutlivesItsRequest(t *testing.T) {
 	board, _, _, calendar := contentVideoBoardService(t)
 

@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
@@ -156,8 +157,11 @@ func (b *BoardService) StartPreviewVideoRender(
 	return status, nil
 }
 
-// VideoPreviewStatus reports the cache state of the addressed
-// calendar's workbench clip for one panel at the given moment.
+// VideoPreviewStatus reports the state of the addressed calendar's
+// clip for one panel at the given moment, resolving the target in the
+// cast namespace first: a cached clip the alarm's board cast rendered
+// answers ready with its URL, so the morning's render stays viewable
+// after its alarm has ended.
 func (b *BoardService) VideoPreviewStatus(
 	calendarID string,
 	panel display.Panel,
@@ -180,9 +184,16 @@ func (b *BoardService) VideoPreviewStatus(
 	return b.previewStatusFor(panel, at, key), nil
 }
 
-// previewStatusFor builds the workbench clip's status object for a
-// resolved cache key: ready when the clip is cached, encoding while a
-// .tmp marks an encode in flight, missing otherwise.
+// previewStatusFor builds the clip's status object for a resolved
+// preview cache key. The target resolves in the cast namespace first:
+// a cached clip the alarm's board cast rendered for the same calendar,
+// panel, and date answers ready with its URL — the cast cache retains
+// clips for 24 hours, so the morning's render stays viewable after its
+// alarm — and only when none exists does the status describe the
+// preview clip. The preview clip's state derives from the cache files
+// as well as the store's in-flight set, and gains failed/unavailable
+// from the encoder's failure state so a failed encode no longer reads
+// as missing.
 func (b *BoardService) previewStatusFor(
 	panel display.Panel,
 	at time.Time,
@@ -193,19 +204,40 @@ func (b *BoardService) previewStatusFor(
 	baseURL := b.baseURL
 	b.mu.Unlock()
 
-	target := filepath.Join(boardsRoot, "videos", key+".mp4")
-
 	status := map[string]any{
 		"panel": panel.String(),
 		"date":  at.Format("2006-01-02"),
-		"url":   videoURL(baseURL, key),
 	}
+
+	// The cast's recording content read and the transient read agree
+	// whenever the cast recorded the day's draw, which a cached cast
+	// clip implies — so the cast key is the preview key without its
+	// marker.
+	castKey := strings.TrimPrefix(key, "preview-")
+
+	castTarget := filepath.Join(boardsRoot, "videos", castKey+".mp4")
+	if fileExists(castTarget) {
+		status["state"] = "ready"
+		status["url"] = videoURL(baseURL, castKey)
+
+		return status
+	}
+
+	target := filepath.Join(boardsRoot, "videos", key+".mp4")
+
+	status["url"] = videoURL(baseURL, key)
+
+	inFlight, failures, unavailable := b.video.encodeState(key)
 
 	switch {
 	case fileExists(target):
 		status["state"] = "ready"
-	case fileExists(target + ".tmp"):
+	case inFlight || fileExists(target+".tmp"):
 		status["state"] = "encoding"
+	case unavailable:
+		status["state"] = "unavailable"
+	case failures > 0:
+		status["state"] = "failed"
 	default:
 		status["state"] = "missing"
 	}
