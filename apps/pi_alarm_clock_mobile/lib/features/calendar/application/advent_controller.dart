@@ -287,10 +287,14 @@ class AdventController extends ChangeNotifier {
   /// failing status poll stop the polling and record their error;
   /// the render itself runs server-side either way.
   Future<void> renderVideo({String? panel, String? date}) async {
+    final calendarId = this.calendarId;
+
+    if (calendarId == null) return;
+
     _cancelVideoPoll();
 
     try {
-      await _calendarApi.renderVideo(panel: panel, date: date);
+      await _calendarApi.renderVideo(calendarId, panel: panel, date: date);
       _videoError = null;
     } catch (error) {
       _videoError = error;
@@ -335,10 +339,15 @@ class AdventController extends ChangeNotifier {
   /// polling it while the server is still encoding. A status that
   /// says nothing is rendering leaves the video state untouched.
   Future<void> _adoptInFlightRender() async {
+    final calendarId = this.calendarId;
+
+    if (calendarId == null) return;
+
     CalendarVideoStatus status;
 
     try {
       status = await _calendarApi.getVideoStatus(
+        calendarId,
         panel: _videoPanel,
         date: _videoDate,
       );
@@ -369,8 +378,13 @@ class AdventController extends ChangeNotifier {
   Future<void> _pollVideoStatus() async {
     final generation = ++_videoPollGeneration;
 
+    final calendarId = this.calendarId;
+
+    if (calendarId == null) return;
+
     try {
       final status = await _calendarApi.getVideoStatus(
+        calendarId,
         panel: _videoPanel,
         date: _videoDate,
       );

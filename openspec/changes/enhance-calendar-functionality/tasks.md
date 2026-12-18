@@ -316,7 +316,7 @@
 
 ## 7. Mobile: video render workbench
 
-- [ ] 7.1.1 Rework the render models and API service for the
+- [x] 7.1.1 Rework the render models and API service for the
       calendar-scoped render: the render call targets the
       addressed calendar with panel and date parameters and
       expects the immediate status answer, the status parse covers

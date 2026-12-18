@@ -570,82 +570,158 @@ void main() {
   });
 
   group('CalendarApiService video calls', () {
-    test('renderVideo without parameters POSTs the bare render path', () async {
+    test('renderVideo POSTs the addressed calendar\'s render path and parses '
+        'the immediate status', () async {
       final api = _RecordingApiClient(
+        statusCode: 202,
         body: {
           'panel': 'calendar.reveal',
+          'date': '2025-12-24',
           'url': 'https://server/videos/a.mp4',
+          'state': 'encoding',
         },
       );
       final service = CalendarApiService(api);
 
-      final result = await service.renderVideo();
+      final result = await service.renderVideo('advent-1');
 
       expect(api.requests, [
         const _RecordedRequest(
           'POST',
-          '/api/v1/calendar/video/render',
+          '/api/v1/calendars/advent-1/video/render',
           <String, dynamic>{},
-          timeout: Duration(minutes: 10),
         ),
       ]);
-      expect(result, isNotNull);
-      expect(result!.panel, 'calendar.reveal');
+      expect(result.panel, 'calendar.reveal');
+      expect(result.date, '2025-12-24');
       expect(result.url, 'https://server/videos/a.mp4');
-    });
-
-    test('renderVideo returns null on a 202 warming-up answer', () async {
-      final api = _RecordingApiClient(
-        body: {'error': 'video is warming up: encode in flight'},
-        statusCode: 202,
-      );
-      final service = CalendarApiService(api);
-
-      expect(await service.renderVideo(), isNull);
+      expect(result.state, 'encoding');
     });
 
     test('renderVideo appends the panel and date query parameters', () async {
       final api = _RecordingApiClient(
+        statusCode: 202,
         body: {
           'panel': 'calendar.countdown',
+          'date': '2025-12-24',
           'url': 'https://server/videos/b.mp4',
+          'state': 'encoding',
         },
       );
       final service = CalendarApiService(api);
 
       await service.renderVideo(
+        'advent-1',
         panel: 'calendar.countdown',
         date: '2025-12-24',
       );
 
       expect(
         api.requests.single.endpoint,
-        '/api/v1/calendar/video/render?panel=calendar.countdown&date=2025-12-24',
+        '/api/v1/calendars/advent-1/video/render'
+        '?panel=calendar.countdown&date=2025-12-24',
       );
     });
 
-    test(
-      'getVideoStatus calls GET .../video/status and parses the state',
-      () async {
+    test('getVideoStatus calls GET the addressed calendar\'s video/status '
+        'and parses the state', () async {
+      final api = _RecordingApiClient(
+        body: {
+          'panel': 'calendar.reveal',
+          'date': '2025-12-24',
+          'url': 'https://server/videos/a.mp4',
+          'state': 'encoding',
+        },
+      );
+      final service = CalendarApiService(api);
+
+      final result = await service.getVideoStatus(
+        'advent-1',
+        date: '2025-12-24',
+      );
+
+      expect(
+        api.requests.single.endpoint,
+        '/api/v1/calendars/advent-1/video/status?date=2025-12-24',
+      );
+      expect(result.panel, 'calendar.reveal');
+      expect(result.date, '2025-12-24');
+      expect(result.state, 'encoding');
+    });
+
+    test('getVideoStatus parses every clip state', () async {
+      for (final state in const [
+        'missing',
+        'encoding',
+        'ready',
+        'failed',
+        'unavailable',
+      ]) {
         final api = _RecordingApiClient(
           body: {
             'panel': 'calendar.reveal',
             'date': '2025-12-24',
             'url': 'https://server/videos/a.mp4',
-            'state': 'encoding',
+            'state': state,
           },
         );
         final service = CalendarApiService(api);
 
-        final result = await service.getVideoStatus(date: '2025-12-24');
+        final result = await service.getVideoStatus('advent-1');
+
+        expect(result.state, state);
+      }
+    });
+
+    test('castVideo POSTs the addressed calendar\'s cast path carrying the '
+        'panel and date', () async {
+      final api = _RecordingApiClient(
+        body: {
+          'message': 'Clip cast to Chromecast',
+          'deviceId': 'group:chromecast',
+          'url': 'https://server/videos/a.mp4',
+        },
+      );
+      final service = CalendarApiService(api);
+
+      await service.castVideo(
+        'advent-1',
+        panel: 'calendar.countdown',
+        date: '2025-12-24',
+      );
+
+      expect(api.requests, [
+        const _RecordedRequest(
+          'POST',
+          '/api/v1/calendars/advent-1/video/cast'
+              '?panel=calendar.countdown&date=2025-12-24',
+          <String, dynamic>{},
+        ),
+      ]);
+    });
+
+    test(
+      'a cast refusal throws carrying the server\'s not-ready explanation',
+      () async {
+        const refusal = 'the clip is encoding; only a ready clip can be cast';
+        final api = _RecordingApiClient(
+          body: '{"error":"$refusal"}',
+          statusCode: 409,
+        );
+        final service = CalendarApiService(api);
 
         expect(
-          api.requests.single.endpoint,
-          '/api/v1/calendar/video/status?date=2025-12-24',
+          service.castVideo('advent-1'),
+          throwsA(
+            isA<ServerErrorException>()
+                .having(
+                  (error) => error.message.toString(),
+                  'message',
+                  contains(refusal),
+                )
+                .having((error) => error.serverError, 'serverError', refusal),
+          ),
         );
-        expect(result.panel, 'calendar.reveal');
-        expect(result.date, '2025-12-24');
-        expect(result.state, 'encoding');
       },
     );
   });

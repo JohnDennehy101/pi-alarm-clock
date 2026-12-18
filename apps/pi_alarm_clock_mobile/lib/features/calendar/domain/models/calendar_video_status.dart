@@ -1,5 +1,5 @@
-/// The answer of `GET /api/v1/calendar/video/status`: the cache
-/// state of one panel's clip for one date.
+/// The answer of the calendar video status endpoint: the cache
+/// state of the addressed calendar's clip for one panel and date.
 class CalendarVideoStatus {
   const CalendarVideoStatus({
     required this.panel,
@@ -15,7 +15,8 @@ class CalendarVideoStatus {
 
   final String url;
 
-  /// The clip's cache state: "missing", "encoding", or "ready".
+  /// The clip's cache state: "missing", "encoding", "ready",
+  /// "failed", or "unavailable".
   final String state;
 
   factory CalendarVideoStatus.fromJson(Map<String, dynamic> json) {

@@ -3,7 +3,6 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_d
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_draft.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_entry.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_info.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_render.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
 
 /// Typed calls for the server's calendar endpoints: the calendar
@@ -65,12 +64,29 @@ abstract interface class CalendarApi {
   /// server's refusal.
   Future<List<CalendarAssignment>> proposeRandomAssignments(String calendarId);
 
-  /// Trigger the video render for one calendar panel, defaulting to
-  /// the reveal panel. Returns null when the server answers that the
-  /// clip is already encoding; the status endpoint reports progress
-  /// either way.
-  Future<CalendarVideoRender?> renderVideo({String? panel, String? date});
+  /// Trigger the addressed calendar's clip render for one panel and
+  /// date. The encode runs server-side on a detached context and the
+  /// call answers immediately with the clip's status; the status
+  /// endpoint reports progress from there.
+  Future<CalendarVideoStatus> renderVideo(
+    String calendarId, {
+    String? panel,
+    String? date,
+  });
 
-  /// The cache state of one panel's clip, for polling a render.
-  Future<CalendarVideoStatus> getVideoStatus({String? panel, String? date});
+  /// The cache state of the addressed calendar's clip for one panel
+  /// and date, for polling a render. Resolves in the cast namespace
+  /// first, so a clip an alarm's board cast already rendered answers
+  /// ready.
+  Future<CalendarVideoStatus> getVideoStatus(
+    String calendarId, {
+    String? panel,
+    String? date,
+  });
+
+  /// Cast the addressed calendar's finished clip for one panel and
+  /// date to the paired Chromecast device. Only a ready clip casts:
+  /// a clip that is encoding, failed, or missing throws carrying the
+  /// server's refusal.
+  Future<void> castVideo(String calendarId, {String? panel, String? date});
 }

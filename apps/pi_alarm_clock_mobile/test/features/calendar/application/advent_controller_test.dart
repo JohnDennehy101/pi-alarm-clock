@@ -8,7 +8,6 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_d
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_draft.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_entry.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_info.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_render.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
 
 /// Fake [CalendarApi] for the advent view's content calls: the
@@ -75,7 +74,11 @@ class _FakeCalendarApi implements CalendarApi {
   }
 
   @override
-  Future<CalendarVideoStatus> getVideoStatus({String? panel, String? date}) {
+  Future<CalendarVideoStatus> getVideoStatus(
+    String calendarId, {
+    String? panel,
+    String? date,
+  }) {
     return Future.value(
       const CalendarVideoStatus(
         panel: 'reveal',
@@ -84,6 +87,11 @@ class _FakeCalendarApi implements CalendarApi {
         state: 'missing',
       ),
     );
+  }
+
+  @override
+  Future<void> castVideo(String calendarId, {String? panel, String? date}) {
+    throw UnimplementedError();
   }
 
   // Endpoints a test does not exercise throw UnimplementedError().
@@ -128,7 +136,11 @@ class _FakeCalendarApi implements CalendarApi {
   }
 
   @override
-  Future<CalendarVideoRender?> renderVideo({String? panel, String? date}) {
+  Future<CalendarVideoStatus> renderVideo(
+    String calendarId, {
+    String? panel,
+    String? date,
+  }) {
     throw UnimplementedError();
   }
 }

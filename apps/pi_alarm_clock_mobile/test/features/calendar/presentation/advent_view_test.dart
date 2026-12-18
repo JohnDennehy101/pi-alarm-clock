@@ -15,7 +15,6 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_d
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_draft.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_entry.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_info.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_render.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/media_item.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/advent_view_screen.dart';
@@ -265,18 +264,31 @@ class _FakeCalendarApi implements CalendarApi {
   }
 
   @override
-  Future<CalendarVideoRender?> renderVideo({String? panel, String? date}) {
+  Future<CalendarVideoStatus> renderVideo(
+    String calendarId, {
+    String? panel,
+    String? date,
+  }) {
     videoRenderCalls++;
 
     if (videoRenderError != null) return Future.error(videoRenderError!);
 
     return Future.value(
-      CalendarVideoRender(panel: 'calendar.reveal', url: 'https://server/v/1'),
+      const CalendarVideoStatus(
+        panel: 'calendar.reveal',
+        date: '2025-12-24',
+        url: 'https://server/v/1',
+        state: 'encoding',
+      ),
     );
   }
 
   @override
-  Future<CalendarVideoStatus> getVideoStatus({String? panel, String? date}) {
+  Future<CalendarVideoStatus> getVideoStatus(
+    String calendarId, {
+    String? panel,
+    String? date,
+  }) {
     videoStatusCalls++;
 
     if (videoStatusError != null) return Future.error(videoStatusError!);
@@ -297,6 +309,10 @@ class _FakeCalendarApi implements CalendarApi {
 
     return Future.value(videoStatuses[index]);
   }
+
+  @override
+  Future<void> castVideo(String calendarId, {String? panel, String? date}) =>
+      throw UnimplementedError();
 
   /// The listing the calendar list serves; the navigation tests
   /// swap in a standard calendar to reach its per-date view.

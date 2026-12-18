@@ -16,7 +16,6 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_d
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_draft.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_entry.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_info.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_render.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 import 'package:provider/provider.dart';
@@ -146,11 +145,21 @@ class _FakeCalendarApi implements CalendarApi {
   ) => throw UnimplementedError();
 
   @override
-  Future<CalendarVideoRender?> renderVideo({String? panel, String? date}) =>
-      throw UnimplementedError();
+  Future<CalendarVideoStatus> renderVideo(
+    String calendarId, {
+    String? panel,
+    String? date,
+  }) => throw UnimplementedError();
 
   @override
-  Future<CalendarVideoStatus> getVideoStatus({String? panel, String? date}) =>
+  Future<CalendarVideoStatus> getVideoStatus(
+    String calendarId, {
+    String? panel,
+    String? date,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> castVideo(String calendarId, {String? panel, String? date}) =>
       throw UnimplementedError();
 }
 

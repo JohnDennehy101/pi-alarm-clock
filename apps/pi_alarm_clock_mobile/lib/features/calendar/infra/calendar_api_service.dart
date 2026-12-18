@@ -7,7 +7,6 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_d
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_draft.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_entry.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_info.dart';
-import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_render.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
 import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
@@ -133,44 +132,59 @@ class CalendarApiService implements CalendarApi {
   }
 
   @override
-  Future<CalendarVideoRender?> renderVideo({
+  Future<CalendarVideoStatus> renderVideo(
+    String calendarId, {
     String? panel,
     String? date,
   }) async {
-    // The server encodes the clip inside this request, which takes far
-    // longer than the client's default request timeout.
+    // The encode runs on a context detached from the request, so the
+    // server answers 202 with the clip's status immediately instead
+    // of holding the request for the encode.
     final response = await _apiClient.post(
-      _withQuery('/api/v1/calendar/video/render', {
+      _withQuery('${_calendarPath(calendarId)}/video/render', {
         'panel': panel,
         'date': date,
       }),
       {},
-      timeout: const Duration(minutes: 10),
     );
 
-    // While another encode of the same clip is in flight the server
-    // answers 202 with a plain error object instead of the render
-    // result; the status endpoint reports the progress.
-    if (response.statusCode == 202) {
-      return null;
-    }
-
-    return CalendarVideoRender.fromJson(_parseObject(response));
+    return CalendarVideoStatus.fromJson(_parseObject(response));
   }
 
   @override
-  Future<CalendarVideoStatus> getVideoStatus({
+  Future<CalendarVideoStatus> getVideoStatus(
+    String calendarId, {
     String? panel,
     String? date,
   }) async {
     final response = await _apiClient.get(
-      _withQuery('/api/v1/calendar/video/status', {
+      _withQuery('${_calendarPath(calendarId)}/video/status', {
         'panel': panel,
         'date': date,
       }),
     );
 
     return CalendarVideoStatus.fromJson(_parseObject(response));
+  }
+
+  @override
+  Future<void> castVideo(
+    String calendarId, {
+    String? panel,
+    String? date,
+  }) async {
+    final response = await _apiClient.post(
+      _withQuery('${_calendarPath(calendarId)}/video/cast', {
+        'panel': panel,
+        'date': date,
+      }),
+      {},
+    );
+
+    // Only a ready clip casts; an encoding, failed, or missing clip
+    // answers 409 naming the state, which _ensureOk carries on the
+    // thrown exception.
+    _ensureOk(response);
   }
 
   String _calendarPath(String id) {
