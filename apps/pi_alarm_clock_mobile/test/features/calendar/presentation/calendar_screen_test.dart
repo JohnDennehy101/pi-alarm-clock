@@ -20,15 +20,18 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 import 'package:provider/provider.dart';
 
+/// An advent calendar referenced by one alarm's board cast.
 const _advent = CalendarInfo(
   id: 'advent',
-  name: 'Advent',
+  name: 'Christmas',
   type: 'advent',
   startDate: '2025-12-01',
   endDate: '2025-12-24',
   summary: CalendarContentSummary(poolItems: 24, entries: 2, assignments: 20),
+  alarms: [CalendarAlarmRef(id: 'morning', name: 'Morning')],
 );
 
+/// A standard calendar no alarm references.
 const _summer = CalendarInfo(
   id: 'summer',
   name: 'Summer',
@@ -38,11 +41,25 @@ const _summer = CalendarInfo(
   summary: CalendarContentSummary(poolItems: 0, entries: 0, assignments: 0),
 );
 
+/// A standard calendar several alarms reference.
+const _winter = CalendarInfo(
+  id: 'winter',
+  name: 'Winter',
+  type: 'standard',
+  startDate: '2026-12-01',
+  endDate: '2026-12-31',
+  summary: CalendarContentSummary(poolItems: 31, entries: 0, assignments: 0),
+  alarms: [
+    CalendarAlarmRef(id: 'noon', name: 'Noon'),
+    CalendarAlarmRef(id: 'evening', name: 'Evening'),
+  ],
+);
+
 /// Fake [CalendarApi] for the calendar list: the listing it answers
 /// with, and the delete dispatch with an optional refusal. Every
 /// other endpoint is unimplemented.
 class _FakeCalendarApi implements CalendarApi {
-  List<CalendarInfo> calendars = [_advent, _summer];
+  List<CalendarInfo> calendars = [_advent, _summer, _winter];
 
   /// When set, the load's answer is held until the completer
   /// completes, so a test can observe the screen's loading state.
@@ -248,12 +265,70 @@ void main() {
     expect(find.text('Calendar'), findsOneWidget);
 
     // Each tile shows its name, range, and content summary.
-    expect(_section('Advent'), findsOneWidget);
+    expect(_section('Christmas'), findsOneWidget);
     expect(_section('Summer'), findsOneWidget);
+    expect(_section('Winter'), findsOneWidget);
     expect(find.text('2025-12-01 → 2025-12-24'), findsOneWidget);
     expect(find.text('2026-06-01 → 2026-08-31'), findsOneWidget);
     expect(
       find.text('24 pool items · 2 entries · 20 assignments'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('each tile shows its type', (tester) async {
+    await _pumpScreen(tester, _FakeCalendarApi());
+
+    expect(
+      find.descendant(of: _section('Christmas'), matching: find.text('Advent')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: _section('Summer'), matching: find.text('Standard')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: _section('Winter'), matching: find.text('Standard')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('no tile carries an activation action or active badge', (
+    tester,
+  ) async {
+    await _pumpScreen(tester, _FakeCalendarApi());
+
+    // The active-calendar designation is gone: no tile marks one
+    // calendar active and no action activates it.
+    expect(find.text('Active'), findsNothing);
+    expect(find.byTooltip('Activate'), findsNothing);
+  });
+
+  testWidgets('the association covers no, one, and several alarms', (
+    tester,
+  ) async {
+    await _pumpScreen(tester, _FakeCalendarApi());
+
+    // No referencing alarm, one alarm's name, and a count.
+    expect(
+      find.descendant(
+        of: _section('Summer'),
+        matching: find.text('Not used by any alarm'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _section('Christmas'),
+        matching: find.text('Used by Morning'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _section('Winter'),
+        matching: find.text('Used by 2 alarms'),
+      ),
       findsOneWidget,
     );
   });
@@ -283,7 +358,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(LoadingIndicator), findsNothing);
-    expect(_section('Advent'), findsOneWidget);
+    expect(_section('Christmas'), findsOneWidget);
   });
 
   testWidgets('a failing load shows the error without breaking the screen', (
@@ -333,14 +408,26 @@ void main() {
     expect(find.text('Builder: summer'), findsOneWidget);
   });
 
-  testWidgets('the tile\'s advent action opens the calendar\'s advent view', (
+  testWidgets('the per-date view action opens an advent calendar', (
     tester,
   ) async {
     await _pumpRoutedScreen(tester, _FakeCalendarApi());
 
-    await _tapTileAction(tester, 'Advent', 'Advent view');
+    await _tapTileAction(tester, 'Christmas', 'View dates');
 
     expect(find.text('Advent: advent'), findsOneWidget);
+  });
+
+  testWidgets('the per-date view action opens a standard calendar', (
+    tester,
+  ) async {
+    await _pumpRoutedScreen(tester, _FakeCalendarApi());
+
+    // The per-date view entry point renders for every calendar,
+    // regardless of its type.
+    await _tapTileAction(tester, 'Summer', 'View dates');
+
+    expect(find.text('Advent: summer'), findsOneWidget);
   });
 
   testWidgets('every calendar carries the delete action', (tester) async {
@@ -348,21 +435,16 @@ void main() {
 
     // Every tile offers the delete; the server refuses the delete
     // of a calendar an alarm references with a 409.
-    expect(find.byTooltip('Delete calendar'), findsNWidgets(2));
-    expect(
-      find.descendant(
-        of: _section('Summer'),
-        matching: find.byTooltip('Delete calendar'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: _section('Advent'),
-        matching: find.byTooltip('Delete calendar'),
-      ),
-      findsOneWidget,
-    );
+    expect(find.byTooltip('Delete calendar'), findsNWidgets(3));
+    for (final name in ['Christmas', 'Summer', 'Winter']) {
+      expect(
+        find.descendant(
+          of: _section(name),
+          matching: find.byTooltip('Delete calendar'),
+        ),
+        findsOneWidget,
+      );
+    }
   });
 
   testWidgets('a calendar deletes after confirmation', (tester) async {
@@ -413,20 +495,22 @@ void main() {
       );
     await _pumpRoutedScreen(tester, api);
 
-    await _tapTileAction(tester, 'Summer', 'Delete calendar');
+    // Christmas is the calendar the Morning alarm references.
+    await _tapTileAction(tester, 'Christmas', 'Delete calendar');
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pumpAndSettle();
 
     expect(api.deleteCalls, 1);
 
-    // The 409's own explanation shows inline and the tile stays.
+    // The 409's own explanation — naming the referencing alarms —
+    // shows inline and the tile stays.
     expect(
       find.text(
         'the calendar cannot be deleted while alarms reference it: Morning',
       ),
       findsOneWidget,
     );
-    expect(_section('Summer'), findsOneWidget);
+    expect(_section('Christmas'), findsOneWidget);
     expect(find.text('Calendar deleted'), findsNothing);
   });
 }

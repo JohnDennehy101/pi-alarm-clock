@@ -1041,12 +1041,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // The main window shows only the calendar list: no advent-only
-      // content, and the tile carries the advent-view entry point.
+      // content, and the tile carries the per-date view entry point.
       expect(find.text('Nothing shows on this date'), findsNothing);
       expect(
         find.descendant(
           of: _section('Advent'),
-          matching: find.byTooltip('Advent view'),
+          matching: find.byTooltip('View dates'),
         ),
         findsOneWidget,
       );
@@ -1055,7 +1055,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: _section('Advent'),
-          matching: find.byTooltip('Advent view'),
+          matching: find.byTooltip('View dates'),
         ),
       );
       await tester.pumpAndSettle();

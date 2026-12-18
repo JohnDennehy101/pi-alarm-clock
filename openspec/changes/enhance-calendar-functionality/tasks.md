@@ -216,7 +216,7 @@
       reworked): the type and associations parse, an absent
       association list parses as none, and an active field in a
       response is ignored
-- [ ] 4.2.1 Rework the calendar list screen: the list tiles show
+- [x] 4.2.1 Rework the calendar list screen: the list tiles show
       the type and the alarm association (no alarm, the alarm's
       name, or the count of alarms), the activate action and
       active badge are removed, the per-date view entry point

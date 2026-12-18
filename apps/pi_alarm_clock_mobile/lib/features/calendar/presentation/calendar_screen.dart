@@ -15,10 +15,11 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/success_snack.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
 /// The calendar screen: the server's calendar list, each tile
-/// carrying edit, per-date-view, and delete actions. The server
-/// refuses the delete of a calendar an alarm references with a 409
-/// the screen shows inline; the header holds the create action plus
-/// the entry point to the media library.
+/// carrying its type, the alarms referencing it, and edit,
+/// per-date-view, and delete actions. The server refuses the delete
+/// of a calendar an alarm references with a 409 the screen shows
+/// inline; the header holds the create action plus the entry point
+/// to the media library.
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
 
@@ -110,10 +111,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 }
 
-/// One calendar in the list: its name, date range, and content
-/// summary. The trailing actions edit it, open its advent view, and
-/// delete it — the server refuses the delete of a calendar an alarm
-/// references with a 409 the screen shows inline.
+/// One calendar in the list: its name, type, date range, the alarms
+/// referencing it, and its content summary. The trailing actions edit
+/// it, open its per-date view, and delete it — the server refuses the
+/// delete of a calendar an alarm references with a 409 the screen
+/// shows inline.
 class _CalendarTile extends StatelessWidget {
   const _CalendarTile({required this.calendar});
 
@@ -122,6 +124,9 @@ class _CalendarTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final metaStyle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
 
     return SectionCard(
       icon: Icons.event_outlined,
@@ -135,8 +140,8 @@ class _CalendarTile extends StatelessWidget {
             onPressed: () => _pushCalendarBuilder(context, calendar.id),
           ),
           IconButton(
-            tooltip: 'Advent view',
-            icon: const Icon(Icons.auto_awesome),
+            tooltip: 'View dates',
+            icon: const Icon(Icons.calendar_view_day),
             onPressed: () => context.push(
               Uri(
                 path: '/manage/calendar/advent',
@@ -155,21 +160,50 @@ class _CalendarTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
+            _typeLabel(calendar.type),
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: theme.colorScheme.primary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
             '${calendar.startDate} → ${calendar.endDate}',
             style: theme.textTheme.bodyMedium,
           ),
           const SizedBox(height: 4),
-          Text(
-            '${calendar.summary.poolItems} pool items · '
-            '${calendar.summary.entries} entries · '
-            '${calendar.summary.assignments} assignments',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
+          Text(_associationLabel(), style: metaStyle),
+          const SizedBox(height: 4),
+          Text(_summaryLabel(), style: metaStyle),
         ],
       ),
     );
+  }
+
+  /// The type sentence the tile shows: the type with its first letter
+  /// capitalized; an empty or unknown type stays visible as-is.
+  static String _typeLabel(String type) {
+    if (type.isEmpty) return type;
+
+    return type[0].toUpperCase() + type.substring(1);
+  }
+
+  /// The association sentence the tile shows: no alarm, the one
+  /// alarm's name, or the count of referencing alarms.
+  String _associationLabel() {
+    switch (calendar.alarms.length) {
+      case 0:
+        return 'Not used by any alarm';
+      case 1:
+        return 'Used by ${calendar.alarms.first.name}';
+      default:
+        return 'Used by ${calendar.alarms.length} alarms';
+    }
+  }
+
+  String _summaryLabel() {
+    return '${calendar.summary.poolItems} pool items · '
+        '${calendar.summary.entries} entries · '
+        '${calendar.summary.assignments} assignments';
   }
 
   /// Confirms deleting this calendar and dispatches only when the
