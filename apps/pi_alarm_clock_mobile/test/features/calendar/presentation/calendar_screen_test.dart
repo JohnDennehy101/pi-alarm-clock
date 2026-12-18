@@ -54,6 +54,17 @@ const _winter = CalendarInfo(
   ],
 );
 
+/// A calendar whose summary counts are all one, exercising the
+/// singular forms.
+const _single = CalendarInfo(
+  id: 'single',
+  name: 'Single',
+  type: 'standard',
+  startDate: '2026-01-01',
+  endDate: '2026-01-31',
+  summary: CalendarContentSummary(poolItems: 1, entries: 1, assignments: 1),
+);
+
 /// Fake [CalendarApi] for the calendar list: the listing it answers
 /// with, and the delete dispatch with an optional refusal. Every
 /// other endpoint is unimplemented.
@@ -287,6 +298,21 @@ void main() {
     expect(_section('Winter'), findsOneWidget);
     expect(find.text('2025-12-01 → 2025-12-24'), findsOneWidget);
     expect(find.text('2026-06-01 → 2026-08-31'), findsOneWidget);
+    expect(
+      find.text('24 pool items · 2 entries · 20 assignments'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the content summary reads a count of one singular and keeps '
+      'the plural otherwise', (tester) async {
+    final api = _FakeCalendarApi()..calendars = [_single, _advent];
+    await _pumpScreen(tester, api);
+
+    // Every count of one reads singular...
+    expect(find.text('1 pool item · 1 entry · 1 assignment'), findsOneWidget);
+
+    // ...and the multi-item counts keep the plural.
     expect(
       find.text('24 pool items · 2 entries · 20 assignments'),
       findsOneWidget,

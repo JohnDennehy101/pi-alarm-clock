@@ -402,7 +402,7 @@
       extended): the sheet's rows render thumbnails (placeholder on
       a failing fetch), tapping a thumbnail expands the preview, and
       selection stays usable
-- [ ] 8.5 Pluralize the calendar list's content summary: one pool
+- [x] 8.5 Pluralize the calendar list's content summary: one pool
       item reads "1 pool item", counts other than one keep the
       plural. Verify with widget tests
       (`test/features/calendar/presentation/calendar_screen_test.dart`

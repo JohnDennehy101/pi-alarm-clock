@@ -205,10 +205,20 @@ class _CalendarTile extends StatelessWidget {
     }
   }
 
+  /// The content summary the tile shows: each count with its noun,
+  /// singular when the count is one and plural otherwise.
   String _summaryLabel() {
-    return '${calendar.summary.poolItems} pool items · '
-        '${calendar.summary.entries} entries · '
-        '${calendar.summary.assignments} assignments';
+    final summary = calendar.summary;
+
+    return '${_countLabel(summary.poolItems, 'pool item', 'pool items')} · '
+        '${_countLabel(summary.entries, 'entry', 'entries')} · '
+        '${_countLabel(summary.assignments, 'assignment', 'assignments')}';
+  }
+
+  /// A count with its noun: "1 pool item" singular, "2 pool items"
+  /// plural.
+  static String _countLabel(int count, String singular, String plural) {
+    return count == 1 ? '$count $singular' : '$count $plural';
   }
 
   /// Confirms deleting this calendar and dispatches only when the
