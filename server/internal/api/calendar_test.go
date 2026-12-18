@@ -22,6 +22,18 @@ import (
 func newCalendarTestAPI(t *testing.T) (http.Handler, *database.Database, string) {
 	t.Helper()
 
+	return newCalendarTestAPIWithChromecast(t, app.NewChromecastService(""))
+}
+
+// newCalendarTestAPIWithChromecast builds the calendar routes over a
+// fresh database with the given Chromecast service wired in, so cast
+// handler tests can inject a recording backend.
+func newCalendarTestAPIWithChromecast(
+	t *testing.T,
+	cast *app.ChromecastService,
+) (http.Handler, *database.Database, string) {
+	t.Helper()
+
 	dataDir := t.TempDir()
 
 	db, err := database.New(context.Background(), dataDir)
@@ -46,16 +58,42 @@ func newCalendarTestAPI(t *testing.T) (http.Handler, *database.Database, string)
 	board.SetCalendar(calendar)
 
 	a := &API{services: &app.Services{
-		Board:     board,
-		Calendar:  calendar,
-		Calendars: db.CalendarRepository,
-		Media:     db.MediaRepository,
+		Board:      board,
+		Calendar:   calendar,
+		Calendars:  db.CalendarRepository,
+		Media:      db.MediaRepository,
+		Chromecast: cast,
 	}}
 
 	mux := http.NewServeMux()
 	a.registerCalendarRoutes(mux)
 
 	return mux, db, dataDir
+}
+
+// calendarCastRecorder records the clip casts the API dispatches so the
+// handler test asserts the target device and clip URL without hardware.
+// It satisfies the app package's clipCast interface structurally (Go
+// interfaces are satisfied by method sets, so this package can inject
+// the fake without seeing the unexported interface type).
+type calendarCastRecorder struct {
+	deviceID string
+	err      error
+
+	castedURLs []string
+}
+
+func (f *calendarCastRecorder) CastClip(
+	_ context.Context,
+	videoURL string,
+) (string, error) {
+	if f.err != nil {
+		return "", f.err
+	}
+
+	f.castedURLs = append(f.castedURLs, videoURL)
+
+	return f.deviceID, nil
 }
 
 func calendarRequest(
@@ -1001,6 +1039,149 @@ func TestCalendarVideoStatusAnswersCachedAlarmCastClip(t *testing.T) {
 	}
 }
 
+func TestCalendarVideoCastReadyClip(t *testing.T) {
+	recorder := &calendarCastRecorder{deviceID: "device-1"}
+	handler, _, dataDir := newCalendarTestAPIWithChromecast(
+		t, app.NewChromecastServiceWithClipCast("", recorder),
+	)
+
+	listing := calendarListGET(t, handler)
+	if len(listing.Items) == 0 {
+		t.Fatal("listing is empty, want the imported Advent calendar")
+	}
+
+	base := "/api/v1/calendars/" + listing.Items[0].ID +
+		"/video/status?panel=calendar.reveal&date=2025-12-14"
+
+	// The missing status reports the preview key; the cast target is the
+	// same key without the preview marker.
+	rec := calendarRequest(t, handler, http.MethodGet, base, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+
+	var status struct {
+		State string `json:"state"`
+		URL   string `json:"url"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatalf("status parse: %v", err)
+	}
+
+	if status.State != "missing" {
+		t.Fatalf("status = %+v, want missing before any clip is cached", status)
+	}
+
+	key := strings.TrimSuffix(strings.TrimPrefix(status.URL, "/videos/"), ".mp4")
+	castKey := strings.TrimPrefix(key, "preview-")
+
+	// Seed the finished clip the cast resolves ready.
+	videoDir := filepath.Join(dataDir, "boards", "videos")
+	if err := os.MkdirAll(videoDir, 0o755); err != nil {
+		t.Fatalf("video dir: %v", err)
+	}
+
+	if err := os.WriteFile(
+		filepath.Join(videoDir, castKey+".mp4"), []byte("fake mp4"), 0o644,
+	); err != nil {
+		t.Fatalf("seeding clip: %v", err)
+	}
+
+	castPath := "/api/v1/calendars/" + listing.Items[0].ID +
+		"/video/cast?panel=calendar.reveal&date=2025-12-14"
+
+	rec = calendarRequest(t, handler, http.MethodPost, castPath, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cast = %d: %s", rec.Code, rec.Body)
+	}
+
+	var cast struct {
+		DeviceID string `json:"deviceId"`
+		URL      string `json:"url"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &cast); err != nil {
+		t.Fatalf("cast parse: %v", err)
+	}
+
+	if cast.DeviceID != "device-1" || cast.URL != "/videos/"+castKey+".mp4" {
+		t.Fatalf("cast = %+v, want the selected device and the ready clip's URL", cast)
+	}
+
+	if len(recorder.castedURLs) != 1 || recorder.castedURLs[0] != cast.URL {
+		t.Fatalf("cast targets = %v, want [%s]", recorder.castedURLs, cast.URL)
+	}
+}
+
+func TestCalendarVideoCastWhileEncodingAnswersConflict(t *testing.T) {
+	recorder := &calendarCastRecorder{deviceID: "device-1"}
+	handler, _, dataDir := newCalendarTestAPIWithChromecast(
+		t, app.NewChromecastServiceWithClipCast("", recorder),
+	)
+
+	listing := calendarListGET(t, handler)
+	if len(listing.Items) == 0 {
+		t.Fatal("listing is empty, want the imported Advent calendar")
+	}
+
+	base := "/api/v1/calendars/" + listing.Items[0].ID +
+		"/video/status?panel=calendar.reveal&date=2025-12-14"
+
+	rec := calendarRequest(t, handler, http.MethodGet, base, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+
+	var status struct {
+		State string `json:"state"`
+		URL   string `json:"url"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatalf("status parse: %v", err)
+	}
+
+	key := strings.TrimSuffix(strings.TrimPrefix(status.URL, "/videos/"), ".mp4")
+	if !strings.HasPrefix(key, "preview-") {
+		t.Fatalf("key = %q, want the preview marker", key)
+	}
+
+	// The encoder writes the clip to a .tmp sibling while it runs; the
+	// status reads that file as an encode in progress, so the cast must
+	// refuse while the clip is encoding.
+	videoDir := filepath.Join(dataDir, "boards", "videos")
+	if err := os.MkdirAll(videoDir, 0o755); err != nil {
+		t.Fatalf("video dir: %v", err)
+	}
+
+	if err := os.WriteFile(
+		filepath.Join(videoDir, key+".mp4.tmp"), []byte("partial"), 0o644,
+	); err != nil {
+		t.Fatalf("seeding in-flight clip: %v", err)
+	}
+
+	castPath := "/api/v1/calendars/" + listing.Items[0].ID +
+		"/video/cast?panel=calendar.reveal&date=2025-12-14"
+
+	rec = calendarRequest(t, handler, http.MethodPost, castPath, "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("cast = %d, want 409: %s", rec.Code, rec.Body)
+	}
+
+	var body struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("cast body parse: %v", err)
+	}
+
+	if !strings.Contains(body.Error, "encoding") {
+		t.Errorf("cast error = %q, want the encoding state named", body.Error)
+	}
+
+	if len(recorder.castedURLs) != 0 {
+		t.Errorf("cast targets = %v, want none while the clip encodes", recorder.castedURLs)
+	}
+}
+
 func TestCalendarVideoEndpointsValidateTarget(t *testing.T) {
 	handler, _, _ := newCalendarTestAPI(t)
 
@@ -1020,6 +1201,8 @@ func TestCalendarVideoEndpointsValidateTarget(t *testing.T) {
 		{"status bad date", http.MethodGet, base + "status?date=yesterday"},
 		{"render bad panel", http.MethodPost, base + "render?panel=bogus"},
 		{"render bad date", http.MethodPost, base + "render?date=yesterday"},
+		{"cast bad panel", http.MethodPost, base + "cast?panel=bogus"},
+		{"cast bad date", http.MethodPost, base + "cast?date=yesterday"},
 	}
 
 	for _, test := range tests {
@@ -1041,6 +1224,7 @@ func TestCalendarVideoEndpointsUnknownCalendar(t *testing.T) {
 	}{
 		{"status", http.MethodGet, "/api/v1/calendars/missing/video/status"},
 		{"render", http.MethodPost, "/api/v1/calendars/missing/video/render"},
+		{"cast", http.MethodPost, "/api/v1/calendars/missing/video/cast"},
 	}
 
 	for _, test := range tests {

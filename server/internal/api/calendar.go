@@ -590,6 +590,59 @@ func (a *API) calendarVideoStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
+// castCalendarVideo casts the addressed calendar's finished clip for
+// the panel and date query parameters to the paired Chromecast device.
+// Only a ready clip casts: a clip that is encoding, failed, or missing
+// answers 409 naming its state, so the Pi's multi-minute encode can
+// never be cast half-finished. An unknown calendar answers 404; a bad
+// panel or date answers 400.
+func (a *API) castCalendarVideo(w http.ResponseWriter, r *http.Request) {
+	panel, at, err := calendarVideoTarget(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+
+		return
+	}
+
+	calendar, err := a.services.Calendars.Get(r.PathValue("id"))
+	if err != nil {
+		writeCalendarError(w, err, "")
+
+		return
+	}
+
+	status, err := a.services.Board.VideoPreviewStatus(calendar.ID, panel, at)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+
+		return
+	}
+
+	state, _ := status["state"].(string)
+	if state != "ready" {
+		writeError(w, http.StatusConflict, fmt.Sprintf(
+			"the clip is %s; only a ready clip can be cast", state,
+		))
+
+		return
+	}
+
+	clipURL, _ := status["url"].(string)
+
+	deviceID, err := a.services.Chromecast.CastVideo(r.Context(), clipURL)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"message":  "Clip cast to Chromecast",
+		"deviceId": deviceID,
+		"url":      clipURL,
+	})
+}
+
 func calendarVideoTarget(r *http.Request) (display.Panel, time.Time, error) {
 	at := time.Now()
 

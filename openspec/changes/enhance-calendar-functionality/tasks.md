@@ -161,7 +161,7 @@
       unavailable after the threshold) rather than reverting to
       missing, and an alarm cast after a workbench render encodes
       its own clip rather than reusing the preview's
-- [ ] 2.6 Add the clip cast endpoint: `POST
+- [x] 2.6 Add the clip cast endpoint: `POST
       /api/v1/calendars/{id}/video/cast?panel=&date=` casts the
       finished clip to the paired Chromecast device through the
       existing connect-and-load pattern, answering 409 with the

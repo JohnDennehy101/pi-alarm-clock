@@ -122,6 +122,7 @@ func (a *API) registerCalendarRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/calendars/{id}/assignments/random", a.proposeRandomAssignments)
 	mux.HandleFunc("POST /api/v1/calendars/{id}/video/render", a.renderCalendarVideo)
 	mux.HandleFunc("GET /api/v1/calendars/{id}/video/status", a.calendarVideoStatus)
+	mux.HandleFunc("POST /api/v1/calendars/{id}/video/cast", a.castCalendarVideo)
 }
 
 func (a *API) registerAlarmRoutes(mux *http.ServeMux) {
