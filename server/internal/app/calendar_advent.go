@@ -56,36 +56,39 @@ func (s *CalendarService) adventActive(calendarID string, now time.Time) bool {
 	return now.Month() == time.December && now.Day() <= adventDays
 }
 
-// DayContent resolves what the board panels show for "now" against the
-// addressed calendar: its pinned entry first, then its recorded
-// assignment, then a no-repeat shuffle draw from its pool recorded as
-// an assignment row. A date outside the addressed calendar's range —
-// or an empty or unknown reference — resolves to no content, so the
-// panels render their off-season fallbacks.
-func (s *CalendarService) DayContent(
-	ctx context.Context,
-	calendarID string,
-	now time.Time,
-) (*DayContent, error) {
-	// The draw reads the used set, picks, and records in one step; the
-	// mutex keeps concurrent renders from drawing the same date twice.
-	s.drawMu.Lock()
-	defer s.drawMu.Unlock()
+// dayChoice is the one content choice a date resolves to against the
+// addressed calendar: a pinned entry's message and media, a recorded
+// assignment's media, or the deterministic no-repeat draw's media.
+// drawn marks a choice the recording variant stores as an assignment.
+type dayChoice struct {
+	message string
+	mediaID string
+	drawn   bool
+}
 
+// resolveDay answers the addressed calendar's one choice for a date —
+// its pinned entry first, then its recorded assignment, then the
+// deterministic no-repeat draw from the unused pool — and returns the
+// calendar alongside the choice so the recording variant can record a
+// drawn one. It writes nothing. A nil choice means the date resolves
+// to no content: an empty or unknown reference, a date outside the
+// calendar's range, or an exhausted pool.
+func (s *CalendarService) resolveDay(
+	calendarID string,
+	date string,
+) (database.Calendar, *dayChoice, error) {
 	calendar, ok := s.addressedCalendar(calendarID)
 	if !ok {
-		return nil, nil
+		return database.Calendar{}, nil, nil
 	}
 
-	date := now.Format("2006-01-02")
-
 	if date < calendar.StartDate || date > calendar.EndDate {
-		return nil, nil
+		return calendar, nil, nil
 	}
 
 	resolution, err := s.calendars.DayResolution(calendar.ID, date)
 	if err != nil {
-		return nil, fmt.Errorf(
+		return calendar, nil, fmt.Errorf(
 			"resolving calendar %q day %s: %w", calendar.Name, date, err,
 		)
 	}
@@ -96,11 +99,14 @@ func (s *CalendarService) DayContent(
 			mediaID = resolution.Entry.MediaID
 		}
 
-		return s.contentFor(now, resolution.Entry.Message, mediaID)
+		return calendar, &dayChoice{
+			message: resolution.Entry.Message,
+			mediaID: mediaID,
+		}, nil
 	}
 
 	if resolution.HasAssignment {
-		return s.contentFor(now, "", resolution.Assignment.MediaID)
+		return calendar, &dayChoice{mediaID: resolution.Assignment.MediaID}, nil
 	}
 
 	available := make([]string, 0, len(resolution.Pool))
@@ -116,18 +122,77 @@ func (s *CalendarService) DayContent(
 			calendar.Name, date,
 		)
 
-		return nil, nil
+		return calendar, nil, nil
 	}
 
 	// Modulo in uint64 space: the hash of a calendar ID and date can
 	// exceed the signed int range.
 	chosen := available[int(sumHash(calendar.ID+date)%uint64(len(available)))]
 
-	if err := s.calendars.SetAssignment(calendar.ID, date, chosen); err != nil {
+	return calendar, &dayChoice{mediaID: chosen, drawn: true}, nil
+}
+
+// DayContent resolves what the board panels show for "now" against the
+// addressed calendar: its pinned entry first, then its recorded
+// assignment, then a no-repeat shuffle draw from its pool recorded as
+// an assignment row. A date outside the addressed calendar's range —
+// or an empty or unknown reference — resolves to no content, so the
+// panels render their off-season fallbacks.
+func (s *CalendarService) DayContent(
+	ctx context.Context,
+	calendarID string,
+	now time.Time,
+) (*DayContent, error) {
+	// The mutex keeps resolveDay's read of the used set and the
+	// recording of the draw atomic, so concurrent renders never draw
+	// the same date twice.
+	s.drawMu.Lock()
+	defer s.drawMu.Unlock()
+
+	date := now.Format("2006-01-02")
+
+	calendar, choice, err := s.resolveDay(calendarID, date)
+	if err != nil || choice == nil {
 		return nil, err
 	}
 
-	return s.contentFor(now, "", chosen)
+	if choice.drawn {
+		if err := s.calendars.SetAssignment(calendar.ID, date, choice.mediaID); err != nil {
+			return nil, err
+		}
+	}
+
+	return s.contentFor(now, choice.message, choice.mediaID)
+}
+
+// DayContentTransient resolves the same content DayContent answers for
+// "now" against the addressed calendar — pinned entry, recorded
+// assignment, then the deterministic draw — without recording a drawn
+// choice, so previewing a date never mutates the ledger.
+func (s *CalendarService) DayContentTransient(
+	calendarID string,
+	now time.Time,
+) (*DayContent, error) {
+	_, choice, err := s.resolveDay(calendarID, now.Format("2006-01-02"))
+	if err != nil || choice == nil {
+		return nil, err
+	}
+
+	return s.contentFor(now, choice.message, choice.mediaID)
+}
+
+// WouldDraw answers the media item the pool draw would pick for an
+// in-range date that carries no entry and no assignment, without
+// recording the draw — the day endpoint's would-draw answer. Empty
+// when the date is outside the calendar's range, already carries an
+// entry or assignment, or the pool is exhausted.
+func (s *CalendarService) WouldDraw(calendarID, date string) (string, error) {
+	_, choice, err := s.resolveDay(calendarID, date)
+	if err != nil || choice == nil || !choice.drawn {
+		return "", err
+	}
+
+	return choice.mediaID, nil
 }
 
 // RandomAssignments proposes a date-to-media mapping for the addressed

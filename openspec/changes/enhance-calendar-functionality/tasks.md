@@ -77,7 +77,7 @@
       (`server/internal/app/calendar_test.go` reworked): day
       content resolves against the named calendar, and an empty or
       unknown reference resolves no content
-- [ ] 2.3.2 Add the transient draw and the day endpoint's
+- [x] 2.3.2 Add the transient draw and the day endpoint's
       would-draw answer: a no-write variant of the one choice
       function (pinned entry, then recorded assignment, then the
       deterministic draw) resolves the same choice without

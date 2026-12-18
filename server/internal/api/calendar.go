@@ -54,12 +54,15 @@ type calendarAssignmentView struct {
 
 // calendarDayView is the addressed calendar's read of one date: the
 // pinned entry wins over the existing assignment, and available marks
-// whether the date falls inside the calendar's range.
+// whether the date falls inside the calendar's range. wouldDraw
+// reports the media the pool draw would pick for an in-range date with
+// no entry or assignment, without recording the draw.
 type calendarDayView struct {
 	Date       string                  `json:"date"`
 	Available  bool                    `json:"available"`
 	Entry      *calendarEntryView      `json:"entry,omitempty"`
 	Assignment *calendarAssignmentView `json:"assignment,omitempty"`
+	WouldDraw  *calendarAssignmentView `json:"wouldDraw,omitempty"`
 }
 
 // calendarPayload is the create/update request body: the name, the
@@ -207,9 +210,11 @@ func calendarReferencedMessage(repo *database.CalendarRepository, id string) str
 }
 
 // calendarDay answers the addressed calendar's content for one date:
-// the pinned entry, else the existing assignment, else neither. The
-// shuffle draw that records new assignments belongs to the content
-// resolution (the app service), not to this read.
+// the pinned entry, else the existing assignment, else the would-draw
+// — the media the pool draw picks for an unassigned in-range date,
+// reported transiently so reading the day never records an assignment.
+// The recording draw belongs to the content resolution (the app
+// service), not to this read.
 func (a *API) calendarDay(w http.ResponseWriter, r *http.Request) {
 	value := r.URL.Query().Get("date")
 	if value == "" {
@@ -254,6 +259,19 @@ func (a *API) calendarDay(w http.ResponseWriter, r *http.Request) {
 		view.Assignment = &calendarAssignmentView{
 			Date:    date,
 			MediaID: resolution.Assignment.MediaID,
+		}
+	}
+
+	if view.Available && view.Entry == nil && view.Assignment == nil {
+		mediaID, err := a.services.Calendar.WouldDraw(calendar.ID, date)
+		if err != nil {
+			writeCalendarError(w, err, "")
+
+			return
+		}
+
+		if mediaID != "" {
+			view.WouldDraw = &calendarAssignmentView{Date: date, MediaID: mediaID}
 		}
 	}
 

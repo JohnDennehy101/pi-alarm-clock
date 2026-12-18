@@ -274,6 +274,141 @@ func TestCalendarDrawnAssignmentRecordedOnce(t *testing.T) {
 	}
 }
 
+// The transient draw answers the same choice the recording draw would
+// without writing: repeated transient reads of an unassigned in-range
+// date agree on the drawn media, the would-draw answer names that
+// media, the ledger stays empty, and the recording draw afterwards
+// records the same draw.
+func TestCalendarTransientDrawRecordsNothing(t *testing.T) {
+	service, db := contentCalendarService(t)
+
+	a := insertTestMedia(t, db, "a.jpg", 320, 240)
+	b := insertTestMedia(t, db, "b.jpg", 320, 240)
+
+	calendar := createCalendar(
+		t, db, "Winter Advent", "2025-12-01", "2025-12-24",
+		[]string{a.ID, b.ID},
+	)
+
+	now := time.Date(2025, 12, 3, 7, 0, 0, 0, time.UTC)
+
+	transient, err := service.DayContentTransient(calendar.ID, now)
+	if err != nil {
+		t.Fatalf("transient day content: %v", err)
+	}
+
+	if transient == nil || transient.Image == nil {
+		t.Fatal("expected content with an image on the transiently drawn day")
+	}
+
+	again, err := service.DayContentTransient(calendar.ID, now)
+	if err != nil {
+		t.Fatalf("second transient day content: %v", err)
+	}
+
+	if again == nil || imageFingerprint(again.Image) != imageFingerprint(transient.Image) {
+		t.Fatal("repeated transient reads resolved different choices")
+	}
+
+	wouldDraw, err := service.WouldDraw(calendar.ID, "2025-12-03")
+	if err != nil {
+		t.Fatalf("would draw: %v", err)
+	}
+
+	if wouldDraw != a.ID && wouldDraw != b.ID {
+		t.Fatalf("would draw = %q, want a pool item", wouldDraw)
+	}
+
+	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	if err != nil {
+		t.Fatalf("listing assignments: %v", err)
+	}
+
+	if len(assignments) != 0 {
+		t.Fatalf("assignments = %+v, want none: the transient draw must not record", assignments)
+	}
+
+	recorded, err := service.DayContent(context.Background(), calendar.ID, now)
+	if err != nil {
+		t.Fatalf("recording day content: %v", err)
+	}
+
+	if recorded == nil || recorded.Image == nil {
+		t.Fatal("expected content from the recording draw")
+	}
+
+	assignments, err = db.CalendarRepository.ListAssignments(calendar.ID)
+	if err != nil {
+		t.Fatalf("listing assignments after the recording draw: %v", err)
+	}
+
+	if len(assignments) != 1 || assignments[0].Date != "2025-12-03" || assignments[0].MediaID != wouldDraw {
+		t.Fatalf(
+			"assignments = %+v, want the one draw the transient reads answered",
+			assignments,
+		)
+	}
+}
+
+// WouldDraw answers only an in-range date with no entry and no
+// assignment: an out-of-range date, a pinned entry, and a recorded
+// assignment all resolve to no would-draw, while an unassigned date
+// draws from the pool's still-unused items.
+func TestCalendarWouldDrawGating(t *testing.T) {
+	service, db := contentCalendarService(t)
+
+	a := insertTestMedia(t, db, "a.jpg", 320, 240)
+	b := insertTestMedia(t, db, "b.jpg", 320, 240)
+	c := insertTestMedia(t, db, "c.jpg", 320, 240)
+
+	calendar := createCalendar(
+		t, db, "Winter Advent", "2025-12-01", "2025-12-24",
+		[]string{a.ID, b.ID, c.ID},
+	)
+
+	// The entry's media does not consume the pool; the assignment's
+	// media does.
+	if err := db.CalendarRepository.SetEntry(
+		calendar.ID, "2025-12-05", a.ID, "pinned",
+	); err != nil {
+		t.Fatalf("pinning entry: %v", err)
+	}
+
+	if err := db.CalendarRepository.SetAssignment(
+		calendar.ID, "2025-12-06", b.ID,
+	); err != nil {
+		t.Fatalf("recording assignment: %v", err)
+	}
+
+	unassigned, err := service.WouldDraw(calendar.ID, "2025-12-07")
+	if err != nil {
+		t.Fatalf("unassigned day: %v", err)
+	}
+
+	if unassigned != a.ID && unassigned != c.ID {
+		t.Fatalf("unassigned would draw = %q, want the unused pool item", unassigned)
+	}
+
+	for _, test := range []struct {
+		name string
+		date string
+	}{
+		{"pinned entry", "2025-12-05"},
+		{"recorded assignment", "2025-12-06"},
+		{"before the range", "2025-11-30"},
+		{"after the range", "2025-12-25"},
+	} {
+		got, err := service.WouldDraw(calendar.ID, test.date)
+		if err != nil {
+			t.Fatalf("%s: %v", test.name, err)
+		}
+
+		if got != "" {
+			t.Errorf("%s: would draw = %q, want none", test.name, got)
+		}
+	}
+}
+
 func TestCalendarDrawsNeverRepeat(t *testing.T) {
 	service, db := contentCalendarService(t)
 

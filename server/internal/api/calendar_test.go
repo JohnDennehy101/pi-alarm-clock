@@ -33,9 +33,12 @@ func newCalendarTestAPI(t *testing.T) (http.Handler, *database.Database) {
 		app.BoardTimelineConfig{TimelinePath: filepath.Join(dataDir, "board-timeline.yml")},
 	)
 
-	// The video endpoints resolve the day content behind the cache key,
-	// so the board keeps a calendar service.
-	calendar := app.NewCalendarService(dataDir)
+	// The day endpoint's would-draw answer and the video endpoints'
+	// cache keys resolve day content, so the API keeps a
+	// content-backed calendar service.
+	calendar := app.NewCalendarServiceWithContent(
+		dataDir, db.CalendarRepository, db.MediaRepository,
+	)
 	board.SetCalendar(calendar)
 
 	a := &API{services: &app.Services{
@@ -101,6 +104,7 @@ type calendarDayResponse struct {
 	Available  bool                    `json:"available"`
 	Entry      *calendarEntryView      `json:"entry"`
 	Assignment *calendarAssignmentView `json:"assignment"`
+	WouldDraw  *calendarAssignmentView `json:"wouldDraw"`
 }
 
 type calendarAssignmentsResponse struct {
@@ -683,6 +687,87 @@ func TestCalendarContentAPI(t *testing.T) {
 	}
 	if day.Assignment == nil || day.Assignment.MediaID != itemA.ID {
 		t.Errorf("day assignment = %+v, want the recorded assignment", day.Assignment)
+	}
+}
+
+// The day view reports the would-draw media for an in-range date with
+// no entry or assignment, without recording it; a pinned entry, a
+// recorded assignment, and an out-of-range date carry no would-draw.
+func TestCalendarDayWouldDrawAPI(t *testing.T) {
+	handler, db := newCalendarTestAPI(t)
+
+	itemA := insertCalendarTestMedia(t, db, "a.jpg")
+	itemB := insertCalendarTestMedia(t, db, "b.jpg")
+
+	calendar, err := db.CalendarRepository.Create(
+		"A", "standard", "2025-12-01", "2025-12-24",
+		[]string{itemA.ID, itemB.ID},
+	)
+	if err != nil {
+		t.Fatalf("Create A: %v", err)
+	}
+
+	day := calendarDayGET(t, handler, calendar.ID, "2025-12-10")
+	if !day.Available {
+		t.Fatal("day available = false, want true inside the range")
+	}
+	if day.WouldDraw == nil {
+		t.Fatal("day would-draw = nil, want the draw's media")
+	}
+	if day.WouldDraw.Date != "2025-12-10" {
+		t.Errorf("would-draw date = %q, want 2025-12-10", day.WouldDraw.Date)
+	}
+	if day.WouldDraw.MediaID != itemA.ID && day.WouldDraw.MediaID != itemB.ID {
+		t.Errorf("would-draw media = %q, want a pool item", day.WouldDraw.MediaID)
+	}
+
+	// The would-draw answer records nothing.
+	listed := calendarAssignmentsGET(t, handler, calendar.ID)
+	if len(listed.Assignments) != 0 {
+		t.Fatalf("assignments = %+v, want none: the would-draw must not record", listed.Assignments)
+	}
+
+	// A pinned entry replaces the would-draw.
+	rec := calendarRequest(t, handler, http.MethodPost,
+		"/api/v1/calendars/"+calendar.ID+"/entries/2025-12-11",
+		fmt.Sprintf(`{"mediaId":%q,"message":"midwinter"}`, itemA.ID),
+	)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put entry = %d: %s", rec.Code, rec.Body)
+	}
+
+	day = calendarDayGET(t, handler, calendar.ID, "2025-12-11")
+	if day.Entry == nil {
+		t.Fatal("day entry = nil, want the pinned entry")
+	}
+	if day.WouldDraw != nil {
+		t.Errorf("day would-draw = %+v, want none under a pinned entry", day.WouldDraw)
+	}
+
+	// A recorded assignment replaces the would-draw.
+	rec = calendarRequest(t, handler, http.MethodPut,
+		"/api/v1/calendars/"+calendar.ID+"/assignments",
+		fmt.Sprintf(`{"assignments":{"2025-12-12":%q}}`, itemB.ID),
+	)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put assignments = %d: %s", rec.Code, rec.Body)
+	}
+
+	day = calendarDayGET(t, handler, calendar.ID, "2025-12-12")
+	if day.Assignment == nil || day.Assignment.MediaID != itemB.ID {
+		t.Fatalf("day assignment = %+v, want the recorded assignment", day.Assignment)
+	}
+	if day.WouldDraw != nil {
+		t.Errorf("day would-draw = %+v, want none under an assignment", day.WouldDraw)
+	}
+
+	// An out-of-range date carries no would-draw.
+	outOfDay := calendarDayGET(t, handler, calendar.ID, "2026-01-05")
+	if outOfDay.Available {
+		t.Error("out-of-range day available = true, want false")
+	}
+	if outOfDay.WouldDraw != nil {
+		t.Errorf("out-of-range would-draw = %+v, want none", outOfDay.WouldDraw)
 	}
 }
 
