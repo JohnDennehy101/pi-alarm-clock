@@ -901,9 +901,15 @@ func calendarAssignmentsGET(t *testing.T, handler http.Handler, calendarID strin
 func TestCalendarVideoStatusAPI(t *testing.T) {
 	handler, _ := newCalendarTestAPI(t)
 
+	listing := calendarListGET(t, handler)
+	if len(listing.Items) == 0 {
+		t.Fatal("listing is empty, want the imported Advent calendar")
+	}
+
 	rec := calendarRequest(
 		t, handler, http.MethodGet,
-		"/api/v1/calendar/video/status?panel=calendar.reveal&date=2025-12-14",
+		"/api/v1/calendars/"+listing.Items[0].ID+
+			"/video/status?panel=calendar.reveal&date=2025-12-14",
 		"",
 	)
 	if rec.Code != http.StatusOK {
@@ -918,8 +924,82 @@ func TestCalendarVideoStatusAPI(t *testing.T) {
 		t.Fatalf("status parse: %v", err)
 	}
 
-	if status.State != "missing" || !strings.Contains(status.URL, "/videos/") {
-		t.Fatalf("status = %+v, want a missing clip with a video URL", status)
+	if status.State != "missing" ||
+		!strings.Contains(status.URL, "/videos/") ||
+		!strings.Contains(status.URL, "preview-") {
+		t.Fatalf("status = %+v, want a missing preview-namespaced clip", status)
+	}
+}
+
+func TestCalendarVideoEndpointsValidateTarget(t *testing.T) {
+	handler, _ := newCalendarTestAPI(t)
+
+	listing := calendarListGET(t, handler)
+	if len(listing.Items) == 0 {
+		t.Fatal("listing is empty, want the imported Advent calendar")
+	}
+
+	base := "/api/v1/calendars/" + listing.Items[0].ID + "/video/"
+
+	tests := []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{"status bad panel", http.MethodGet, base + "status?panel=bogus"},
+		{"status bad date", http.MethodGet, base + "status?date=yesterday"},
+		{"render bad panel", http.MethodPost, base + "render?panel=bogus"},
+		{"render bad date", http.MethodPost, base + "render?date=yesterday"},
+	}
+
+	for _, test := range tests {
+		rec := calendarRequest(t, handler, test.method, test.path, "")
+
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s %s = %d, want 400: %s", test.name, test.path, rec.Code, rec.Body)
+		}
+	}
+}
+
+func TestCalendarVideoEndpointsUnknownCalendar(t *testing.T) {
+	handler, _ := newCalendarTestAPI(t)
+
+	tests := []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{"status", http.MethodGet, "/api/v1/calendars/missing/video/status"},
+		{"render", http.MethodPost, "/api/v1/calendars/missing/video/render"},
+	}
+
+	for _, test := range tests {
+		rec := calendarRequest(t, handler, test.method, test.path, "")
+
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404: %s", test.name, rec.Code, rec.Body)
+		}
+	}
+}
+
+func TestCalendarVideoLegacyRoutesRemoved(t *testing.T) {
+	handler, _ := newCalendarTestAPI(t)
+
+	tests := []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{"legacy render", http.MethodPost, "/api/v1/calendar/video/render"},
+		{"legacy status", http.MethodGet, "/api/v1/calendar/video/status"},
+	}
+
+	for _, test := range tests {
+		rec := calendarRequest(t, handler, test.method, test.path, "")
+
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404: %s", test.name, rec.Code, rec.Body)
+		}
 	}
 }
 

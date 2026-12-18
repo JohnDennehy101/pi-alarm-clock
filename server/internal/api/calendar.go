@@ -524,6 +524,10 @@ func calendarAssignmentViewsOf(assignments []database.CalendarAssignment) []cale
 	return views
 }
 
+// renderCalendarVideo renders the addressed calendar's workbench clip
+// for the panel and date query parameters. The render resolves the
+// date's content transiently, so previewing records no assignment. An
+// unknown calendar answers 404; a bad panel or date answers 400.
 func (a *API) renderCalendarVideo(w http.ResponseWriter, r *http.Request) {
 	panel, at, err := calendarVideoTarget(r)
 	if err != nil {
@@ -532,7 +536,16 @@ func (a *API) renderCalendarVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	url, err := a.services.Board.RenderVideoForPanel(r.Context(), panel, at)
+	calendar, err := a.services.Calendars.Get(r.PathValue("id"))
+	if err != nil {
+		writeCalendarError(w, err, "")
+
+		return
+	}
+
+	url, err := a.services.Board.RenderPreviewVideo(
+		r.Context(), calendar.ID, panel, at,
+	)
 	if err != nil {
 		writeError(w, http.StatusAccepted, "video is warming up: "+err.Error())
 
@@ -545,6 +558,9 @@ func (a *API) renderCalendarVideo(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// calendarVideoStatus answers the cache state of the addressed
+// calendar's workbench clip for the panel and date query parameters.
+// An unknown calendar answers 404; a bad panel or date answers 400.
 func (a *API) calendarVideoStatus(w http.ResponseWriter, r *http.Request) {
 	panel, at, err := calendarVideoTarget(r)
 	if err != nil {
@@ -553,7 +569,14 @@ func (a *API) calendarVideoStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, err := a.services.Board.VideoStatusForPanel(panel, at)
+	calendar, err := a.services.Calendars.Get(r.PathValue("id"))
+	if err != nil {
+		writeCalendarError(w, err, "")
+
+		return
+	}
+
+	status, err := a.services.Board.VideoPreviewStatus(calendar.ID, panel, at)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 

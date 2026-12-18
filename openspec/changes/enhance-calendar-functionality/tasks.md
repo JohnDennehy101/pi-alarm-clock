@@ -114,7 +114,7 @@
       API tests: the proposal covers the calendar's range without
       repeats, the recorded assignments are unchanged by a
       proposal, and an unknown calendar answers 404
-- [ ] 2.5.1 Move the video endpoints under the calendar scope with
+- [x] 2.5.1 Move the video endpoints under the calendar scope with
       the preview namespace: both endpoints move to
       `/api/v1/calendars/{id}/video/render` and `.../status` with
       the existing `panel` and `date` query parameters (same

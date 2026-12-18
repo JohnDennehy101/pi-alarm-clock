@@ -353,15 +353,19 @@ func (b *BoardService) boardVideoURLForTimeline(
 		return "", fmt.Errorf("calendar service is not configured")
 	}
 
-	// Resolve the day content first: the first request of a date records
-	// the day's assignment, and the cache key must include it so the clip
-	// and its key agree. An empty reference (the legacy video endpoints)
+	// Resolve the day content first: the recording variant writes the
+	// day's draw so the cache key and the clip agree, while a preview
+	// resolves transiently and records nothing. An empty reference
 	// resolves no content.
-	if _, err := b.calendar.DayContent(ctx, req.CalendarID, stepStart); err != nil {
+	if req.Preview {
+		if _, err := b.calendar.DayContentTransient(req.CalendarID, stepStart); err != nil {
+			log.Printf("Calendar: resolving preview day content: %v", err)
+		}
+	} else if _, err := b.calendar.DayContent(ctx, req.CalendarID, stepStart); err != nil {
 		log.Printf("Calendar: resolving day content for video cache key: %v", err)
 	}
 
-	key, err := b.videoCacheKey(state, slot, clip, stepStart, req.CalendarID)
+	key, err := b.videoCacheKey(state, slot, clip, stepStart, req.CalendarID, req.Preview)
 	if err != nil {
 		return "", err
 	}
@@ -395,7 +399,7 @@ func (b *BoardService) boardVideoURLForTimeline(
 		return "", err
 	}
 
-	render, renderErr := b.storyboardRender(ctx, state, stepStart, slot, req.CalendarID)
+	render, renderErr := b.storyboardRender(ctx, state, stepStart, slot, req.CalendarID, req.Preview)
 	if renderErr != nil {
 		done(true)
 
@@ -427,12 +431,14 @@ func videoURL(baseURL, key string) string {
 }
 
 // videoCacheKeyForRequest resolves the cache key a render request would
-// use, for tests and introspection.
+// use, for tests and introspection. A preview request resolves the day
+// content transiently, so computing the key records nothing.
 func (b *BoardService) videoCacheKeyForRequest(
 	ctx context.Context,
 	timeline *Timeline,
 	calendarID string,
 	at time.Time,
+	preview bool,
 ) (string, error) {
 	state, err := b.loadTimelineState(timeline)
 	if err != nil {
@@ -445,7 +451,11 @@ func (b *BoardService) videoCacheKeyForRequest(
 
 	stepStart := renderTime.Add(-state.timeline.StepElapsed(sessionStart, renderTime, slot))
 
-	if _, err := b.calendar.DayContent(ctx, calendarID, stepStart); err != nil {
+	if preview {
+		if _, err := b.calendar.DayContentTransient(calendarID, stepStart); err != nil {
+			log.Printf("Calendar: resolving preview day content: %v", err)
+		}
+	} else if _, err := b.calendar.DayContent(ctx, calendarID, stepStart); err != nil {
 		log.Printf("Calendar: resolving day content for video cache key: %v", err)
 	}
 
@@ -454,24 +464,35 @@ func (b *BoardService) videoCacheKeyForRequest(
 		return "", err
 	}
 
-	return b.videoCacheKey(state, slot, clip, stepStart, calendarID)
+	return b.videoCacheKey(state, slot, clip, stepStart, calendarID, preview)
 }
 
 // videoCacheKey identifies one clip: the step's start moment (the clip's
 // frames carry that clock), the panel, the addressed calendar, and the
-// content/theme/recipe inputs.
+// content/theme/recipe inputs. A preview clip's key carries a preview
+// marker, keeping workbench clips in their own namespace: an alarm
+// cast's key never carries the marker, so a cast never reuses or plays
+// a preview clip.
 func (b *BoardService) videoCacheKey(
 	state boardRenderState,
 	slot BoardSlot,
 	clip *StoryboardClip,
 	stepStart time.Time,
 	calendarID string,
+	preview bool,
 ) (string, error) {
 	date := stepStart.Format("2006-01-02")
 
-	// The day content was resolved (and any draw recorded) just before
-	// this key is computed, so the assignment read reflects the clip.
-	content := b.calendar.contentKeyFor(calendarID, date)
+	// The day content was resolved just before this key is computed —
+	// recorded for the cast, transient for the preview — so the content
+	// read reflects the clip.
+	var content string
+
+	if preview {
+		content = b.calendar.contentKeyTransientFor(calendarID, date)
+	} else {
+		content = b.calendar.contentKeyFor(calendarID, date)
+	}
 
 	grid := b.calendar.gridData(calendarID, stepStart)
 	theme := b.calendar.themeFor(stepStart)
@@ -501,12 +522,18 @@ func (b *BoardService) videoCacheKey(
 	hash := fnv.New64a()
 	hash.Write([]byte(summary))
 
-	return fmt.Sprintf(
+	key := fmt.Sprintf(
 		"%s-%s-%s",
 		stepStart.Format("2006-01-02-150405"),
 		slot.Panel,
 		strconv.FormatUint(hash.Sum64(), 16),
-	), nil
+	)
+
+	if preview {
+		key = "preview-" + key
+	}
+
+	return key, nil
 }
 
 // storyboardRender builds per-frame CalendarViews from cached day data and
@@ -519,6 +546,7 @@ func (b *BoardService) storyboardRender(
 	stepStart time.Time,
 	slot BoardSlot,
 	calendarID string,
+	preview bool,
 ) (func(FrameSpec) ([]byte, error), error) {
 	grid := b.calendar.gridData(calendarID, stepStart)
 	theme := b.calendar.themeFor(stepStart)
@@ -529,7 +557,18 @@ func (b *BoardService) storyboardRender(
 		message  string
 	)
 
-	if content, err := b.calendar.DayContent(ctx, calendarID, stepStart); err != nil {
+	var (
+		content *DayContent
+		err     error
+	)
+
+	if preview {
+		content, err = b.calendar.DayContentTransient(calendarID, stepStart)
+	} else {
+		content, err = b.calendar.DayContent(ctx, calendarID, stepStart)
+	}
+
+	if err != nil {
 		log.Printf("Calendar: loading storyboard day content: %v", err)
 	} else if content != nil {
 		dayImage = content.Image

@@ -252,7 +252,7 @@ func TestBoardServiceVideoSingleFlight(t *testing.T) {
 
 	start := time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC)
 
-	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start)
+	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start, false)
 	if err != nil {
 		t.Fatalf("cache key: %v", err)
 	}
@@ -412,7 +412,7 @@ func TestStoryboardFramesAdvanceClock(t *testing.T) {
 
 	slot := BoardSlot{Panel: display.PanelCalendarCountdown, Step: 0, Kind: StepKindVideo}
 
-	render, err := board.storyboardRender(context.Background(), state, start, slot, "")
+	render, err := board.storyboardRender(context.Background(), state, start, slot, "", false)
 	if err != nil {
 		t.Fatalf("storyboard render: %v", err)
 	}
@@ -462,21 +462,21 @@ func TestVideoCacheKeySeparatesCalendars(t *testing.T) {
 	}
 
 	northKey, err := board.videoCacheKeyForRequest(
-		context.Background(), board.timeline, north.ID, at,
+		context.Background(), board.timeline, north.ID, at, false,
 	)
 	if err != nil {
 		t.Fatalf("north key: %v", err)
 	}
 
 	southKey, err := board.videoCacheKeyForRequest(
-		context.Background(), board.timeline, south.ID, at,
+		context.Background(), board.timeline, south.ID, at, false,
 	)
 	if err != nil {
 		t.Fatalf("south key: %v", err)
 	}
 
 	noneKey, err := board.videoCacheKeyForRequest(
-		context.Background(), board.timeline, "", at,
+		context.Background(), board.timeline, "", at, false,
 	)
 	if err != nil {
 		t.Fatalf("unaddressed key: %v", err)
@@ -528,12 +528,12 @@ func TestVideoCacheKeyFollowsStepStart(t *testing.T) {
 
 	start := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
-	midStep, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start.Add(37*time.Second))
+	midStep, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start.Add(37*time.Second), false)
 	if err != nil {
 		t.Fatalf("mid-step key: %v", err)
 	}
 
-	stepStartKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start)
+	stepStartKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start, false)
 	if err != nil {
 		t.Fatalf("step-start key: %v", err)
 	}
@@ -549,6 +549,7 @@ func TestVideoCacheKeyFollowsStepStart(t *testing.T) {
 		board.timeline,
 		"",
 		start.Add(10*time.Minute),
+		false,
 	)
 	if err != nil {
 		t.Fatalf("later loop key: %v", err)
@@ -565,7 +566,7 @@ func TestVideoCacheKeyIncludesGridStyle(t *testing.T) {
 
 	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
-	doorsKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", at)
+	doorsKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", at, false)
 	if err != nil {
 		t.Fatalf("doors key: %v", err)
 	}
@@ -580,7 +581,7 @@ images:
   advent: `+filepath.Join(dataDir, "images", "advent_calendar")+`
 `)
 
-	monthKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", at)
+	monthKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", at, false)
 	if err != nil {
 		t.Fatalf("month key: %v", err)
 	}
@@ -596,7 +597,7 @@ func TestPrewarmIgnoresStaleClipTmp(t *testing.T) {
 
 	start := time.Date(2026, 11, 30, 18, 43, 0, 0, time.UTC)
 
-	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start)
+	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start, false)
 	if err != nil {
 		t.Fatalf("cache key: %v", err)
 	}
@@ -645,4 +646,126 @@ func TestPrewarmIgnoresStaleClipTmp(t *testing.T) {
 	}
 
 	waitForInvocations(t, encoder, 1)
+}
+
+// previewTimeline builds the single-step timeline the workbench render
+// uses for a panel, so tests can address the same slot a cast would.
+func previewTimeline(t *testing.T, board *BoardService) *Timeline {
+	t.Helper()
+
+	settings, err := board.viewSettingsForPanel(display.PanelCalendarReveal)
+	if err != nil {
+		t.Fatalf("view settings: %v", err)
+	}
+
+	return &Timeline{Steps: []TimelineStep{settings}}
+}
+
+func TestRenderPreviewVideoRecordsNoAssignment(t *testing.T) {
+	board, db, _, calendar := contentVideoBoardService(t)
+
+	// 2026-12-14 sits inside the calendar's range with no entry and no
+	// assignment: the transient draw resolves the content, but the
+	// workbench render must leave the ledger untouched.
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	url, err := board.RenderPreviewVideo(
+		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+	)
+	if err != nil {
+		t.Fatalf("preview render: %v", err)
+	}
+
+	if !strings.Contains(url, "/videos/preview-") {
+		t.Fatalf("url = %q, want a preview-namespaced clip", url)
+	}
+
+	if encoder := board.video.encoder.(*fakeStoryboardEncoder); encoder.invocations() != 1 {
+		t.Fatalf("encodes = %d, want 1", encoder.invocations())
+	}
+
+	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	if err != nil {
+		t.Fatalf("listing assignments: %v", err)
+	}
+
+	if len(assignments) != 0 {
+		t.Fatalf("assignments = %+v, want none: previewing records nothing", assignments)
+	}
+}
+
+func TestPreviewClipKeysStayInTheirOwnNamespace(t *testing.T) {
+	board, _, _, calendar := contentVideoBoardService(t)
+
+	timeline := previewTimeline(t, board)
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	castKey, err := board.videoCacheKeyForRequest(
+		context.Background(), timeline, calendar.ID, at, false,
+	)
+	if err != nil {
+		t.Fatalf("cast key: %v", err)
+	}
+
+	previewKey, err := board.videoCacheKeyForRequest(
+		context.Background(), timeline, calendar.ID, at, true,
+	)
+	if err != nil {
+		t.Fatalf("preview key: %v", err)
+	}
+
+	if castKey == previewKey {
+		t.Fatal("a preview clip shares its key with the cast's clip")
+	}
+
+	if !strings.HasPrefix(previewKey, "preview-") {
+		t.Fatalf("preview key = %q, want the preview marker", previewKey)
+	}
+
+	// The key carries the workbench render's moment: a preview for
+	// another moment is a different clip.
+	previewLater, err := board.videoCacheKeyForRequest(
+		context.Background(), timeline, calendar.ID, at.Add(time.Hour), true,
+	)
+	if err != nil {
+		t.Fatalf("later preview key: %v", err)
+	}
+
+	if previewLater == previewKey {
+		t.Fatal("previews for different moments share a cache key")
+	}
+}
+
+func TestAlarmCastEncodesItsOwnClipAfterPreview(t *testing.T) {
+	board, _, _, calendar := contentVideoBoardService(t)
+
+	timeline := previewTimeline(t, board)
+	start := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	previewURL, err := board.RenderPreviewVideo(
+		context.Background(), calendar.ID, display.PanelCalendarReveal, start,
+	)
+	if err != nil {
+		t.Fatalf("preview render: %v", err)
+	}
+
+	// The alarm cast for the same calendar, panel, and moment renders
+	// its own clip: the preview's namespaced key is never reused.
+	castURL, err := board.BoardVideoURLForTimeline(context.Background(), BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   start,
+		Timeline:     timeline,
+		CalendarID:   calendar.ID,
+	})
+	if err != nil {
+		t.Fatalf("cast render: %v", err)
+	}
+
+	if previewURL == castURL {
+		t.Fatal("the alarm cast reused the preview clip")
+	}
+
+	if encoder := board.video.encoder.(*fakeStoryboardEncoder); encoder.invocations() != 2 {
+		t.Fatalf("encodes = %d, want 2: the cast encodes its own clip", encoder.invocations())
+	}
 }

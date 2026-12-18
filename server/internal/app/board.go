@@ -468,6 +468,10 @@ type BoardRenderRequest struct {
 	// CalendarID addresses the calendar the board renders; an empty
 	// reference renders the calendar panels' no-content state.
 	CalendarID string
+	// Preview marks a workbench render: the day content resolves
+	// transiently (no assignment is recorded) and the clip is keyed
+	// into the preview namespace, so an alarm cast never reuses it.
+	Preview bool
 }
 
 func (b *BoardService) BoardURLForTimeline(

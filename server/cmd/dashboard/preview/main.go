@@ -225,7 +225,7 @@ func renderVideoClip(
 		at = time.Now().Truncate(time.Minute)
 	}
 
-	url, err := board.RenderVideoForPanel(ctx, panel, at)
+	url, err := board.RenderPreviewVideo(ctx, "", panel, at)
 	if err != nil {
 		return fmt.Errorf("rendering %s: %w", video, err)
 	}

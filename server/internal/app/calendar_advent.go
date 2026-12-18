@@ -317,6 +317,25 @@ func (s *CalendarService) contentKeyFor(calendarID, date string) string {
 	}
 }
 
+// contentKeyTransientFor mirrors contentKeyFor for a workbench
+// preview: it answers the transient resolution's chosen media — the
+// deterministic draw's item for an unassigned in-range date — so the
+// preview clip's cache key reflects the content its frames carry
+// without an assignment row existing. Empty when the date resolves to
+// no content.
+func (s *CalendarService) contentKeyTransientFor(calendarID, date string) string {
+	_, choice, err := s.resolveDay(calendarID, date)
+	if err != nil || choice == nil {
+		return ""
+	}
+
+	if choice.message != "" {
+		return choice.mediaID + "|" + choice.message
+	}
+
+	return choice.mediaID
+}
+
 func (s *CalendarService) contentFor(
 	now time.Time,
 	message string,

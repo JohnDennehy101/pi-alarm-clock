@@ -39,10 +39,14 @@ func (b *BoardService) LiveCalendarView(
 	}
 }
 
-// RenderVideoForPanel starts (or returns the cached) clip for one panel at
-// the given moment, used by the preview API.
-func (b *BoardService) RenderVideoForPanel(
+// RenderPreviewVideo renders (or returns the cached) workbench clip for
+// the addressed calendar's panel at the given moment. The render
+// resolves the date's content transiently and keys the clip into the
+// preview namespace, so previewing records no assignment and an alarm
+// cast never reuses or plays the clip.
+func (b *BoardService) RenderPreviewVideo(
 	ctx context.Context,
+	calendarID string,
 	panel display.Panel,
 	at time.Time,
 ) (string, error) {
@@ -59,11 +63,15 @@ func (b *BoardService) RenderVideoForPanel(
 		SessionStart: start,
 		RenderTime:   start,
 		Timeline:     timeline,
+		CalendarID:   calendarID,
+		Preview:      true,
 	}, false)
 }
 
-// VideoStatusForPanel reports the cache state of one panel's clip.
-func (b *BoardService) VideoStatusForPanel(
+// VideoPreviewStatus reports the cache state of the addressed
+// calendar's workbench clip for one panel at the given moment.
+func (b *BoardService) VideoPreviewStatus(
+	calendarID string,
 	panel display.Panel,
 	at time.Time,
 ) (map[string]any, error) {
@@ -76,7 +84,7 @@ func (b *BoardService) VideoStatusForPanel(
 
 	start := at.Truncate(time.Minute)
 
-	key, err := b.videoCacheKeyForRequest(context.Background(), timeline, "", start)
+	key, err := b.videoCacheKeyForRequest(context.Background(), timeline, calendarID, start, true)
 	if err != nil {
 		return nil, err
 	}

@@ -120,10 +120,8 @@ func (a *API) registerCalendarRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/calendars/{id}/assignments", a.listCalendarAssignments)
 	mux.HandleFunc("PUT /api/v1/calendars/{id}/assignments", a.putCalendarAssignments)
 	mux.HandleFunc("POST /api/v1/calendars/{id}/assignments/random", a.proposeRandomAssignments)
-	// The video endpoints stay on the legacy /calendar/video path: they
-	// are panel-scoped, not per-calendar.
-	mux.HandleFunc("POST /api/v1/calendar/video/render", a.renderCalendarVideo)
-	mux.HandleFunc("GET /api/v1/calendar/video/status", a.calendarVideoStatus)
+	mux.HandleFunc("POST /api/v1/calendars/{id}/video/render", a.renderCalendarVideo)
+	mux.HandleFunc("GET /api/v1/calendars/{id}/video/status", a.calendarVideoStatus)
 }
 
 func (a *API) registerAlarmRoutes(mux *http.ServeMux) {
