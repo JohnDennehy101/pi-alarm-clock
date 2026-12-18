@@ -408,7 +408,7 @@
       (`test/features/calendar/presentation/calendar_screen_test.dart`
       extended): a one-item pool summary reads singular and a
       multi-item pool summary reads plural
-- [ ] 8.6 Show the alarm editor's calendar picker only for board
+- [x] 8.6 Show the alarm editor's calendar picker only for board
       compositions with calendar views: the picker appears while
       the chosen preset or composed custom order includes a
       calendar view and is hidden otherwise, and a stored calendar

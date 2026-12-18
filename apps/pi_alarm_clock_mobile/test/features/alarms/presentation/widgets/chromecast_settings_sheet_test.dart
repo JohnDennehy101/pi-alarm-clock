@@ -191,20 +191,25 @@ const _presets = BoardPresetListResponse(
       order: ['board.weather', 'board.bus'],
       builtIn: true,
     ),
+    // Interleaved carries a calendar view, so the calendar picker
+    // gating tests can choose it; Sunrise renders none.
     BoardPreset(
       name: 'Interleaved',
-      order: ['board.weather', 'board.calendar'],
+      order: ['board.weather', 'calendar.reveal'],
       builtIn: false,
     ),
   ],
 );
 
 /// The view catalog served by [_PresetBoardApi]: 'moon.map' is
-/// deliberately absent so tests can exercise unknown segments.
+/// deliberately absent so tests can exercise unknown segments, and
+/// 'calendar.reveal' carries the calendar source prefix so tests can
+/// compose orders the calendar picker gates on.
 const _availableViews = <String>[
   'board.weather',
   'board.bus',
   'board.calendar',
+  'calendar.reveal',
   'map',
 ];
 
@@ -813,6 +818,8 @@ void main() {
         _calendar('cal-advent', 'Advent 2026'),
         _calendar('cal-office', 'Office hours'),
       ],
+      // The picker only shows for a composition with a calendar view.
+      boardTimeline: 'calendar.reveal',
     );
 
     await _toggleService(tester);
@@ -832,6 +839,7 @@ void main() {
       tester,
       calendars: [_calendar('cal-advent', 'Advent 2026')],
       calendarId: 'cal-advent',
+      boardTimeline: 'calendar.reveal',
     );
     await _toggleService(tester);
     expect(_dropdownValue(tester, _calendarDropdown), 'cal-advent');
@@ -842,6 +850,7 @@ void main() {
       tester,
       calendars: [_calendar('cal-advent', 'Advent 2026')],
       calendarId: 'cal-advent',
+      boardTimeline: 'calendar.reveal',
     );
 
     await _toggleService(tester);
@@ -865,6 +874,7 @@ void main() {
         tester,
         calendarId: 'cal-advent',
         calendarError: const HttpException('503'),
+        boardTimeline: 'calendar.reveal',
       );
 
       await _toggleService(tester);
@@ -886,6 +896,7 @@ void main() {
     final editor = await _pumpSheet(
       tester,
       calendars: [_calendar('cal-advent', 'Advent 2026')],
+      boardTimeline: 'calendar.reveal',
     );
 
     await _toggleService(tester);
@@ -905,6 +916,109 @@ void main() {
       find.textContaining('Chromecast calendar ID "no-such-calendar"'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('the calendar picker is hidden for a composition without '
+      'calendar views', (tester) async {
+    await _pumpSheet(
+      tester,
+      calendars: [_calendar('cal-advent', 'Advent 2026')],
+    );
+
+    await _toggleService(tester);
+
+    // The empty custom order renders no calendar view...
+    expect(find.text(_calendarDropdown), findsNothing);
+
+    // ...and so does a preset without one.
+    await _openDropdown(tester, _presetDropdown);
+    await tester.tap(find.text('Sunrise'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(_calendarDropdown), findsNothing);
+  });
+
+  testWidgets('the calendar picker appears when a calendar view joins the '
+      'composition and disappears when none remains', (tester) async {
+    final editor = await _pumpSheet(
+      tester,
+      calendars: [_calendar('cal-advent', 'Advent 2026')],
+    );
+
+    await _toggleService(tester);
+
+    expect(find.text(_calendarDropdown), findsNothing);
+
+    // Adding a calendar view to the custom order reveals the picker.
+    await _addView(tester, 'calendar.reveal');
+
+    expect(editor.chromecastBoardTimeline, 'calendar.reveal');
+    expect(find.text(_calendarDropdown), findsOneWidget);
+
+    // Removing it hides the picker again.
+    await _removeSegment(tester, 'calendar.reveal');
+
+    expect(editor.chromecastBoardTimeline, '');
+    expect(find.text(_calendarDropdown), findsNothing);
+  });
+
+  testWidgets('the calendar picker follows the chosen preset\'s composition', (
+    tester,
+  ) async {
+    await _pumpSheet(
+      tester,
+      calendars: [_calendar('cal-advent', 'Advent 2026')],
+      boardTimelinePreset: 'Sunrise',
+    );
+
+    await _toggleService(tester);
+
+    // Sunrise renders no calendar view...
+    expect(find.text(_calendarDropdown), findsNothing);
+
+    // ...while Interleaved interleaves one.
+    await _openDropdown(tester, _presetDropdown);
+    await tester.tap(find.text('Interleaved'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(_calendarDropdown), findsOneWidget);
+  });
+
+  testWidgets('a hidden calendar picker saves the stored reference unchanged', (
+    tester,
+  ) async {
+    final editor = await _pumpSheet(
+      tester,
+      calendars: [_calendar('cal-advent', 'Advent 2026')],
+      calendarId: 'cal-advent',
+    );
+
+    await _toggleService(tester);
+
+    // The empty custom order renders no calendar view, so the picker
+    // is hidden...
+    expect(find.text(_calendarDropdown), findsNothing);
+
+    // ...and the stored reference still saves back as is.
+    expect(editor.buildAlarm().chromecast.calendarId, 'cal-advent');
+  });
+
+  testWidgets('an unloaded preset list keeps the calendar picker visible', (
+    tester,
+  ) async {
+    await _pumpSheet(
+      tester,
+      calendars: [_calendar('cal-advent', 'Advent 2026')],
+      boardTimelinePreset: 'Sunrise',
+      presetError: const HttpException('503'),
+    );
+
+    await _toggleService(tester);
+
+    // The stored preset is absent from the failed list, so the
+    // composition is unknown and the picker stays visible rather than
+    // hiding a stored reference.
+    expect(find.text(_calendarDropdown), findsOneWidget);
   });
 
   testWidgets('the timeline dropdown offers the presets plus Custom', (

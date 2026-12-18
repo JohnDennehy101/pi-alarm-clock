@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_segment.dart';
+import 'package:pi_alarm_clock_mobile/features/board/presentation/view_groups.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/segment_timing_dialog.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_info.dart';
@@ -141,12 +142,16 @@ class ChromecastSettingsSheet extends StatelessWidget {
 
             const SizedBox(height: 16),
 
-            _CalendarOptionsField(
-              calendarId: editor.chromecastCalendarId,
-              onChanged: editor.setChromecastCalendarId,
-            ),
-
-            const SizedBox(height: 16),
+            // The calendar picker only makes sense for a composition
+            // that renders a calendar view; a hidden picker leaves
+            // the stored reference saving back unchanged.
+            if (_compositionHasCalendarView(editor, controller)) ...[
+              _CalendarOptionsField(
+                calendarId: editor.chromecastCalendarId,
+                onChanged: editor.setChromecastCalendarId,
+              ),
+              const SizedBox(height: 16),
+            ],
 
             _boardIntroOptions(editor, controller),
           ],
@@ -373,6 +378,42 @@ BoardPresetSegment? _parseSegment(String raw) {
   } on FormatException {
     return null;
   }
+}
+
+/// Whether the alarm's board composition renders a calendar view, so
+/// the calendar picker is offered. A custom order is always known —
+/// its stored expression's segments are checked directly. A chosen
+/// preset is checked against the loaded list: while the list loads
+/// the picker stays hidden, and a stored preset the loaded list does
+/// not contain leaves the composition unknown, so the picker stays
+/// visible rather than hiding a stored calendar reference.
+bool _compositionHasCalendarView(
+  AlarmEditorController editor,
+  DeviceOptionsController controller,
+) {
+  final presetName = editor.chromecastBoardTimelinePreset;
+
+  if (presetName == null) {
+    return _timelineSegments(editor.chromecastBoardTimeline)
+        .any(_isCalendarViewSegment);
+  }
+
+  if (controller.isLoadingBoardPresets) return false;
+
+  for (final preset in controller.boardPresets) {
+    if (preset.name == presetName) {
+      return preset.order.any(_isCalendarViewSegment);
+    }
+  }
+
+  return true;
+}
+
+/// Whether one stored segment expression names a calendar view: its
+/// parsed view — or the raw segment when the expression is malformed
+/// — carries the calendar source prefix.
+bool _isCalendarViewSegment(String expression) {
+  return isCalendarView(_parseSegment(expression)?.view ?? expression);
 }
 
 /// The calendar the alarm's board cast renders: a "None" entry plus
