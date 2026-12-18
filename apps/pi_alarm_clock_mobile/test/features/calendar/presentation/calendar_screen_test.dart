@@ -23,25 +23,24 @@ import 'package:provider/provider.dart';
 const _advent = CalendarInfo(
   id: 'advent',
   name: 'Advent',
+  type: 'advent',
   startDate: '2025-12-01',
   endDate: '2025-12-24',
-  active: true,
   summary: CalendarContentSummary(poolItems: 24, entries: 2, assignments: 20),
 );
 
 const _summer = CalendarInfo(
   id: 'summer',
   name: 'Summer',
+  type: 'standard',
   startDate: '2026-06-01',
   endDate: '2026-08-31',
-  active: false,
   summary: CalendarContentSummary(poolItems: 0, entries: 0, assignments: 0),
 );
 
-/// Fake [CalendarApi] whose activation mirrors the server: the
-/// activate call answers with the list carrying the new active flag,
-/// and the controller adopts it. Delete records its dispatch and can
-/// be set to refuse. Every other endpoint is unimplemented.
+/// Fake [CalendarApi] for the calendar list: the listing it answers
+/// with, and the delete dispatch with an optional refusal. Every
+/// other endpoint is unimplemented.
 class _FakeCalendarApi implements CalendarApi {
   List<CalendarInfo> calendars = [_advent, _summer];
 
@@ -52,8 +51,6 @@ class _FakeCalendarApi implements CalendarApi {
   Object? listError;
 
   int listCalls = 0;
-
-  final activatedIds = <String>[];
 
   Object? deleteError;
 
@@ -67,25 +64,6 @@ class _FakeCalendarApi implements CalendarApi {
 
     if (hold != null) await hold!.future;
     if (listError != null) return Future.error(listError!);
-
-    return Future.value(calendars);
-  }
-
-  @override
-  Future<List<CalendarInfo>> activateCalendar(String id) async {
-    activatedIds.add(id);
-
-    calendars = [
-      for (final calendar in calendars)
-        CalendarInfo(
-          id: calendar.id,
-          name: calendar.name,
-          startDate: calendar.startDate,
-          endDate: calendar.endDate,
-          active: calendar.id == id,
-          summary: calendar.summary,
-        ),
-    ];
 
     return Future.value(calendars);
   }
@@ -249,13 +227,6 @@ Future<void> _pumpRoutedScreen(WidgetTester tester, CalendarApi api) async {
 
 Finder _section(String title) => find.widgetWithText(SectionCard, title);
 
-Future<void> _tapTile(WidgetTester tester, String name) async {
-  await tester.tap(
-    find.descendant(of: _section(name), matching: find.text(name)),
-  );
-  await tester.pumpAndSettle();
-}
-
 Future<void> _tapTileAction(
   WidgetTester tester,
   String calendarName,
@@ -271,51 +242,21 @@ Future<void> _tapTileAction(
 }
 
 void main() {
-  testWidgets(
-    'the screen lists the server\'s calendars with the active one identified',
-    (tester) async {
-      await _pumpScreen(tester, _FakeCalendarApi());
+  testWidgets('the screen lists the server\'s calendars', (tester) async {
+    await _pumpScreen(tester, _FakeCalendarApi());
 
-      expect(find.text('Calendar'), findsOneWidget);
+    expect(find.text('Calendar'), findsOneWidget);
 
-      // Each tile shows its name, range, and content summary.
-      expect(_section('Advent'), findsOneWidget);
-      expect(_section('Summer'), findsOneWidget);
-      expect(find.text('2025-12-01 → 2025-12-24'), findsOneWidget);
-      expect(find.text('2026-06-01 → 2026-08-31'), findsOneWidget);
-      expect(
-        find.text('24 pool items · 2 entries · 20 assignments'),
-        findsOneWidget,
-      );
-
-      // Exactly one tile carries the active indicator.
-      expect(find.text('Active'), findsOneWidget);
-      expect(
-        find.descendant(of: _section('Advent'), matching: find.text('Active')),
-        findsOneWidget,
-      );
-    },
-  );
-
-  testWidgets(
-    'tapping a calendar activates it and the active indicator follows the '
-    'acknowledged list',
-    (tester) async {
-      final api = _FakeCalendarApi();
-      await _pumpScreen(tester, api);
-
-      await _tapTile(tester, 'Summer');
-
-      expect(api.activatedIds, ['summer']);
-
-      // The acknowledged list moved the active flag to Summer.
-      expect(find.text('Active'), findsOneWidget);
-      expect(
-        find.descendant(of: _section('Summer'), matching: find.text('Active')),
-        findsOneWidget,
-      );
-    },
-  );
+    // Each tile shows its name, range, and content summary.
+    expect(_section('Advent'), findsOneWidget);
+    expect(_section('Summer'), findsOneWidget);
+    expect(find.text('2025-12-01 → 2025-12-24'), findsOneWidget);
+    expect(find.text('2026-06-01 → 2026-08-31'), findsOneWidget);
+    expect(
+      find.text('24 pool items · 2 entries · 20 assignments'),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('a pending load shows the shared loading indicator', (
     tester,
@@ -402,11 +343,12 @@ void main() {
     expect(find.text('Advent: advent'), findsOneWidget);
   });
 
-  testWidgets('the active calendar offers no delete', (tester) async {
+  testWidgets('every calendar carries the delete action', (tester) async {
     await _pumpRoutedScreen(tester, _FakeCalendarApi());
 
-    // Only the inactive calendar carries the delete affordance.
-    expect(find.byTooltip('Delete calendar'), findsOneWidget);
+    // Every tile offers the delete; the server refuses the delete
+    // of a calendar an alarm references with a 409.
+    expect(find.byTooltip('Delete calendar'), findsNWidgets(2));
     expect(
       find.descendant(
         of: _section('Summer'),
@@ -419,13 +361,11 @@ void main() {
         of: _section('Advent'),
         matching: find.byTooltip('Delete calendar'),
       ),
-      findsNothing,
+      findsOneWidget,
     );
   });
 
-  testWidgets('an inactive calendar deletes after confirmation', (
-    tester,
-  ) async {
+  testWidgets('a calendar deletes after confirmation', (tester) async {
     final api = _FakeCalendarApi();
     await _pumpRoutedScreen(tester, api);
 
@@ -466,7 +406,8 @@ void main() {
     final api = _FakeCalendarApi()
       ..deleteError = ServerErrorException.fromResponse(
         http.Response(
-          '{"error":"delete refused: the calendar is still active"}',
+          '{"error":"the calendar cannot be deleted while alarms '
+          'reference it: Morning"}',
           409,
         ),
       );
@@ -480,7 +421,9 @@ void main() {
 
     // The 409's own explanation shows inline and the tile stays.
     expect(
-      find.text('delete refused: the calendar is still active'),
+      find.text(
+        'the calendar cannot be deleted while alarms reference it: Morning',
+      ),
       findsOneWidget,
     );
     expect(_section('Summer'), findsOneWidget);

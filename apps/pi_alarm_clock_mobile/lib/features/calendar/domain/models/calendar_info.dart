@@ -1,30 +1,36 @@
 /// One item of the server's calendar listing: the stored calendar —
-/// its name and inclusive date range — with the active flag and the
-/// content summary the list surface reports. The pool arrives only on
-/// the single-calendar read the builder's edit variant prefills from;
-/// the listing reports the pool count, never its membership.
+/// its name, type, and inclusive date range — with the alarms whose
+/// board cast references it and the content summary the list surface
+/// reports. The pool arrives only on the single-calendar read the
+/// builder's edit variant prefills from; the listing reports the pool
+/// count, never its membership.
 class CalendarInfo {
   const CalendarInfo({
     required this.id,
     required this.name,
+    required this.type,
     required this.startDate,
     required this.endDate,
-    required this.active,
     required this.summary,
+    this.alarms = const [],
     this.pool = const [],
   });
 
   final String id;
   final String name;
 
+  /// The calendar's type: `advent` or `standard`.
+  final String type;
+
   /// The inclusive range, in YYYY-MM-DD form.
   final String startDate;
   final String endDate;
 
-  /// Whether this is the calendar the board's panels render.
-  final bool active;
-
   final CalendarContentSummary summary;
+
+  /// The alarms whose board cast references this calendar; empty
+  /// means no alarm uses it.
+  final List<CalendarAlarmRef> alarms;
 
   /// The ordered media IDs the calendar's content is drawn from.
   /// Empty on every surface except the single-calendar read.
@@ -38,9 +44,9 @@ class CalendarInfo {
     return CalendarInfo(
       id: json['id'] as String,
       name: json['name'] as String,
+      type: json['type'] as String,
       startDate: json['startDate'] as String,
       endDate: json['endDate'] as String,
-      active: json['active'] as bool,
       summary: summary is Map<String, dynamic>
           ? CalendarContentSummary.fromJson(summary)
           : const CalendarContentSummary(
@@ -48,7 +54,28 @@ class CalendarInfo {
               entries: 0,
               assignments: 0,
             ),
+      alarms: (json['alarms'] as List? ?? const [])
+          .map(
+            (alarm) => CalendarAlarmRef.fromJson(alarm as Map<String, dynamic>),
+          )
+          .toList(growable: false),
       pool: (json['pool'] as List? ?? const []).cast<String>(),
+    );
+  }
+}
+
+/// An alarm whose board cast references a calendar: the alarm's id
+/// and name, as the calendar listing reports them.
+class CalendarAlarmRef {
+  const CalendarAlarmRef({required this.id, required this.name});
+
+  final String id;
+  final String name;
+
+  factory CalendarAlarmRef.fromJson(Map<String, dynamic> json) {
+    return CalendarAlarmRef(
+      id: json['id'] as String,
+      name: json['name'] as String,
     );
   }
 }

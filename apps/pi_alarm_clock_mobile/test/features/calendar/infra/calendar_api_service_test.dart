@@ -114,23 +114,28 @@ class _RecordingApiClient extends ApiClient {
 const _adventJson = {
   'id': 'advent-1',
   'name': 'Advent',
+  'type': 'advent',
   'startDate': '2025-12-01',
   'endDate': '2025-12-24',
-  'active': true,
+  'alarms': [
+    {'id': 'alarm-1', 'name': 'Morning'},
+  ],
   'summary': {'poolItems': 24, 'entries': 2, 'assignments': 20},
 };
 
 const _summerJson = {
   'id': 'summer-1',
   'name': 'Summer',
+  'type': 'standard',
   'startDate': '2026-06-01',
   'endDate': '2026-08-31',
-  'active': false,
+  'alarms': <Object>[],
   'summary': {'poolItems': 0, 'entries': 0, 'assignments': 0},
 };
 
 const _draft = CalendarDraft(
   name: 'Summer',
+  type: 'standard',
   startDate: '2026-06-01',
   endDate: '2026-08-31',
   pool: ['media-1', 'media-2'],
@@ -138,6 +143,7 @@ const _draft = CalendarDraft(
 
 const _draftJson = {
   'name': 'Summer',
+  'type': 'standard',
   'startDate': '2026-06-01',
   'endDate': '2026-08-31',
   'pool': ['media-1', 'media-2'],
@@ -180,15 +186,56 @@ void main() {
         ]);
         expect(result.first.id, 'advent-1');
         expect(result.first.name, 'Advent');
+        expect(result.first.type, 'advent');
         expect(result.first.startDate, '2025-12-01');
         expect(result.first.endDate, '2025-12-24');
-        expect(result.first.active, isTrue);
+        expect(result.first.alarms.length, 1);
+        expect(result.first.alarms.first.id, 'alarm-1');
+        expect(result.first.alarms.first.name, 'Morning');
         expect(result.first.summary.poolItems, 24);
         expect(result.first.summary.entries, 2);
         expect(result.first.summary.assignments, 20);
-        expect(result.last.active, isFalse);
+        expect(result.last.type, 'standard');
+        expect(result.last.alarms, isEmpty);
       },
     );
+
+    test('an absent alarm association list parses as no alarms', () async {
+      final api = _RecordingApiClient(
+        body: {
+          'items': [
+            {
+              'id': 'bare-1',
+              'name': 'Bare',
+              'type': 'standard',
+              'startDate': '2026-01-01',
+              'endDate': '2026-01-31',
+            },
+          ],
+        },
+      );
+      final service = CalendarApiService(api);
+
+      final result = await service.listCalendars();
+
+      expect(result.single.alarms, isEmpty);
+    });
+
+    test('an active field in a response is ignored', () async {
+      final api = _RecordingApiClient(
+        body: {
+          'items': [
+            {..._summerJson, 'active': true},
+          ],
+        },
+      );
+      final service = CalendarApiService(api);
+
+      final result = await service.listCalendars();
+
+      expect(result.single.id, 'summer-1');
+      expect(result.single.type, 'standard');
+    });
 
     test('listCalendars parses a missing summary as empty content', () async {
       final api = _RecordingApiClient(
@@ -197,6 +244,7 @@ void main() {
             {
               'id': 'bare-1',
               'name': 'Bare',
+              'type': 'standard',
               'startDate': '2026-01-01',
               'endDate': '2026-01-31',
               'active': false,
@@ -231,6 +279,7 @@ void main() {
         ]);
         expect(result.id, 'summer-1');
         expect(result.name, 'Summer');
+        expect(result.type, 'standard');
         expect(result.pool, ['media-2', 'media-1']);
       },
     );
@@ -257,9 +306,30 @@ void main() {
         ]);
         expect(result.id, 'summer-1');
         expect(result.name, 'Summer');
-        expect(result.active, isFalse);
+        expect(result.type, 'standard');
       },
     );
+
+    test('a draft without a type omits the field from the payload', () async {
+      final api = _RecordingApiClient(body: _summerJson, statusCode: 201);
+      final service = CalendarApiService(api);
+
+      await service.createCalendar(
+        const CalendarDraft(
+          name: 'Summer',
+          startDate: '2026-06-01',
+          endDate: '2026-08-31',
+          pool: ['media-1'],
+        ),
+      );
+
+      expect(api.requests.single.body, {
+        'name': 'Summer',
+        'startDate': '2026-06-01',
+        'endDate': '2026-08-31',
+        'pool': ['media-1'],
+      });
+    });
 
     test('updateCalendar PUTs the payload to the addressed calendar', () async {
       final api = _RecordingApiClient(body: _summerJson);
@@ -286,29 +356,6 @@ void main() {
         ]);
       },
     );
-
-    test('activateCalendar POSTs the activate path and parses the acknowledged '
-        'list', () async {
-      final api = _RecordingApiClient(
-        body: {
-          'items': [_summerJson, _adventJson],
-        },
-      );
-      final service = CalendarApiService(api);
-
-      final result = await service.activateCalendar('summer-1');
-
-      expect(api.requests, [
-        const _RecordedRequest(
-          'POST',
-          '/api/v1/calendars/summer-1/activate',
-          <String, dynamic>{},
-        ),
-      ]);
-      expect(result.first.id, 'summer-1');
-      expect(result.first.active, isFalse);
-      expect(result.last.id, 'advent-1');
-    });
   });
 
   group('CalendarApiService day and entry calls', () {
@@ -572,8 +619,11 @@ void main() {
     test(
       'a refused delete throws carrying the server\'s 409 explanation',
       () async {
+        const refusal =
+            'the calendar cannot be deleted while alarms reference it: '
+            'Morning';
         final api = _RecordingApiClient(
-          body: '{"error":"the active calendar cannot be deleted"}',
+          body: '{"error":"$refusal"}',
           statusCode: 409,
         );
         final service = CalendarApiService(api);
@@ -585,13 +635,9 @@ void main() {
                 .having(
                   (error) => error.message.toString(),
                   'message',
-                  contains('the active calendar cannot be deleted'),
+                  contains(refusal),
                 )
-                .having(
-                  (error) => error.serverError,
-                  'serverError',
-                  'the active calendar cannot be deleted',
-                ),
+                .having((error) => error.serverError, 'serverError', refusal),
           ),
         );
       },

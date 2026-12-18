@@ -14,12 +14,11 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/success_snack.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
-/// The calendar screen: the server's calendar list with the active
-/// calendar identified; tapping a calendar activates it and the
-/// screen settles on the list the server acknowledged. Each tile
-/// carries edit, advent-view, and delete actions — the active
-/// calendar offers no delete — and the header holds the create
-/// action plus the entry point to the media library.
+/// The calendar screen: the server's calendar list, each tile
+/// carrying edit, per-date-view, and delete actions. The server
+/// refuses the delete of a calendar an alarm references with a 409
+/// the screen shows inline; the header holds the create action plus
+/// the entry point to the media library.
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
 
@@ -112,10 +111,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
 }
 
 /// One calendar in the list: its name, date range, and content
-/// summary, with the active calendar identified. Tapping the tile
-/// activates the calendar; the trailing actions edit it, open its
-/// advent view, and delete it — the active calendar offers no
-/// delete, since the server refuses that with a 409.
+/// summary. The trailing actions edit it, open its advent view, and
+/// delete it — the server refuses the delete of a calendar an alarm
+/// references with a 409 the screen shows inline.
 class _CalendarTile extends StatelessWidget {
   const _CalendarTile({required this.calendar});
 
@@ -125,74 +123,53 @@ class _CalendarTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return InkWell(
-      onTap: calendar.active ? null : () => _activate(context),
-      child: SectionCard(
-        icon: Icons.event_outlined,
-        title: calendar.name,
-        iconColor: calendar.active ? theme.colorScheme.primary : null,
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (calendar.active)
-              Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: Text(
-                  'Active',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: theme.colorScheme.primary,
-                  ),
-                ),
-              ),
-            IconButton(
-              tooltip: 'Edit calendar',
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: () => _pushCalendarBuilder(context, calendar.id),
+    return SectionCard(
+      icon: Icons.event_outlined,
+      title: calendar.name,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: 'Edit calendar',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => _pushCalendarBuilder(context, calendar.id),
+          ),
+          IconButton(
+            tooltip: 'Advent view',
+            icon: const Icon(Icons.auto_awesome),
+            onPressed: () => context.push(
+              Uri(
+                path: '/manage/calendar/advent',
+                queryParameters: {'calendar': calendar.id},
+              ).toString(),
             ),
-            IconButton(
-              tooltip: 'Advent view',
-              icon: const Icon(Icons.auto_awesome),
-              onPressed: () => context.push(
-                Uri(
-                  path: '/manage/calendar/advent',
-                  queryParameters: {'calendar': calendar.id},
-                ).toString(),
-              ),
+          ),
+          IconButton(
+            tooltip: 'Delete calendar',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => _confirmDelete(context),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${calendar.startDate} → ${calendar.endDate}',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${calendar.summary.poolItems} pool items · '
+            '${calendar.summary.entries} entries · '
+            '${calendar.summary.assignments} assignments',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
-            // The active calendar offers no delete: the server
-            // refuses it with 409, so the guard lives in the UI.
-            if (!calendar.active)
-              IconButton(
-                tooltip: 'Delete calendar',
-                icon: const Icon(Icons.delete_outline),
-                onPressed: () => _confirmDelete(context),
-              ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${calendar.startDate} → ${calendar.endDate}',
-              style: theme.textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${calendar.summary.poolItems} pool items · '
-              '${calendar.summary.entries} entries · '
-              '${calendar.summary.assignments} assignments',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
-  }
-
-  void _activate(BuildContext context) {
-    context.read<CalendarController>().activate(calendar.id);
   }
 
   /// Confirms deleting this calendar and dispatches only when the

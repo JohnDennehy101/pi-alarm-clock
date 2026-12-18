@@ -56,9 +56,9 @@ final _door25 = MediaItem(
 const _stored = CalendarInfo(
   id: 'summer-1',
   name: 'Summer',
+  type: 'standard',
   startDate: '2026-06-01',
   endDate: '2026-08-31',
-  active: false,
   summary: CalendarContentSummary(poolItems: 2, entries: 0, assignments: 0),
   pool: ['media-2', 'media-1'],
 );
@@ -131,11 +131,6 @@ class _FakeCalendarApi implements CalendarApi {
 
   @override
   Future<void> deleteCalendar(String id) {
-    throw UnimplementedError();
-  }
-
-  @override
-  Future<List<CalendarInfo>> activateCalendar(String id) {
     throw UnimplementedError();
   }
 
@@ -386,9 +381,9 @@ void main() {
       ..created = const CalendarInfo(
         id: 'new-1',
         name: 'Summer',
+        type: 'standard',
         startDate: '2026-06-01',
         endDate: '2026-08-31',
-        active: false,
         summary: CalendarContentSummary(
           poolItems: 2,
           entries: 0,
@@ -506,9 +501,9 @@ void main() {
       ..created = const CalendarInfo(
         id: 'new-1',
         name: 'Holiday',
+        type: 'standard',
         startDate: '2026-12-01',
         endDate: '2026-12-24',
-        active: false,
         summary: CalendarContentSummary(
           poolItems: 2,
           entries: 0,

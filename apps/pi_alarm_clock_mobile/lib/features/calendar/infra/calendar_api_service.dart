@@ -50,16 +50,10 @@ class CalendarApiService implements CalendarApi {
     final response = await _apiClient.delete(_calendarPath(id));
 
     // A successful delete answers 204 with no body; a refusal while
-    // the calendar is active answers 409 with the server's
-    // explanation, which _ensureOk carries on the thrown exception.
+    // an alarm references the calendar answers 409 naming the
+    // referencing alarms, which _ensureOk carries on the thrown
+    // exception.
     _ensureOk(response);
-  }
-
-  @override
-  Future<List<CalendarInfo>> activateCalendar(String id) async {
-    final response = await _apiClient.post('${_calendarPath(id)}/activate', {});
-
-    return _parseCalendarList(response);
   }
 
   @override

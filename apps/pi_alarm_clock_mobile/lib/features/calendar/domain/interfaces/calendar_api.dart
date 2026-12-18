@@ -7,13 +7,13 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_v
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
 
 /// Typed calls for the server's calendar endpoints: the calendar
-/// list surface (listing, create, update, activation, delete), the
+/// list surface (listing, create, update, delete), the
 /// calendar-scoped content reads (the day view, entries, and the
 /// assignment ledger), and the seasonal video render with its
 /// status.
 abstract interface class CalendarApi {
-  /// Every calendar the server holds, each with its active flag and
-  /// content summary.
+  /// Every calendar the server holds, each with its type, its
+  /// referencing alarms, and its content summary.
   Future<List<CalendarInfo>> listCalendars();
 
   /// The addressed stored calendar with its ordered pool — the only
@@ -24,18 +24,14 @@ abstract interface class CalendarApi {
   /// Store a new calendar; answers with the acknowledged calendar.
   Future<CalendarInfo> createCalendar(CalendarDraft draft);
 
-  /// Replace the addressed calendar's name, range, and pool; answers
-  /// with the acknowledged calendar.
+  /// Replace the addressed calendar's name, type, range, and pool;
+  /// answers with the acknowledged calendar.
   Future<CalendarInfo> updateCalendar(String id, CalendarDraft draft);
 
-  /// Delete an inactive calendar; the server refuses the active
-  /// calendar's delete with its explanation.
+  /// Delete the addressed calendar; the server refuses the delete
+  /// while an alarm references it, with 409 naming the referencing
+  /// alarms.
   Future<void> deleteCalendar(String id);
-
-  /// Point the settings at the addressed calendar; answers with the
-  /// acknowledged list, so the client adopts the new active flag
-  /// without a second read.
-  Future<List<CalendarInfo>> activateCalendar(String id);
 
   /// The addressed calendar's content for one date (YYYY-MM-DD).
   Future<CalendarDayStatus> getDay(String calendarId, {required String date});

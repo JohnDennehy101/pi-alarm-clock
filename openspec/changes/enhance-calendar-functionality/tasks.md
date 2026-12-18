@@ -208,7 +208,7 @@
 
 ## 4. Mobile: calendar type and list rework
 
-- [ ] 4.1 Extend the calendar models and API service: `type` on
+- [x] 4.1 Extend the calendar models and API service: `type` on
       the calendar model and draft, the listing's alarm
       associations (ids and names), and removal of the active flag
       and the activate call. Verify with model and service tests

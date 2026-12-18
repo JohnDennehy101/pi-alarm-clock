@@ -30,9 +30,9 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 const _advent = CalendarInfo(
   id: 'advent',
   name: 'Advent',
+  type: 'advent',
   startDate: '2025-12-01',
   endDate: '2025-12-24',
-  active: true,
   summary: CalendarContentSummary(poolItems: 3, entries: 1, assignments: 2),
 );
 
@@ -282,10 +282,6 @@ class _FakeCalendarApi implements CalendarApi {
 
   @override
   Future<void> deleteCalendar(String id) => throw UnimplementedError();
-
-  @override
-  Future<List<CalendarInfo>> activateCalendar(String id) =>
-      throw UnimplementedError();
 }
 
 /// Fake [MediaApi] serving the picker's listing and an upload that

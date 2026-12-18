@@ -6,12 +6,12 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_i
 
 /// Holds the calendar list's latest acknowledged state. Every
 /// mutation lands here and settles on the server's acknowledged
-/// response: activation adopts the list the activate call answers
-/// with, create and update adopt the acknowledged calendar in place,
-/// and an acknowledged delete removes the calendar from the list. A
-/// failed mutation keeps the last acknowledged list and records its
-/// error for the screen to show inline — a refused delete carries
-/// the server's explanation (the active calendar cannot be deleted).
+/// response: create and update adopt the acknowledged calendar in
+/// place, and an acknowledged delete removes the calendar from the
+/// list. A failed mutation keeps the last acknowledged list and
+/// records its error for the screen to show inline — a refused
+/// delete carries the server's explanation (409 naming the alarms
+/// that reference the calendar).
 class CalendarController extends ChangeNotifier {
   CalendarController(this._calendarApi);
 
@@ -84,16 +84,6 @@ class CalendarController extends ChangeNotifier {
     return _calendarApi.getCalendar(id);
   }
 
-  /// Make the addressed calendar active and adopt the list the
-  /// activate call acknowledges, so the active flag follows the
-  /// server without a second read. Returns true when the server
-  /// acknowledged the activation.
-  Future<bool> activate(String id) {
-    return _runEdit(() async {
-      _calendars = await _calendarApi.activateCalendar(id);
-    });
-  }
-
   /// Create a calendar and adopt the acknowledged calendar at the
   /// top of the list. Returns true when the server acknowledged the
   /// create.
@@ -119,10 +109,11 @@ class CalendarController extends ChangeNotifier {
     });
   }
 
-  /// Delete an inactive calendar and drop it from the list, since
+  /// Delete the addressed calendar and drop it from the list, since
   /// the delete answers with nothing. Returns true when the server
-  /// acknowledged the delete; a refusal (the 409 for the active
-  /// calendar) keeps the list and records the explanation.
+  /// acknowledged the delete; a refusal (the 409 while an alarm
+  /// references the calendar) keeps the list and records the
+  /// explanation.
   Future<bool> deleteCalendar(String id) {
     return _runEdit(() async {
       await _calendarApi.deleteCalendar(id);

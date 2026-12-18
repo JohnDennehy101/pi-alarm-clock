@@ -19,12 +19,7 @@ import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
 class _FakeCalendarApi implements CalendarApi {
   List<CalendarInfo> calendars = const [];
 
-  /// The list the activate call answers with; defaults to the
-  /// listing with the activated calendar flagged active.
-  List<CalendarInfo>? activatedList;
-
   Object? listError;
-  Object? activateError;
   Object? createError;
   Object? deleteError;
   Object? fetchError;
@@ -41,7 +36,6 @@ class _FakeCalendarApi implements CalendarApi {
 
   final fetchedIds = <String>[];
 
-  final activatedIds = <String>[];
   final deletedIds = <String>[];
   final createdDrafts = <CalendarDraft>[];
   final updatedIds = <String>[];
@@ -54,35 +48,6 @@ class _FakeCalendarApi implements CalendarApi {
     if (listError != null) throw listError!;
 
     return calendars;
-  }
-
-  @override
-  Future<List<CalendarInfo>> activateCalendar(String id) async {
-    activatedIds.add(id);
-
-    if (activateError != null) throw activateError!;
-
-    return activatedList ??
-        [
-          for (final calendar in calendars)
-            calendar.id == id
-                ? CalendarInfo(
-                    id: calendar.id,
-                    name: calendar.name,
-                    startDate: calendar.startDate,
-                    endDate: calendar.endDate,
-                    active: true,
-                    summary: calendar.summary,
-                  )
-                : CalendarInfo(
-                    id: calendar.id,
-                    name: calendar.name,
-                    startDate: calendar.startDate,
-                    endDate: calendar.endDate,
-                    active: false,
-                    summary: calendar.summary,
-                  ),
-        ];
   }
 
   @override
@@ -166,30 +131,31 @@ class _FakeCalendarApi implements CalendarApi {
 const _advent = CalendarInfo(
   id: 'advent',
   name: 'Advent',
+  type: 'advent',
   startDate: '2025-12-01',
   endDate: '2025-12-24',
-  active: true,
   summary: CalendarContentSummary(poolItems: 24, entries: 2, assignments: 20),
 );
 
 const _summer = CalendarInfo(
   id: 'summer',
   name: 'Summer',
+  type: 'standard',
   startDate: '2026-06-01',
   endDate: '2026-08-31',
-  active: false,
   summary: CalendarContentSummary(poolItems: 0, entries: 0, assignments: 0),
 );
 
 const _draft = CalendarDraft(
   name: 'Summer',
+  type: 'standard',
   startDate: '2026-06-01',
   endDate: '2026-08-31',
   pool: ['media-1', 'media-2'],
 );
 
 void main() {
-  test('load adopts the acknowledged list with the active flag', () async {
+  test('load adopts the acknowledged list', () async {
     final api = _FakeCalendarApi()..calendars = [_advent, _summer];
     final controller = CalendarController(api);
 
@@ -197,8 +163,6 @@ void main() {
 
     expect(api.listCalls, 1);
     expect(controller.calendars, [_advent, _summer]);
-    expect(controller.calendars.first.active, isTrue);
-    expect(controller.calendars.last.active, isFalse);
     expect(controller.error, isNull);
     expect(controller.isLoading, isFalse);
   });
@@ -207,9 +171,9 @@ void main() {
     final stored = CalendarInfo(
       id: 'summer',
       name: 'Summer',
+      type: 'standard',
       startDate: '2026-06-01',
       endDate: '2026-08-31',
-      active: false,
       summary: const CalendarContentSummary(
         poolItems: 2,
         entries: 0,
@@ -273,71 +237,15 @@ void main() {
     expect(api.listCalls, 1);
   });
 
-  test('activation adopts the acknowledged list', () async {
-    final api = _FakeCalendarApi()..calendars = [_advent, _summer];
-    final controller = CalendarController(api);
-    await controller.load();
-
-    final acknowledged = await controller.activate('summer');
-
-    expect(acknowledged, isTrue);
-    expect(api.activatedIds, ['summer']);
-    // The fake flips the active flag the way the server's list
-    // answer does.
-    expect(controller.calendars.first.active, isFalse);
-    expect(controller.calendars.last.active, isTrue);
-    expect(controller.actionError, isNull);
-  });
-
-  test('activation adopts the list the call answers with', () async {
-    const renumbered = CalendarInfo(
-      id: 'summer',
-      name: 'Summer',
-      startDate: '2026-06-01',
-      endDate: '2026-08-31',
-      active: true,
-      summary: CalendarContentSummary(poolItems: 5, entries: 0, assignments: 0),
-    );
-    final api = _FakeCalendarApi()
-      ..calendars = [_advent, _summer]
-      ..activatedList = [renumbered];
-    final controller = CalendarController(api);
-    await controller.load();
-
-    await controller.activate('summer');
-
-    expect(controller.calendars, [renumbered]);
-  });
-
-  test(
-    'a failed activation records the action error and keeps the list',
-    () async {
-      final failure = HttpException(
-        'API request failed (404): calendar not found',
-      );
-      final api = _FakeCalendarApi()
-        ..calendars = [_advent, _summer]
-        ..activateError = failure;
-      final controller = CalendarController(api);
-      await controller.load();
-
-      final acknowledged = await controller.activate('summer');
-
-      expect(acknowledged, isFalse);
-      expect(controller.calendars, [_advent, _summer]);
-      expect(controller.actionError, same(failure));
-    },
-  );
-
   test(
     'create posts the composed draft and adopts the acknowledged calendar',
     () async {
       final acknowledged = CalendarInfo(
         id: 'summer-new',
         name: 'Summer',
+        type: 'standard',
         startDate: '2026-06-01',
         endDate: '2026-08-31',
-        active: false,
         summary: const CalendarContentSummary(
           poolItems: 2,
           entries: 0,
@@ -368,9 +276,9 @@ void main() {
     final acknowledged = CalendarInfo(
       id: 'advent',
       name: 'Advent Renamed',
+      type: 'advent',
       startDate: '2025-12-01',
       endDate: '2025-12-25',
-      active: true,
       summary: const CalendarContentSummary(
         poolItems: 24,
         entries: 2,
@@ -423,28 +331,28 @@ void main() {
     expect(controller.actionError, isNull);
   });
 
-  test(
-    'a refused delete of the active calendar surfaces as an actionable error',
-    () async {
-      final refusal = ServerErrorException.fromResponse(
-        http.Response('{"error":"the active calendar cannot be deleted"}', 409),
-      );
-      final api = _FakeCalendarApi()
-        ..calendars = [_advent, _summer]
-        ..deleteError = refusal;
-      final controller = CalendarController(api);
-      await controller.load();
+  test('a refused delete surfaces as an actionable error', () async {
+    const refusal =
+        'the calendar cannot be deleted while alarms reference it: '
+        'Morning';
+    final serverRefusal = ServerErrorException.fromResponse(
+      http.Response('{"error":"$refusal"}', 409),
+    );
+    final api = _FakeCalendarApi()
+      ..calendars = [_advent, _summer]
+      ..deleteError = serverRefusal;
+    final controller = CalendarController(api);
+    await controller.load();
 
-      final deleted = await controller.deleteCalendar('advent');
+    final deleted = await controller.deleteCalendar('advent');
 
-      expect(deleted, isFalse);
-      // The list is untouched and the error carries the server's
-      // own explanation for the screen to show.
-      expect(controller.calendars, [_advent, _summer]);
-      expect(controller.actionError, same(refusal));
-      expect(refusal.serverError, 'the active calendar cannot be deleted');
-    },
-  );
+    expect(deleted, isFalse);
+    // The list is untouched and the error carries the server's
+    // own explanation for the screen to show.
+    expect(controller.calendars, [_advent, _summer]);
+    expect(controller.actionError, same(serverRefusal));
+    expect(serverRefusal.serverError, refusal);
+  });
 
   test('dismissActionError clears the edit error', () async {
     final api = _FakeCalendarApi()
