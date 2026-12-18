@@ -17,6 +17,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/kasa_
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_device.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_devices_response.dart';
@@ -29,6 +30,7 @@ import 'package:provider/provider.dart';
 
 import '../../../helpers/haptic_feedback.dart';
 import '../../../helpers/stub_board_api.dart';
+import '../../../helpers/stub_calendar_api.dart';
 
 class _FakeAlarmApi implements AlarmApi {
   _FakeAlarmApi(this.saveError);
@@ -170,6 +172,7 @@ Future<void> _pumpFormWithEditor(
         ChangeNotifierProvider<DeviceOptionsController>.value(
           value: DeviceOptionsController(_FakeDevicesApi(), StubBoardApi()),
         ),
+        Provider<CalendarApi>.value(value: StubCalendarApi()),
         ChangeNotifierProvider<AlarmEditorController>.value(value: editor),
       ],
       child: const MaterialApp(home: AlarmFormScreen()),
@@ -202,6 +205,7 @@ Future<AlarmEditorController> _pumpForm(
         ChangeNotifierProvider<DeviceOptionsController>.value(
           value: DeviceOptionsController(_FakeDevicesApi(), StubBoardApi()),
         ),
+        Provider<CalendarApi>.value(value: StubCalendarApi()),
         ChangeNotifierProvider<AlarmEditorController>.value(value: editor),
       ],
       child: const MaterialApp(home: AlarmFormScreen()),
@@ -285,6 +289,7 @@ Future<AlarmEditorController> _pumpRoutedForm(
         ChangeNotifierProvider<DeviceOptionsController>.value(
           value: DeviceOptionsController(_FakeDevicesApi(), _PresetBoardApi()),
         ),
+        Provider<CalendarApi>.value(value: StubCalendarApi()),
         ChangeNotifierProvider<AlarmEditorController>.value(
           value: editorController,
         ),

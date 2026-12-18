@@ -56,6 +56,9 @@ class AlarmEditorController extends ChangeNotifier {
   int _chromecastDisplayOffsetMinutes = 0;
   int _chromecastDisplayDurationMinutes = 0;
 
+  // The calendar the board cast renders; null references no calendar.
+  String? _chromecastCalendarId;
+
   // The board timeline selection is mutually exclusive: either a
   // stored preset reference or a custom-order expression, never both
   // (the server rejects an alarm carrying both).
@@ -106,6 +109,7 @@ class AlarmEditorController extends ChangeNotifier {
   String get selectedChromecastDeviceId => _selectedChromecastDeviceId;
   int get chromecastDisplayOffsetMinutes => _chromecastDisplayOffsetMinutes;
   int get chromecastDisplayDurationMinutes => _chromecastDisplayDurationMinutes;
+  String? get chromecastCalendarId => _chromecastCalendarId;
   String? get chromecastBoardTimelinePreset => _chromecastBoardTimelinePreset;
   String get chromecastBoardTimeline => _chromecastBoardTimeline;
   String get chromecastBoardIntro => _chromecastBoardIntro;
@@ -250,6 +254,11 @@ class AlarmEditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setChromecastCalendarId(String? value) {
+    _chromecastCalendarId = value;
+    notifyListeners();
+  }
+
   /// Selects the custom-order expression, clearing any preset
   /// reference: the two selections are mutually exclusive.
   void setChromecastBoardTimeline(String value) {
@@ -362,6 +371,7 @@ class AlarmEditorController extends ChangeNotifier {
     _selectedChromecastDeviceId = chromecast.deviceId;
     _chromecastDisplayOffsetMinutes = chromecast.displayOffsetMinutes;
     _chromecastDisplayDurationMinutes = chromecast.displayDurationMinutes;
+    _chromecastCalendarId = chromecast.calendarId;
     _chromecastBoardTimelinePreset = chromecast.boardTimelinePreset;
     _chromecastBoardTimeline = chromecast.boardTimeline;
     _chromecastBoardIntro = chromecast.boardIntro;
@@ -436,6 +446,7 @@ class AlarmEditorController extends ChangeNotifier {
       displayDurationMinutes: _chromecastEnabled
           ? _chromecastDisplayDurationMinutes
           : 0,
+      calendarId: _chromecastEnabled ? _chromecastCalendarId : null,
       boardTimeline: _chromecastEnabled ? _chromecastBoardTimeline : '',
       boardTimelinePreset: _chromecastEnabled
           ? _chromecastBoardTimelinePreset

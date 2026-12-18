@@ -268,7 +268,7 @@
       `test/features/alarms/infra/alarm_api_service_test.dart`
       extended): the reference round-trips, and an absent field
       parses as none
-- [ ] 5.2 Add the calendar picker to the alarm editor's Chromecast
+- [x] 5.2 Add the calendar picker to the alarm editor's Chromecast
       settings: a dropdown offering no calendar plus the server's
       calendars (loaded from the calendar listing), prefilled from
       the stored alarm; a listing that fails to load explains

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_editor_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_save_error.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/device_options_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
@@ -12,6 +13,14 @@ import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/chrom
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_assignment.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_day_status.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_draft.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_entry.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_info.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_render.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_device.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_devices_response.dart';
@@ -57,6 +66,91 @@ class _FakeDevicesApi implements DevicesApi {
 
   @override
   Future<SonosGroupsResponse> getSonosGroups() => throw UnimplementedError();
+}
+
+/// A stored calendar the alarm's calendar picker offers.
+CalendarInfo _calendar(String id, String name) => CalendarInfo(
+  id: id,
+  name: name,
+  type: 'standard',
+  startDate: '2026-01-01',
+  endDate: '2026-12-31',
+  summary: const CalendarContentSummary(
+    poolItems: 0,
+    entries: 0,
+    assignments: 0,
+  ),
+);
+
+/// Fake [CalendarApi] answering the editor's calendar listing — empty
+/// by default, so a test that does not care about the picker still
+/// has the provider the sheet mounts — or failing it when
+/// `listError` is set. Unused endpoints throw [UnimplementedError].
+class _FakeCalendarApi implements CalendarApi {
+  _FakeCalendarApi({this.calendars = const [], this.listError});
+
+  final List<CalendarInfo> calendars;
+
+  /// When set, the listing fails with it, so the picker keeps the
+  /// stored reference and explains the failure inline.
+  final Object? listError;
+
+  int listCalls = 0;
+
+  @override
+  Future<List<CalendarInfo>> listCalendars() async {
+    listCalls++;
+    if (listError != null) return Future.error(listError!);
+    return Future.value(calendars);
+  }
+
+  @override
+  Future<CalendarInfo> getCalendar(String id) => throw UnimplementedError();
+
+  @override
+  Future<CalendarInfo> createCalendar(CalendarDraft draft) =>
+      throw UnimplementedError();
+
+  @override
+  Future<CalendarInfo> updateCalendar(String id, CalendarDraft draft) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> deleteCalendar(String id) => throw UnimplementedError();
+
+  @override
+  Future<CalendarDayStatus> getDay(String calendarId, {required String date}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<CalendarEntry> putEntry(
+    String calendarId,
+    String date, {
+    required String message,
+    String? mediaId,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> deleteEntry(String calendarId, String date) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<CalendarAssignment>> listAssignments(String calendarId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<CalendarAssignment>> putAssignments(
+    String calendarId,
+    Map<String, String> assignments,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<CalendarVideoRender?> renderVideo({String? panel, String? date}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<CalendarVideoStatus> getVideoStatus({String? panel, String? date}) =>
+      throw UnimplementedError();
 }
 
 const _devices = ChromecastDevicesResponse(
@@ -133,7 +227,9 @@ class _PresetBoardApi extends StubBoardApi {
 /// `buildAlarm` can produce an alarm without touching Sonos UI. The
 /// board timeline selection seeds either the custom-order expression
 /// (`boardTimeline`) or the preset reference (`boardTimelinePreset`),
-/// never both.
+/// never both. The calendar listing serves [calendars] (empty by
+/// default) or fails with [calendarError]; [calendarId] seeds the
+/// stored calendar reference.
 Future<AlarmEditorController> _pumpSheet(
   WidgetTester tester, {
   ChromecastDevicesResponse chromecastResponse = _devices,
@@ -145,6 +241,9 @@ Future<AlarmEditorController> _pumpSheet(
   int? boardIntroDuration,
   int displayOffset = 0,
   int displayDuration = 0,
+  List<CalendarInfo> calendars = const [],
+  Object? calendarError,
+  String? calendarId,
 }) async {
   final editor =
       AlarmEditorController(
@@ -157,7 +256,8 @@ Future<AlarmEditorController> _pumpSheet(
         ..setChromecastBoardIntro(boardIntro)
         ..setChromecastBoardIntroDuration(boardIntroDuration)
         ..setChromecastDisplayOffsetMinutes(displayOffset)
-        ..setChromecastDisplayDurationMinutes(displayDuration);
+        ..setChromecastDisplayDurationMinutes(displayDuration)
+        ..setChromecastCalendarId(calendarId);
 
   // Seeding after the timeline: the preset setter clears the custom
   // expression, and the two selections are mutually exclusive.
@@ -175,6 +275,12 @@ Future<AlarmEditorController> _pumpSheet(
       providers: [
         ChangeNotifierProvider.value(value: editor),
         ChangeNotifierProvider.value(value: devices),
+        Provider<CalendarApi>.value(
+          value: _FakeCalendarApi(
+            calendars: calendars,
+            listError: calendarError,
+          ),
+        ),
       ],
       child: const MaterialApp(home: Scaffold(body: ChromecastSettingsSheet())),
     ),
@@ -299,6 +405,7 @@ Future<void> _pickTimingAndSave(
 }
 
 const _deviceDropdown = 'Chromecast device';
+const _calendarDropdown = 'Board calendar';
 const _presetDropdown = 'Board timeline preset';
 const _timelineField = 'Board timeline';
 const _introDropdown = 'Board intro';
@@ -683,6 +790,109 @@ void main() {
     },
   );
 
+  testWidgets('choosing a calendar saves the reference and reloads selected', (
+    tester,
+  ) async {
+    final editor = await _pumpSheet(
+      tester,
+      calendars: [
+        _calendar('cal-advent', 'Advent 2026'),
+        _calendar('cal-office', 'Office hours'),
+      ],
+    );
+
+    await _toggleService(tester);
+
+    await _openDropdown(tester, _calendarDropdown);
+    expect(find.text('Advent 2026'), findsOneWidget);
+    expect(find.text('Office hours'), findsOneWidget);
+
+    await tester.tap(find.text('Advent 2026'));
+    await tester.pumpAndSettle();
+
+    expect(editor.chromecastCalendarId, 'cal-advent');
+    expect(editor.buildAlarm().chromecast.calendarId, 'cal-advent');
+
+    // Saving then reloading the alarm shows the same calendar selected.
+    await _pumpSheet(
+      tester,
+      calendars: [_calendar('cal-advent', 'Advent 2026')],
+      calendarId: 'cal-advent',
+    );
+    await _toggleService(tester);
+    expect(_dropdownValue(tester, _calendarDropdown), 'cal-advent');
+  });
+
+  testWidgets('choosing None saves no reference', (tester) async {
+    final editor = await _pumpSheet(
+      tester,
+      calendars: [_calendar('cal-advent', 'Advent 2026')],
+      calendarId: 'cal-advent',
+    );
+
+    await _toggleService(tester);
+    expect(_dropdownValue(tester, _calendarDropdown), 'cal-advent');
+
+    await _openDropdown(tester, _calendarDropdown);
+    // The intro field's closed state also reads "None"; the open
+    // menu's overlay entry comes last in tree order.
+    await tester.tap(find.text('None').last);
+    await tester.pumpAndSettle();
+
+    expect(editor.chromecastCalendarId, isNull);
+    expect(editor.buildAlarm().chromecast.calendarId, isNull);
+  });
+
+  testWidgets(
+    'a failed calendar listing keeps the stored reference saving back '
+    'unchanged, with the failure shown',
+    (tester) async {
+      final editor = await _pumpSheet(
+        tester,
+        calendarId: 'cal-advent',
+        calendarError: const HttpException('503'),
+      );
+
+      await _toggleService(tester);
+
+      // The failure explains itself inline with a retry; nothing else
+      // in the section failed.
+      expect(find.text('Retry'), findsOneWidget);
+
+      // The stored reference is its own entry, stays selected, and
+      // saves back unchanged.
+      expect(_dropdownValue(tester, _calendarDropdown), 'cal-advent');
+      expect(editor.buildAlarm().chromecast.calendarId, 'cal-advent');
+    },
+  );
+
+  testWidgets('a rejected save names the calendar field inline', (
+    tester,
+  ) async {
+    final editor = await _pumpSheet(
+      tester,
+      calendars: [_calendar('cal-advent', 'Advent 2026')],
+    );
+
+    await _toggleService(tester);
+
+    // The server's validation error for an unknown reference, as the
+    // save mapping routes it to the Chromecast section.
+    editor.setSaveError(
+      const AlarmSaveError(
+        section: AlarmEditorSection.chromecast,
+        message:
+            'Chromecast calendar ID "no-such-calendar": calendar not found',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Chromecast calendar ID "no-such-calendar"'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('the timeline dropdown offers the presets plus Custom', (
     tester,
   ) async {
@@ -1056,7 +1266,11 @@ void main() {
   });
 
   testWidgets('a disabled toggle ignores the fields', (tester) async {
-    final editor = await _pumpSheet(tester);
+    final editor = await _pumpSheet(
+      tester,
+      calendars: [_calendar('cal-advent', 'Advent 2026')],
+      calendarId: 'cal-advent',
+    );
 
     await _toggleService(tester);
 
@@ -1102,6 +1316,7 @@ void main() {
     expect(alarm.chromecast.deviceId, '');
     expect(alarm.chromecast.displayOffsetMinutes, 0);
     expect(alarm.chromecast.displayDurationMinutes, 0);
+    expect(alarm.chromecast.calendarId, isNull);
     expect(alarm.chromecast.boardTimeline, '');
     expect(alarm.chromecast.boardTimelinePreset, isNull);
     expect(alarm.chromecast.boardIntro, '');

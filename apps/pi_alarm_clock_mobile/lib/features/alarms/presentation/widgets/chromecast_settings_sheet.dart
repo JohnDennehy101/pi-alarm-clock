@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_segment.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/segment_timing_dialog.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_info.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
@@ -136,6 +138,13 @@ class ChromecastSettingsSheet extends StatelessWidget {
             const SizedBox(height: 16),
 
             _boardTimelineOptions(context, editor, controller),
+
+            const SizedBox(height: 16),
+
+            _CalendarOptionsField(
+              calendarId: editor.chromecastCalendarId,
+              onChanged: editor.setChromecastCalendarId,
+            ),
 
             const SizedBox(height: 16),
 
@@ -363,6 +372,105 @@ BoardPresetSegment? _parseSegment(String raw) {
     return BoardPresetSegment.fromExpression(raw);
   } on FormatException {
     return null;
+  }
+}
+
+/// The calendar the alarm's board cast renders: a "None" entry plus
+/// the server's calendars, stored as the alarm's calendar reference
+/// (empty meaning no calendar). The listing loads once the field
+/// mounts — it only exists while the Chromecast display is enabled.
+/// A load failure explains itself inline with a retry and keeps the
+/// stored selection: a stored reference the loaded list does not
+/// contain gets its own entry (labelled by its id), so it stays
+/// selected and saves back unchanged, like the board intro field's
+/// unmatched stored value.
+class _CalendarOptionsField extends StatefulWidget {
+  const _CalendarOptionsField({
+    required this.calendarId,
+    required this.onChanged,
+  });
+
+  /// The stored calendar reference, or null when the alarm references
+  /// no calendar.
+  final String? calendarId;
+
+  final ValueChanged<String?> onChanged;
+
+  @override
+  State<_CalendarOptionsField> createState() => _CalendarOptionsFieldState();
+}
+
+class _CalendarOptionsFieldState extends State<_CalendarOptionsField> {
+  List<CalendarInfo> _calendars = const [];
+  bool _isLoading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    // The listing loads once the field is attached, not during build.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final calendars = await context.read<CalendarApi>().listCalendars();
+      if (!mounted) return;
+      setState(() {
+        _calendars = calendars;
+        _error = null;
+        _isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isLoading) return const LoadingIndicator();
+
+    final stored = widget.calendarId;
+    final orphaned =
+        stored != null && !_calendars.any((calendar) => calendar.id == stored);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_error != null) ...[
+          InlineError(message: _error!, onRetry: _load),
+          const SizedBox(height: 16),
+        ],
+        DropdownButtonFormField<String>(
+          initialValue: stored ?? '',
+          decoration: const InputDecoration(
+            labelText: 'Board calendar',
+            border: OutlineInputBorder(),
+          ),
+          items: [
+            const DropdownMenuItem<String>(value: '', child: Text('None')),
+            for (final calendar in _calendars)
+              DropdownMenuItem<String>(
+                value: calendar.id,
+                child: Text(calendar.name),
+              ),
+            // A stored reference absent from the loaded list still
+            // has to be the selected value, so it gets its own entry.
+            if (stored != null && orphaned)
+              DropdownMenuItem<String>(value: stored, child: Text(stored)),
+          ],
+          onChanged: (value) {
+            if (value == null) return;
+            // The empty entry is the no-calendar state.
+            widget.onChanged(value.isEmpty ? null : value);
+          },
+        ),
+      ],
+    );
   }
 }
 
