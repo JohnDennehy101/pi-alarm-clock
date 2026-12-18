@@ -119,6 +119,20 @@ class CalendarApiService implements CalendarApi {
   }
 
   @override
+  Future<List<CalendarAssignment>> proposeRandomAssignments(
+    String calendarId,
+  ) async {
+    // The server answers the proposal in the assignments' list shape
+    // and records nothing; the request body is unused.
+    final response = await _apiClient.post(
+      '${_calendarPath(calendarId)}/assignments/random',
+      {},
+    );
+
+    return _parseAssignmentList(response);
+  }
+
+  @override
   Future<CalendarVideoRender?> renderVideo({
     String? panel,
     String? date,

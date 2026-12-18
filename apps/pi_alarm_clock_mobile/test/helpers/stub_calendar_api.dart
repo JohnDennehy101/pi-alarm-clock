@@ -59,6 +59,11 @@ class StubCalendarApi implements CalendarApi {
   ) => throw UnimplementedError();
 
   @override
+  Future<List<CalendarAssignment>> proposeRandomAssignments(
+    String calendarId,
+  ) => throw UnimplementedError();
+
+  @override
   Future<CalendarVideoRender?> renderVideo({String? panel, String? date}) =>
       throw UnimplementedError();
 

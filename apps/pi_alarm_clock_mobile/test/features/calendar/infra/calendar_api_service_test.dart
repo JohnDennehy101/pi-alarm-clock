@@ -167,6 +167,13 @@ const _assignmentsJson = {
   ],
 };
 
+const _proposalJson = {
+  'assignments': [
+    {'date': '2025-12-01', 'mediaId': 'media-3'},
+    {'date': '2025-12-24', 'mediaId': 'media-17'},
+  ],
+};
+
 void main() {
   group('CalendarApiService calendar list calls', () {
     test(
@@ -532,6 +539,34 @@ void main() {
 
       expect(await service.listAssignments('advent-1'), isEmpty);
     });
+
+    test('proposeRandomAssignments POSTs .../assignments/random and parses '
+        'the proposal', () async {
+      final api = _RecordingApiClient(body: _proposalJson);
+      final service = CalendarApiService(api);
+
+      final result = await service.proposeRandomAssignments('advent-1');
+
+      expect(api.requests, [
+        const _RecordedRequest(
+          'POST',
+          '/api/v1/calendars/advent-1/assignments/random',
+          <String, dynamic>{},
+        ),
+      ]);
+      expect(result.length, 2);
+      expect(result.first.date, '2025-12-01');
+      expect(result.first.mediaId, 'media-3');
+      expect(result.last.date, '2025-12-24');
+      expect(result.last.mediaId, 'media-17');
+    });
+
+    test('a proposal without covered dates parses as an empty list', () async {
+      final api = _RecordingApiClient(body: {'assignments': <Object>[]});
+      final service = CalendarApiService(api);
+
+      expect(await service.proposeRandomAssignments('advent-1'), isEmpty);
+    });
   });
 
   group('CalendarApiService video calls', () {
@@ -653,6 +688,32 @@ void main() {
       expect(
         service.deleteEntry('advent-1', '2026-01-01'),
         throwsA(isA<HttpException>()),
+      );
+    });
+
+    test('a proposal for an unknown calendar throws carrying the server\'s '
+        '404 explanation', () async {
+      final api = _RecordingApiClient(
+        body: '{"error":"calendar not found"}',
+        statusCode: 404,
+      );
+      final service = CalendarApiService(api);
+
+      expect(
+        service.proposeRandomAssignments('does-not-exist'),
+        throwsA(
+          isA<ServerErrorException>()
+              .having(
+                (error) => error.message.toString(),
+                'message',
+                contains('calendar not found'),
+              )
+              .having(
+                (error) => error.serverError,
+                'serverError',
+                'calendar not found',
+              ),
+        ),
       );
     });
 

@@ -282,7 +282,7 @@
 
 ## 6. Mobile: advent random proposal flow
 
-- [ ] 6.1.1 Add the random proposal call to the calendar API
+- [x] 6.1.1 Add the random proposal call to the calendar API
       service: fetching the proposal for the addressed calendar and
       parsing the proposed mapping. Verify with service tests
       (`test/features/calendar/infra/calendar_api_service_test.dart`

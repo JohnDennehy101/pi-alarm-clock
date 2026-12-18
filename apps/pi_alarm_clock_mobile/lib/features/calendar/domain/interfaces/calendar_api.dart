@@ -58,6 +58,13 @@ abstract interface class CalendarApi {
     Map<String, String> assignments,
   );
 
+  /// A proposed random date-to-media mapping for the addressed
+  /// calendar's range, in the assignments' list shape. Nothing is
+  /// recorded server-side; applying the proposal goes through
+  /// [putAssignments]. An unknown calendar throws carrying the
+  /// server's refusal.
+  Future<List<CalendarAssignment>> proposeRandomAssignments(String calendarId);
+
   /// Trigger the video render for one calendar panel, defaulting to
   /// the reveal panel. Returns null when the server answers that the
   /// clip is already encoding; the status endpoint reports progress
