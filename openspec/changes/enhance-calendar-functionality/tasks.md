@@ -337,7 +337,7 @@
       extended): the poll starts on trigger and stops on ready or
       failed, a cast surfaces its answer or refusal, and changing
       the panel or date resets the shown status
-- [ ] 7.2.1 Add the in-app clip player: the `video_player`
+- [x] 7.2.1 Add the in-app clip player: the `video_player`
       dependency added to the app, a clip player widget rendering
       a clip URL with the local-network cleartext allowance
       extended to the clip URL's domain when it is plain HTTP.
