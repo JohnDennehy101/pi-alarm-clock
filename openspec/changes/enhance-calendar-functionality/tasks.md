@@ -326,7 +326,7 @@
       extended): the render and cast calls carry the panel and
       date, and the status parse covers every state including a
       refusal's error
-- [ ] 7.1.2 Rework the advent controller's render state: the
+- [x] 7.1.2 Rework the advent controller's render state: the
       controller owns the picked panel and date, the trigger, the
       cast call for a ready clip, and the existing poll lifecycle
       (paused in background, resumed from status), stopping the

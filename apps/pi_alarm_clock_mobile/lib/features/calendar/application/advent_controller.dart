@@ -60,7 +60,12 @@ class AdventController extends ChangeNotifier {
   /// restarting the loop.
   int _videoPollGeneration = 0;
 
+  /// The workbench's picked render panel; null leaves the server's
+  /// default in play.
   String? _videoPanel;
+
+  /// The workbench's picked render date (YYYY-MM-DD); null leaves
+  /// the server's default in play.
   String? _videoDate;
 
   /// The last render status the status endpoint acknowledged; null
@@ -90,6 +95,14 @@ class AdventController extends ChangeNotifier {
 
   /// The last error from a content edit, if any.
   Object? get actionError => _actionError;
+
+  /// The workbench's picked render panel, null while the server's
+  /// default applies.
+  String? get videoPanel => _videoPanel;
+
+  /// The workbench's picked render date (YYYY-MM-DD), null while
+  /// the server's default applies.
+  String? get videoDate => _videoDate;
 
   /// The last render status the status endpoint acknowledged.
   CalendarVideoStatus? get videoStatus => _videoStatus;
@@ -282,11 +295,30 @@ class AdventController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Trigger the seasonal video render for one panel and poll the
-  /// status endpoint until the clip is ready. The trigger and a
-  /// failing status poll stop the polling and record their error;
-  /// the render itself runs server-side either way.
-  Future<void> renderVideo({String? panel, String? date}) async {
+  /// Pick the workbench render's panel. Changing the pick resets
+  /// the shown status and stops any poll, since a status for
+  /// another target says nothing about this one.
+  void selectVideoPanel(String? panel) {
+    if (panel == _videoPanel) return;
+
+    _videoPanel = panel;
+    _resetVideoState();
+  }
+
+  /// Pick the workbench render's date (YYYY-MM-DD), with the same
+  /// reset semantics as [selectVideoPanel].
+  void selectVideoDate(String? date) {
+    if (date == _videoDate) return;
+
+    _videoDate = date;
+    _resetVideoState();
+  }
+
+  /// Trigger the seasonal video render for the picked panel and
+  /// date and poll the status endpoint until the clip resolves. The
+  /// trigger and a failing status poll stop the polling and record
+  /// their error; the render itself runs server-side either way.
+  Future<void> renderVideo() async {
     final calendarId = this.calendarId;
 
     if (calendarId == null) return;
@@ -294,7 +326,11 @@ class AdventController extends ChangeNotifier {
     _cancelVideoPoll();
 
     try {
-      await _calendarApi.renderVideo(calendarId, panel: panel, date: date);
+      await _calendarApi.renderVideo(
+        calendarId,
+        panel: _videoPanel,
+        date: _videoDate,
+      );
       _videoError = null;
     } catch (error) {
       _videoError = error;
@@ -302,10 +338,35 @@ class AdventController extends ChangeNotifier {
       return;
     }
 
-    _videoPanel = panel;
-    _videoDate = date;
-
     await _pollVideoStatus();
+  }
+
+  /// Cast the picked panel and date's finished clip to the paired
+  /// Chromecast device. Only a ready clip casts: the server refuses
+  /// an encoding, failed, or missing clip, and the refusal surfaces
+  /// as the video error for the screen to explain inline. Returns
+  /// true when the cast was acknowledged.
+  Future<bool> castVideo() async {
+    final calendarId = this.calendarId;
+
+    if (calendarId == null) return Future.value(false);
+
+    var acknowledged = true;
+
+    try {
+      await _calendarApi.castVideo(
+        calendarId,
+        panel: _videoPanel,
+        date: _videoDate,
+      );
+      _videoError = null;
+    } catch (error) {
+      _videoError = error;
+      acknowledged = false;
+    }
+
+    notifyListeners();
+    return acknowledged;
   }
 
   /// Stop polling because the app is not in the foreground. The
@@ -326,7 +387,7 @@ class AdventController extends ChangeNotifier {
     final status = _videoStatus;
 
     if (status == null ||
-        status.state == _videoStateReady ||
+        _isSettledVideoState(status.state) ||
         _videoPollTimer != null) {
       return;
     }
@@ -364,6 +425,10 @@ class AdventController extends ChangeNotifier {
         _cancelVideoPoll();
         _videoPollTimer = Timer(videoPollInterval, _pollVideoStatus);
       case _videoStateReady:
+      case _videoStateFailed:
+      case _videoStateUnavailable:
+        // Settled states show as they are; a failure shows inline
+        // with retry rather than reading as an in-flight render.
         _videoStatus = status;
         _videoError = null;
       default:
@@ -394,7 +459,7 @@ class AdventController extends ChangeNotifier {
       _videoStatus = status;
       _videoError = null;
 
-      if (status.state == _videoStateReady) {
+      if (_isSettledVideoState(status.state)) {
         _cancelVideoPoll();
       } else {
         _videoPollTimer = Timer(videoPollInterval, _pollVideoStatus);
@@ -415,6 +480,24 @@ class AdventController extends ChangeNotifier {
     _videoPollTimer = null;
   }
 
+  /// Clears the shown render state — status and error — and stops
+  /// polling, for when the workbench target changes.
+  void _resetVideoState() {
+    _cancelVideoPoll();
+    _videoStatus = null;
+    _videoError = null;
+    notifyListeners();
+  }
+
+  /// True once the status endpoint's answer settles: a finished
+  /// clip or a terminal failure stops the poll; anything still
+  /// rendering (missing, encoding) keeps it alive.
+  static bool _isSettledVideoState(String state) {
+    return state == _videoStateReady ||
+        state == _videoStateFailed ||
+        state == _videoStateUnavailable;
+  }
+
   @override
   void dispose() {
     _cancelVideoPoll();
@@ -423,6 +506,8 @@ class AdventController extends ChangeNotifier {
 
   static const _videoStateEncoding = 'encoding';
   static const _videoStateReady = 'ready';
+  static const _videoStateFailed = 'failed';
+  static const _videoStateUnavailable = 'unavailable';
 
   /// Runs an edit and settles on the server's acknowledged state.
   /// Returns true when the server acknowledged it.

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/application/advent_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
@@ -29,14 +30,32 @@ class _FakeCalendarApi implements CalendarApi {
   /// The ledger the assignments PUT acknowledges with.
   List<CalendarAssignment> acknowledgedLedger = const [];
 
+  /// The statuses the video-status polls answer with, consumed in
+  /// order; once exhausted the last answer repeats, so a scripted
+  /// sequence settles and stays settled.
+  List<CalendarVideoStatus> videoStatuses = const [];
+
+  int _videoStatusIndex = 0;
+
   Object? proposalError;
   Object? putError;
+  Object? renderError;
+  Object? castError;
 
   int proposeCalls = 0;
   int putCalls = 0;
+  int renderCalls = 0;
+  int castCalls = 0;
+  int videoStatusCalls = 0;
 
   String? lastPutCalendarId;
   Map<String, String>? lastPutAssignments;
+
+  String? lastRenderPanel;
+  String? lastRenderDate;
+  String? lastCastCalendarId;
+  String? lastCastPanel;
+  String? lastCastDate;
 
   @override
   Future<CalendarDayStatus> getDay(String calendarId, {required String date}) {
@@ -79,19 +98,37 @@ class _FakeCalendarApi implements CalendarApi {
     String? panel,
     String? date,
   }) {
-    return Future.value(
-      const CalendarVideoStatus(
-        panel: 'reveal',
-        date: '2025-12-24',
-        url: '',
-        state: 'missing',
-      ),
-    );
+    videoStatusCalls++;
+
+    if (videoStatuses.isEmpty) {
+      return Future.value(
+        const CalendarVideoStatus(
+          panel: 'reveal',
+          date: '2025-12-24',
+          url: '',
+          state: 'missing',
+        ),
+      );
+    }
+
+    final index = _videoStatusIndex.clamp(0, videoStatuses.length - 1);
+    _videoStatusIndex++;
+
+    return Future.value(videoStatuses[index]);
   }
 
   @override
-  Future<void> castVideo(String calendarId, {String? panel, String? date}) {
-    throw UnimplementedError();
+  Future<void> castVideo(
+    String calendarId, {
+    String? panel,
+    String? date,
+  }) async {
+    castCalls++;
+    lastCastCalendarId = calendarId;
+    lastCastPanel = panel;
+    lastCastDate = date;
+
+    if (castError != null) throw castError!;
   }
 
   // Endpoints a test does not exercise throw UnimplementedError().
@@ -140,8 +177,21 @@ class _FakeCalendarApi implements CalendarApi {
     String calendarId, {
     String? panel,
     String? date,
-  }) {
-    throw UnimplementedError();
+  }) async {
+    renderCalls++;
+    lastRenderPanel = panel;
+    lastRenderDate = date;
+
+    if (renderError != null) throw renderError!;
+
+    return Future.value(
+      const CalendarVideoStatus(
+        panel: 'reveal',
+        date: '2025-12-24',
+        url: '',
+        state: 'encoding',
+      ),
+    );
   }
 }
 
@@ -154,6 +204,34 @@ const _proposal = [
   CalendarAssignment(date: '2025-12-02', mediaId: 'media-9'),
   CalendarAssignment(date: '2025-12-03', mediaId: 'media-8'),
 ];
+
+const _encodingStatus = CalendarVideoStatus(
+  panel: 'reveal',
+  date: '2025-12-24',
+  url: '',
+  state: 'encoding',
+);
+
+const _readyStatus = CalendarVideoStatus(
+  panel: 'reveal',
+  date: '2025-12-24',
+  url: 'http://pi:8080/clips/reveal-2025-12-24.mp4',
+  state: 'ready',
+);
+
+const _failedStatus = CalendarVideoStatus(
+  panel: 'reveal',
+  date: '2025-12-24',
+  url: '',
+  state: 'failed',
+);
+
+const _unavailableStatus = CalendarVideoStatus(
+  panel: 'reveal',
+  date: '2025-12-24',
+  url: '',
+  state: 'unavailable',
+);
 
 _FakeCalendarApi _loadedApi() {
   return _FakeCalendarApi()
@@ -290,5 +368,202 @@ void main() {
     controller.discardProposal();
     expect(api.proposeCalls, 0);
     expect(api.putCalls, 0);
+  });
+
+  group('the render workbench state', () {
+    AdventController makeController(_FakeCalendarApi api) {
+      return AdventController(
+        api,
+        calendarId: 'advent-1',
+        videoPollInterval: const Duration(seconds: 5),
+      );
+    }
+
+    test('triggering starts the poll with the picked panel and date', () {
+      fakeAsync((async) {
+        final api = _FakeCalendarApi()..videoStatuses = const [_encodingStatus];
+        final controller = makeController(api);
+        controller.selectVideoPanel('reveal');
+        controller.selectVideoDate('2025-12-24');
+
+        controller.renderVideo();
+        async.flushMicrotasks();
+
+        expect(api.renderCalls, 1);
+        expect(api.lastRenderPanel, 'reveal');
+        expect(api.lastRenderDate, '2025-12-24');
+        expect(controller.videoStatus?.state, 'encoding');
+        expect(controller.isPollingVideoStatus, isTrue);
+
+        controller.dispose();
+      });
+    });
+
+    test('a ready status stops the poll and shows the finished clip', () {
+      fakeAsync((async) {
+        final api = _FakeCalendarApi()
+          ..videoStatuses = const [_encodingStatus, _readyStatus];
+        final controller = makeController(api);
+
+        controller.renderVideo();
+        async.flushMicrotasks();
+        expect(controller.isPollingVideoStatus, isTrue);
+
+        async.elapse(const Duration(seconds: 5));
+        async.flushMicrotasks();
+
+        expect(controller.videoStatus, _readyStatus);
+        expect(controller.isPollingVideoStatus, isFalse);
+        expect(api.videoStatusCalls, 2);
+
+        // The settled poll does not fire again.
+        async.elapse(const Duration(seconds: 30));
+        async.flushMicrotasks();
+        expect(api.videoStatusCalls, 2);
+
+        controller.dispose();
+      });
+    });
+
+    test('a failed status stops the poll and shows the failure', () {
+      fakeAsync((async) {
+        final api = _FakeCalendarApi()
+          ..videoStatuses = const [_encodingStatus, _failedStatus];
+        final controller = makeController(api);
+
+        controller.renderVideo();
+        async.flushMicrotasks();
+
+        async.elapse(const Duration(seconds: 5));
+        async.flushMicrotasks();
+
+        expect(controller.videoStatus, _failedStatus);
+        expect(controller.isPollingVideoStatus, isFalse);
+        expect(api.videoStatusCalls, 2);
+
+        controller.dispose();
+      });
+    });
+
+    test('an unavailable status stops the poll without retrying', () {
+      fakeAsync((async) {
+        final api = _FakeCalendarApi()
+          ..videoStatuses = const [_unavailableStatus];
+        final controller = makeController(api);
+
+        controller.renderVideo();
+        async.flushMicrotasks();
+
+        expect(controller.videoStatus, _unavailableStatus);
+        expect(controller.isPollingVideoStatus, isFalse);
+        expect(api.videoStatusCalls, 1);
+
+        async.elapse(const Duration(seconds: 30));
+        async.flushMicrotasks();
+        expect(api.videoStatusCalls, 1);
+
+        controller.dispose();
+      });
+    });
+
+    test('changing the panel or date resets the shown status and '
+        'stops the poll', () {
+      fakeAsync((async) {
+        final api = _FakeCalendarApi()..videoStatuses = const [_encodingStatus];
+        final controller = makeController(api);
+
+        controller.renderVideo();
+        async.flushMicrotasks();
+        expect(controller.videoStatus?.state, 'encoding');
+        expect(controller.isPollingVideoStatus, isTrue);
+
+        controller.selectVideoDate('2025-12-25');
+
+        expect(controller.videoDate, '2025-12-25');
+        expect(controller.videoStatus, isNull);
+        expect(controller.videoError, isNull);
+        expect(controller.isPollingVideoStatus, isFalse);
+
+        // Polls for the previous target stop with the reset.
+        async.elapse(const Duration(seconds: 30));
+        async.flushMicrotasks();
+        expect(api.videoStatusCalls, 1);
+
+        controller.dispose();
+      });
+    });
+
+    test('re-picking the shown panel keeps the shown status', () {
+      fakeAsync((async) {
+        final api = _FakeCalendarApi()
+          ..videoStatuses = const [_encodingStatus, _readyStatus];
+        final controller = makeController(api)..selectVideoPanel('reveal');
+
+        controller.renderVideo();
+        async.flushMicrotasks();
+        async.elapse(const Duration(seconds: 5));
+        async.flushMicrotasks();
+        expect(controller.videoStatus, _readyStatus);
+
+        controller.selectVideoPanel('reveal');
+
+        expect(controller.videoStatus, _readyStatus);
+
+        controller.selectVideoPanel('countdown');
+
+        expect(controller.videoPanel, 'countdown');
+        expect(controller.videoStatus, isNull);
+
+        controller.dispose();
+      });
+    });
+
+    test('cast carries the picked panel and date and surfaces the '
+        'acknowledged answer', () async {
+      final api = _FakeCalendarApi();
+      final controller = makeController(api)
+        ..selectVideoPanel('countdown')
+        ..selectVideoDate('2025-12-25');
+
+      final cast = await controller.castVideo();
+
+      expect(cast, isTrue);
+      expect(api.castCalls, 1);
+      expect(api.lastCastCalendarId, 'advent-1');
+      expect(api.lastCastPanel, 'countdown');
+      expect(api.lastCastDate, '2025-12-25');
+      expect(controller.videoError, isNull);
+
+      controller.dispose();
+    });
+
+    test('a cast refusal surfaces as the video error', () async {
+      final refusal = HttpException('clip is encoding');
+      final api = _FakeCalendarApi()..castError = refusal;
+      final controller = makeController(api);
+
+      final cast = await controller.castVideo();
+
+      expect(cast, isFalse);
+      expect(api.castCalls, 1);
+      expect(controller.videoError, same(refusal));
+
+      controller.dispose();
+    });
+
+    test('the render and cast calls are no-ops without an addressed '
+        'calendar', () async {
+      final api = _FakeCalendarApi();
+      final controller = AdventController(api);
+
+      await controller.renderVideo();
+      expect(await controller.castVideo(), isFalse);
+
+      expect(api.renderCalls, 0);
+      expect(api.castCalls, 0);
+      expect(api.videoStatusCalls, 0);
+
+      controller.dispose();
+    });
   });
 }
