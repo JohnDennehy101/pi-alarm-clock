@@ -1269,6 +1269,70 @@ void main() {
     expect(find.text('new-door.png'), findsNothing);
   });
 
+  testWidgets('the pick-image sheet rows render thumbnails whose tap expands '
+      'the preview without picking', (tester) async {
+    await _pumpScreen(tester, calendarApi: _FakeCalendarApi());
+
+    final section = _section('Advent assignments');
+    await tester.tap(
+      find.descendant(of: section, matching: find.text('Pick image')),
+    );
+    await tester.pumpAndSettle();
+
+    // Every offered row carries its item's thumbnail; the test
+    // environment cannot fetch the media server, so each settles on
+    // the placeholder.
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byIcon(Icons.image_outlined),
+      ),
+      findsNWidgets(4),
+    );
+
+    final doorRow = find.ancestor(
+      of: find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('door01.png'),
+      ),
+      matching: find.byType(ListTile),
+    );
+    await tester.tap(
+      find.descendant(of: doorRow, matching: find.byType(Image)),
+    );
+    await tester.pumpAndSettle();
+
+    // The thumbnail's tap expands the item's original...
+    expect(find.byType(ExpandablePreview), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Close preview'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ExpandablePreview), findsNothing);
+
+    // ...without picking the row: the sheet stays open.
+    expect(find.byType(BottomSheet), findsOneWidget);
+
+    // Selection stays usable: tapping the row still picks the item,
+    // closing the sheet and settling the pick button on its name.
+    await tester.tap(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('door01.png'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(
+      find.descendant(of: section, matching: find.text('Pick image')),
+      findsNothing,
+    );
+    // The pick button settles on the picked item's name (the ledger
+    // row's own name match is not a button).
+    expect(find.widgetWithText(OutlinedButton, 'door01.png'), findsOneWidget);
+  });
+
   testWidgets('the workbench inputs and render trigger share one aligned row', (
     tester,
   ) async {

@@ -965,10 +965,12 @@ class _LedgerRow extends StatelessWidget {
   }
 }
 
-/// The media library picker: every item with its name, tapped to be
-/// the picked item, plus an inline upload that adopts the
-/// acknowledged item into the listing — a refusal is explained here,
-/// in the sheet, while the picker is open.
+/// The media library picker: every item with its name and
+/// thumbnail — the thumbnail's tap expands the original in the
+/// shared full-size preview, the row's tap picks the item — plus an
+/// inline upload that adopts the acknowledged item into the
+/// listing; a refusal is explained here, in the sheet, while the
+/// picker is open.
 class _LibraryPickerSheet extends StatefulWidget {
   const _LibraryPickerSheet({this.pickImage});
 
@@ -1037,7 +1039,7 @@ class _LibraryPickerSheetState extends State<_LibraryPickerSheet> {
                       final item = items[index];
 
                       return ListTile(
-                        leading: const Icon(Icons.image_outlined),
+                        leading: _MediaThumbnail(item: item),
                         title: Text(item.name),
                         onTap: () => Navigator.pop(context, item),
                       );

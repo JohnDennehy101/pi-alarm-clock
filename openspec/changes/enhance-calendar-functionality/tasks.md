@@ -393,7 +393,7 @@
       button shows pending until the answer lands, an
       acknowledged cast shows the success message, and a refusal
       shows the server's reason inline
-- [ ] 8.4 Show thumbnails in the per-date view's pick-image sheet:
+- [x] 8.4 Show thumbnails in the per-date view's pick-image sheet:
       the sheet the assignments and day editing use to choose an
       image renders each item's thumbnail next to its name, with
       tap-to-expand, matching the builder's library picker sheet.
