@@ -261,7 +261,7 @@
 
 ## 5. Mobile: alarm editor calendar picker
 
-- [ ] 5.1 Extend the alarm models and API service to carry
+- [x] 5.1 Extend the alarm models and API service to carry
       `chromecast.calendarId` (empty meaning none) through create,
       update, and reads. Verify with model and service tests
       (`test/features/alarms/domain/models/alarm_test.dart` and

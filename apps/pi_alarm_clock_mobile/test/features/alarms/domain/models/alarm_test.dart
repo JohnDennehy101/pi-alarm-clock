@@ -113,6 +113,21 @@ void main() {
       expect(alarm.chromecast.boardIntroDuration, 45);
     });
 
+    test('decodes a stored chromecast calendar reference', () {
+      final alarm = Alarm.fromJson({
+        ...capturedAlarmJson,
+        'chromecast': {
+          'enabled': true,
+          'deviceId': '18a7e2c0',
+          'displayOffsetMinutes': 30,
+          'displayDurationMinutes': 10,
+          'calendarId': 'calendar-1',
+        },
+      });
+
+      expect(alarm.chromecast.calendarId, 'calendar-1');
+    });
+
     test('decodes a stored board timeline preset reference', () {
       final alarm = Alarm.fromJson({
         ...capturedAlarmJson,
@@ -167,6 +182,7 @@ void main() {
       expect(alarm.chromecast.boardTimeline, '');
       expect(alarm.chromecast.boardIntro, '');
       expect(alarm.chromecast.boardTimelinePreset, isNull);
+      expect(alarm.chromecast.calendarId, isNull);
       expect(alarm.chromecast.boardIntroDuration, isNull);
     });
   });
@@ -247,6 +263,33 @@ void main() {
       final chromecast = alarm.toJson()['chromecast'] as Map;
 
       expect(chromecast.containsKey('boardTimelinePreset'), isFalse);
+    });
+
+    test('preserves the calendar reference through a save that does '
+        'not touch it', () {
+      final alarm = Alarm.fromJson({
+        ...capturedAlarmJson,
+        'chromecast': {
+          'enabled': true,
+          'deviceId': '18a7e2c0',
+          'displayOffsetMinutes': 30,
+          'displayDurationMinutes': 10,
+          'calendarId': 'calendar-1',
+        },
+      });
+
+      final reopened = Alarm.fromJson(alarm.toJson());
+
+      expect(reopened.chromecast.calendarId, 'calendar-1');
+    });
+
+    test('omits the calendar reference key when no calendar is set', () {
+      // The server omits the empty reference (omitempty), so a save
+      // without one must not add the key.
+      final alarm = Alarm.fromJson(capturedAlarmJson);
+      final chromecast = alarm.toJson()['chromecast'] as Map;
+
+      expect(chromecast.containsKey('calendarId'), isFalse);
     });
 
     test('preserves the intro duration through a save that does not '

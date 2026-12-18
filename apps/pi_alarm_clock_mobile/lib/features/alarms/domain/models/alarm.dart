@@ -205,7 +205,9 @@ class KasaSettings {
 /// `boardIntro` are the board display texts the server carries verbatim;
 /// the app stores them unchanged. `boardTimelinePreset` is the alarm's
 /// reference to a stored board preset; the server rejects an alarm with
-/// both it and `boardTimeline` set. `boardIntroDuration` overrides how
+/// both it and `boardTimeline` set. `calendarId` is the alarm's
+/// reference to the calendar its board cast renders, null meaning no
+/// calendar and no-content panels. `boardIntroDuration` overrides how
 /// long the board intro plays, in whole seconds.
 class ChromecastSettings {
   const ChromecastSettings({
@@ -216,6 +218,7 @@ class ChromecastSettings {
     required this.boardTimeline,
     required this.boardIntro,
     this.boardTimelinePreset,
+    this.calendarId,
     this.boardIntroDuration,
   });
 
@@ -230,6 +233,10 @@ class ChromecastSettings {
   /// alarm carries a custom order or no board timeline.
   final String? boardTimelinePreset;
 
+  /// The calendar the alarm's board cast renders, or null when the
+  /// alarm references no calendar.
+  final String? calendarId;
+
   /// The intro duration override in whole seconds, or null when the
   /// resolved intro views' default durations apply.
   final int? boardIntroDuration;
@@ -243,6 +250,7 @@ class ChromecastSettings {
       boardTimeline: json['boardTimeline'] as String? ?? '',
       boardIntro: json['boardIntro'] as String? ?? '',
       boardTimelinePreset: json['boardTimelinePreset'] as String?,
+      calendarId: json['calendarId'] as String?,
       boardIntroDuration: json['boardIntroDuration'] as int?,
     );
   }
@@ -257,6 +265,9 @@ class ChromecastSettings {
     // left out of the save instead of sent as null.
     'boardTimelinePreset': ?boardTimelinePreset,
     'boardIntro': boardIntro,
+    // The server omits an unset reference (omitempty), so a save
+    // without a calendar leaves the key out instead of sending null.
+    'calendarId': ?calendarId,
     // The server omits an unset override (omitempty), so the save
     // leaves it out instead of sending null.
     'boardIntroDuration': ?boardIntroDuration,
