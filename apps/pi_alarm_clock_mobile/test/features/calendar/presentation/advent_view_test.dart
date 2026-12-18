@@ -1260,6 +1260,45 @@ void main() {
     expect(find.text('new-door.png'), findsNothing);
   });
 
+  testWidgets('the workbench inputs and render trigger share one aligned row', (
+    tester,
+  ) async {
+    final api = _FakeCalendarApi();
+    await _pumpScreen(tester, calendarApi: api);
+
+    final section = _section('Video render');
+    final decorators = find.descendant(
+      of: section,
+      matching: find.byType(InputDecorator),
+    );
+    expect(decorators, findsNWidgets(2));
+
+    // The panel dropdown and the date field boxes align exactly.
+    final panelBox = tester.getRect(decorators.at(0));
+    final dateBox = tester.getRect(decorators.at(1));
+    expect(dateBox.top, panelBox.top);
+    expect(dateBox.bottom, panelBox.bottom);
+
+    // The render trigger sits in the same row, vertically centered
+    // against the inputs.
+    final trigger = find.descendant(
+      of: section,
+      matching: find.widgetWithText(FilledButton, 'Render video'),
+    );
+    final triggerBox = tester.getRect(trigger);
+    expect(triggerBox.top, greaterThanOrEqualTo(panelBox.top));
+    expect(triggerBox.bottom, lessThanOrEqualTo(panelBox.bottom));
+    expect(triggerBox.centerLeft.dy, (panelBox.top + panelBox.bottom) / 2);
+
+    // Picking a date keeps the alignment: the labeled field's box
+    // does not change height between its empty and filled states.
+    await _pickDate(tester, section, '12/24/2025');
+
+    final filledDateBox = tester.getRect(decorators.at(1));
+    expect(filledDateBox.top, panelBox.top);
+    expect(filledDateBox.bottom, panelBox.bottom);
+  });
+
   testWidgets(
     'picking panel and date and triggering shows generating until ready, '
     'then offers the player and the cast',

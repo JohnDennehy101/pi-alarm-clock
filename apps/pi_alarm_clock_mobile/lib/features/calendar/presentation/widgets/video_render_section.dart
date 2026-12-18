@@ -79,7 +79,11 @@ class VideoRenderSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // The panel, date, and render trigger share one row; the
+          // date field carries a floating label so its box matches
+          // the panel dropdown's height and the three align.
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: DropdownButtonHideUnderline(
@@ -106,13 +110,16 @@ class VideoRenderSection extends StatelessWidget {
                   date: date == null ? null : DateTime.parse(date!),
                   onPicked: (picked) =>
                       onDateChanged(formatCalendarDate(picked)),
-                  hintText: 'Render date',
+                  labelText: 'Render date',
                 ),
+              ),
+              const SizedBox(width: 12),
+              FilledButton(
+                onPressed: onRender,
+                child: const Text('Render video'),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          FilledButton(onPressed: onRender, child: const Text('Render video')),
           const SizedBox(height: 12),
           if (error != null)
             // Retry re-triggers the render; the render itself runs

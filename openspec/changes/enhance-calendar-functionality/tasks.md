@@ -373,7 +373,7 @@
       extended): the day section renders the image at the preview
       size with its state, and the expand-on-tap behaviour is
       unchanged
-- [ ] 8.2 Align the render workbench's inputs: the date field and
+- [x] 8.2 Align the render workbench's inputs: the date field and
       the panel dropdown share one row, vertically aligned, with
       the render trigger. Verify with the workbench widget tests
       (`test/features/calendar/presentation/advent_view_test.dart`)
