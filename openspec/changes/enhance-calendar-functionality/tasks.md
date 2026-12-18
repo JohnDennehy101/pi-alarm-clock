@@ -107,7 +107,7 @@
       render tests reworked): the preview render renders a named
       calendar's content and no content without the parameter,
       and two calendars never share a cache key
-- [ ] 2.4 Add the random proposal endpoint: `POST
+- [x] 2.4 Add the random proposal endpoint: `POST
       /api/v1/calendars/{id}/assignments/random` answers the
       proposed mapping for the addressed calendar without
       recording anything, 404 for an unknown calendar. Verify with

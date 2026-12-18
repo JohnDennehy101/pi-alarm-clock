@@ -771,6 +771,91 @@ func TestCalendarDayWouldDrawAPI(t *testing.T) {
 	}
 }
 
+// The random proposal answers the calendar's date-to-media mapping
+// without recording anything: the recorded assignments stay untouched,
+// and an unknown calendar answers 404.
+func TestCalendarRandomProposalsAPI(t *testing.T) {
+	handler, db := newCalendarTestAPI(t)
+
+	itemA := insertCalendarTestMedia(t, db, "a.jpg")
+	itemB := insertCalendarTestMedia(t, db, "b.jpg")
+
+	calendar, err := db.CalendarRepository.Create(
+		"A", "advent", "2025-12-01", "2025-12-02",
+		[]string{itemA.ID, itemB.ID},
+	)
+	if err != nil {
+		t.Fatalf("Create A: %v", err)
+	}
+
+	rec := calendarRequest(t, handler, http.MethodPost,
+		"/api/v1/calendars/"+calendar.ID+"/assignments/random", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("proposal = %d: %s", rec.Code, rec.Body)
+	}
+
+	var proposal calendarAssignmentsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &proposal); err != nil {
+		t.Fatalf("proposal parse: %v", err)
+	}
+
+	if len(proposal.Assignments) != 2 {
+		t.Fatalf("proposal = %+v, want one entry per in-range date", proposal.Assignments)
+	}
+
+	seenDates := map[string]bool{}
+	seenMedia := map[string]bool{}
+	for _, assignment := range proposal.Assignments {
+		if assignment.Date != "2025-12-01" && assignment.Date != "2025-12-02" {
+			t.Errorf("proposal date %q outside the calendar's range", assignment.Date)
+		}
+		if seenDates[assignment.Date] {
+			t.Errorf("proposal date %q repeated", assignment.Date)
+		}
+		seenDates[assignment.Date] = true
+
+		if assignment.MediaID != itemA.ID && assignment.MediaID != itemB.ID {
+			t.Errorf("proposal media %q outside the pool", assignment.MediaID)
+		}
+		if seenMedia[assignment.MediaID] {
+			t.Errorf("proposal media %q drawn twice", assignment.MediaID)
+		}
+		seenMedia[assignment.MediaID] = true
+	}
+
+	// The proposal records nothing.
+	listed := calendarAssignmentsGET(t, handler, calendar.ID)
+	if len(listed.Assignments) != 0 {
+		t.Fatalf("assignments = %+v, want none: the proposal must not record", listed.Assignments)
+	}
+
+	// A recorded assignment survives the proposal untouched.
+	rec = calendarRequest(t, handler, http.MethodPut,
+		"/api/v1/calendars/"+calendar.ID+"/assignments",
+		fmt.Sprintf(`{"assignments":{"2025-12-01":%q}}`, itemB.ID),
+	)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put assignments = %d: %s", rec.Code, rec.Body)
+	}
+
+	rec = calendarRequest(t, handler, http.MethodPost,
+		"/api/v1/calendars/"+calendar.ID+"/assignments/random", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("proposal after record = %d: %s", rec.Code, rec.Body)
+	}
+
+	listed = calendarAssignmentsGET(t, handler, calendar.ID)
+	if len(listed.Assignments) != 1 || listed.Assignments[0].Date != "2025-12-01" || listed.Assignments[0].MediaID != itemB.ID {
+		t.Fatalf("assignments = %+v, want the one recorded entry unchanged", listed.Assignments)
+	}
+
+	rec = calendarRequest(t, handler, http.MethodPost,
+		"/api/v1/calendars/does-not-exist/assignments/random", "")
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("proposal for unknown calendar = %d: %s", rec.Code, rec.Body)
+	}
+}
+
 // calendarDayGET fetches one calendar's day view and fails the test on a
 // non-200 answer.
 func calendarDayGET(t *testing.T, handler http.Handler, calendarID, date string) calendarDayResponse {

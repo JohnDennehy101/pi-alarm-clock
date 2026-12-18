@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -382,6 +383,33 @@ func (a *API) putCalendarAssignments(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"assignments": calendarAssignmentViewsOf(assignments),
 	})
+}
+
+// proposeRandomAssignments answers the addressed calendar's random
+// proposal: the date-to-media mapping the pool sweep draws for the
+// calendar's range, in the assignments' list shape. Nothing is
+// recorded — applying the proposal is a client-side decision made
+// through the assignment PUT. An unknown id answers 404.
+func (a *API) proposeRandomAssignments(w http.ResponseWriter, r *http.Request) {
+	proposal, err := a.services.Calendar.RandomAssignments(r.PathValue("id"))
+	if err != nil {
+		writeCalendarError(w, err, "")
+
+		return
+	}
+
+	dates := make([]string, 0, len(proposal))
+	for date := range proposal {
+		dates = append(dates, date)
+	}
+	sort.Strings(dates)
+
+	views := make([]calendarAssignmentView, 0, len(dates))
+	for _, date := range dates {
+		views = append(views, calendarAssignmentView{Date: date, MediaID: proposal[date]})
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"assignments": views})
 }
 
 // writeCalendarError maps a calendar repository error to its HTTP
