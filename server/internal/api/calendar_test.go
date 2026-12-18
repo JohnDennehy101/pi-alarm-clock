@@ -1040,3 +1040,55 @@ func TestCalendarAPIInvalidJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestCalendarVideoRenderStartsAsynchronously(t *testing.T) {
+	handler, _ := newCalendarTestAPI(t)
+
+	listing := calendarListGET(t, handler)
+	if len(listing.Items) == 0 {
+		t.Fatal("listing is empty, want the imported Advent calendar")
+	}
+
+	path := "/api/v1/calendars/" + listing.Items[0].ID +
+		"/video/render?panel=calendar.reveal&date=2025-12-14"
+
+	rec := calendarRequest(t, handler, http.MethodPost, path, "")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("render = %d, want 202: %s", rec.Code, rec.Body)
+	}
+
+	var status struct {
+		State string `json:"state"`
+		URL   string `json:"url"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatalf("status parse: %v", err)
+	}
+
+	if status.State != "encoding" ||
+		!strings.Contains(status.URL, "/videos/") ||
+		!strings.Contains(status.URL, "preview-") {
+		t.Fatalf("render status = %+v, want an encoding preview-namespaced clip", status)
+	}
+
+	// A second trigger of the in-flight clip answers the encoding
+	// status rather than starting another encode. The test board has
+	// no renderer configured, so its background encode cannot run and
+	// no clip ever lands cached: the answer is the encoding status
+	// whether the first claim is still held or was released.
+	rec = calendarRequest(t, handler, http.MethodPost, path, "")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("second render = %d, want 202: %s", rec.Code, rec.Body)
+	}
+
+	var second struct {
+		State string `json:"state"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &second); err != nil {
+		t.Fatalf("second status parse: %v", err)
+	}
+
+	if second.State != "encoding" {
+		t.Fatalf("second render status = %+v, want encoding", second)
+	}
+}

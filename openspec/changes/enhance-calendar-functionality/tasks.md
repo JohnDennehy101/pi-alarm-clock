@@ -130,7 +130,7 @@
       render of an unassigned date records no assignment, a bad
       panel or date answers 400, an unknown calendar answers 404,
       and the old routes are gone
-- [ ] 2.5.2 Make the render asynchronous-start: the render starts
+- [x] 2.5.2 Make the render asynchronous-start: the render starts
       the encode on a context detached from the request (the
       prewarm without-cancel pattern), registers the in-flight key
       before answering, and answers 202 with the status object

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
@@ -524,10 +525,12 @@ func calendarAssignmentViewsOf(assignments []database.CalendarAssignment) []cale
 	return views
 }
 
-// renderCalendarVideo renders the addressed calendar's workbench clip
-// for the panel and date query parameters. The render resolves the
-// date's content transiently, so previewing records no assignment. An
-// unknown calendar answers 404; a bad panel or date answers 400.
+// renderCalendarVideo starts the encode of the addressed calendar's
+// workbench clip for the panel and date query parameters on a context
+// detached from the request, and answers 202 with the clip's status
+// instead of holding the request for the encode. The render resolves
+// the date's content transiently, so previewing records no assignment.
+// An unknown calendar answers 404; a bad panel or date answers 400.
 func (a *API) renderCalendarVideo(w http.ResponseWriter, r *http.Request) {
 	panel, at, err := calendarVideoTarget(r)
 	if err != nil {
@@ -543,19 +546,20 @@ func (a *API) renderCalendarVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	url, err := a.services.Board.RenderPreviewVideo(
+	status, err := a.services.Board.StartPreviewVideoRender(
 		r.Context(), calendar.ID, panel, at,
 	)
 	if err != nil {
-		writeError(w, http.StatusAccepted, "video is warming up: "+err.Error())
+		if errors.Is(err, app.ErrVideoUnavailable) {
+			writeError(w, http.StatusServiceUnavailable, err.Error())
+		} else {
+			writeError(w, http.StatusInternalServerError, err.Error())
+		}
 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"panel": panel.String(),
-		"url":   url,
-	})
+	writeJSON(w, http.StatusAccepted, status)
 }
 
 // calendarVideoStatus answers the cache state of the addressed

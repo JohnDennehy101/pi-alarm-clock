@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -65,7 +67,93 @@ func (b *BoardService) RenderPreviewVideo(
 		Timeline:     timeline,
 		CalendarID:   calendarID,
 		Preview:      true,
-	}, false)
+	}, false, nil)
+}
+
+// StartPreviewVideoRender starts the addressed calendar's workbench clip
+// encode on a context detached from the caller — the encode outlives the
+// request that triggered it — and answers with the clip's status without
+// holding for the encode. The in-flight key is claimed before answering,
+// so a second trigger of the same clip answers the encoding status
+// instead of double-encoding. The encode queues behind the same gate as
+// prewarms; a cached clip needs no encode and answers its ready status
+// untouched.
+func (b *BoardService) StartPreviewVideoRender(
+	ctx context.Context,
+	calendarID string,
+	panel display.Panel,
+	at time.Time,
+) (map[string]any, error) {
+	settings, err := b.viewSettingsForPanel(panel)
+	if err != nil {
+		return nil, err
+	}
+
+	timeline := &Timeline{Steps: []TimelineStep{settings}}
+
+	start := at.Truncate(time.Minute)
+
+	key, err := b.videoCacheKeyForRequest(ctx, timeline, calendarID, start, true)
+	if err != nil {
+		return nil, err
+	}
+
+	status := b.previewStatusFor(panel, at, key)
+
+	if status["state"] == "ready" {
+		return status, nil
+	}
+
+	done, err := b.video.beginEncode(key)
+	if err != nil {
+		if errors.Is(err, ErrVideoEncoding) {
+			status["state"] = "encoding"
+
+			return status, nil
+		}
+
+		return nil, err
+	}
+
+	req := BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   start,
+		Timeline:     timeline,
+		CalendarID:   calendarID,
+		Preview:      true,
+	}
+
+	encodeCtx, cancel := context.WithTimeout(
+		context.WithoutCancel(ctx),
+		prewarmEncodeTimeout,
+	)
+
+	claim := &videoEncodeClaim{
+		key:     key,
+		done:    done,
+		release: func() { b.video.releaseEncode(key) },
+	}
+
+	go func() {
+		defer cancel()
+
+		if err := b.video.acquirePrewarmSlot(encodeCtx); err != nil {
+			log.Printf("Calendar: starting preview video render: %v", err)
+			claim.release()
+
+			return
+		}
+
+		defer b.video.releasePrewarmSlot()
+
+		if _, err := b.boardVideoURLForTimeline(encodeCtx, req, true, claim); err != nil {
+			log.Printf("Calendar: preview video render failed: %v", err)
+		}
+	}()
+
+	status["state"] = "encoding"
+
+	return status, nil
 }
 
 // VideoPreviewStatus reports the cache state of the addressed
@@ -89,6 +177,17 @@ func (b *BoardService) VideoPreviewStatus(
 		return nil, err
 	}
 
+	return b.previewStatusFor(panel, at, key), nil
+}
+
+// previewStatusFor builds the workbench clip's status object for a
+// resolved cache key: ready when the clip is cached, encoding while a
+// .tmp marks an encode in flight, missing otherwise.
+func (b *BoardService) previewStatusFor(
+	panel display.Panel,
+	at time.Time,
+	key string,
+) map[string]any {
 	b.mu.Lock()
 	boardsRoot := b.boardsRoot
 	baseURL := b.baseURL
@@ -111,7 +210,7 @@ func (b *BoardService) VideoPreviewStatus(
 		status["state"] = "missing"
 	}
 
-	return status, nil
+	return status
 }
 
 func fileExists(path string) bool {

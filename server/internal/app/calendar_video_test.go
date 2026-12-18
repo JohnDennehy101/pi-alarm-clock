@@ -246,6 +246,32 @@ func TestBoardServiceVideoURLAndCache(t *testing.T) {
 	}
 }
 
+func TestVideoStoreReleaseEncodeKeepsFailureCount(t *testing.T) {
+	v := newVideoStore()
+
+	encodeDone, err := v.beginEncode("first")
+	if err != nil {
+		t.Fatalf("beginEncode: %v", err)
+	}
+
+	encodeDone(false)
+
+	_, err = v.beginEncode("second")
+	if err != nil {
+		t.Fatalf("beginEncode: %v", err)
+	}
+
+	v.releaseEncode("second")
+
+	v.mu.Lock()
+	failures := v.failures
+	v.mu.Unlock()
+
+	if failures != 1 {
+		t.Fatalf("failures = %d, want 1: a release without encoding must not move the count", failures)
+	}
+}
+
 func TestBoardServiceVideoSingleFlight(t *testing.T) {
 	board, _ := videoBoardService(t)
 	board.timeline = countdownTimeline()
@@ -767,5 +793,153 @@ func TestAlarmCastEncodesItsOwnClipAfterPreview(t *testing.T) {
 
 	if encoder := board.video.encoder.(*fakeStoryboardEncoder); encoder.invocations() != 2 {
 		t.Fatalf("encodes = %d, want 2: the cast encodes its own clip", encoder.invocations())
+	}
+}
+
+// gatedStoryboardEncoder blocks the first encode until released, so a
+// test can observe the store's single-flight set while an encode is
+// genuinely in flight.
+type gatedStoryboardEncoder struct {
+	fakeStoryboardEncoder
+
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (g *gatedStoryboardEncoder) Encode(
+	ctx context.Context,
+	clip *StoryboardClip,
+	render func(FrameSpec) ([]byte, error),
+	target string,
+) error {
+	g.once.Do(func() { close(g.entered) })
+
+	<-g.release
+
+	return g.fakeStoryboardEncoder.Encode(ctx, clip, render, target)
+}
+
+func TestStartPreviewVideoRenderEncodesInBackground(t *testing.T) {
+	board, db, _, calendar := contentVideoBoardService(t)
+
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	// The answer comes back without waiting for the encode: the status
+	// reports the clip as encoding the moment the call returns.
+	status, err := board.StartPreviewVideoRender(
+		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+	)
+	if err != nil {
+		t.Fatalf("start preview render: %v", err)
+	}
+
+	if status["state"] != "encoding" {
+		t.Fatalf("status = %+v, want the encoding state", status)
+	}
+
+	if url, _ := status["url"].(string); !strings.Contains(url, "/videos/preview-") {
+		t.Fatalf("url = %v, want a preview-namespaced clip", status["url"])
+	}
+
+	encoder := board.video.encoder.(*fakeStoryboardEncoder)
+	waitForInvocations(t, encoder, 1)
+
+	// The background encode lands the clip in the cache.
+	final, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+
+	if final["state"] != "ready" {
+		t.Fatalf("status = %+v, want ready after the background encode", final)
+	}
+
+	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	if err != nil {
+		t.Fatalf("listing assignments: %v", err)
+	}
+
+	if len(assignments) != 0 {
+		t.Fatalf("assignments = %+v, want none: previewing records nothing", assignments)
+	}
+}
+
+func TestSecondPreviewRenderTriggerJoinsTheInFlightEncode(t *testing.T) {
+	board, _, _, calendar := contentVideoBoardService(t)
+
+	gated := &gatedStoryboardEncoder{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	board.video.encoder = gated
+
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	first, err := board.StartPreviewVideoRender(
+		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+	)
+	if err != nil {
+		t.Fatalf("first trigger: %v", err)
+	}
+
+	if first["state"] != "encoding" {
+		t.Fatalf("first status = %+v, want encoding", first)
+	}
+
+	<-gated.entered
+
+	// The first trigger's claim is still held (its encode is blocked),
+	// so the second trigger answers the encoding status instead of
+	// double-encoding.
+	second, err := board.StartPreviewVideoRender(
+		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+	)
+	if err != nil {
+		t.Fatalf("second trigger: %v", err)
+	}
+
+	if second["state"] != "encoding" {
+		t.Fatalf("second status = %+v, want encoding", second)
+	}
+
+	close(gated.release)
+
+	waitForInvocations(t, &gated.fakeStoryboardEncoder, 1)
+
+	time.Sleep(50 * time.Millisecond)
+
+	if got := gated.fakeStoryboardEncoder.invocations(); got != 1 {
+		t.Fatalf("encodes = %d, want 1: the second trigger double-encoded", got)
+	}
+}
+
+func TestPreviewRenderEncodeOutlivesItsRequest(t *testing.T) {
+	board, _, _, calendar := contentVideoBoardService(t)
+
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	if _, err := board.StartPreviewVideoRender(
+		ctx, calendar.ID, display.PanelCalendarReveal, at,
+	); err != nil {
+		t.Fatalf("start preview render: %v", err)
+	}
+
+	// The request ends before the encode runs: the encode must still
+	// complete on its detached context.
+	cancel()
+
+	encoder := board.video.encoder.(*fakeStoryboardEncoder)
+	waitForInvocations(t, encoder, 1)
+
+	status, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+
+	if status["state"] != "ready" {
+		t.Fatalf("status = %+v, want ready: the detached encode completed", status)
 	}
 }

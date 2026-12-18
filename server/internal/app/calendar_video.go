@@ -168,11 +168,31 @@ func NewStoryboardEncoder() StoryboardEncoder {
 // for tests.
 var newStoryboardEncoder = NewStoryboardEncoder
 
-// prewarmEncodeTimeout bounds one background prewarm encode - including its
-// wait for the prewarm gate - so a hung encode cannot block the queue
-// forever. Generous versus the slowest clip (minutes on the Pi) but short
-// enough to reclaim the gate well inside the prewarm tick interval.
+// prewarmEncodeTimeout bounds one background encode - prewarm or
+// workbench render, including the wait for the prewarm gate - so a hung
+// encode cannot block the queue forever. Generous versus the slowest
+// clip (minutes on the Pi) but short enough to reclaim the gate well
+// inside the prewarm tick interval.
 const prewarmEncodeTimeout = 30 * time.Minute
+
+// videoEncodeClaim is a cache key already claimed in the video store's
+// single-flight set (see StartPreviewVideoRender): the render pipeline
+// encodes against the claimed key and reports through the claim's
+// completion callback instead of claiming the key itself. release hands
+// the key back when no encode ran.
+type videoEncodeClaim struct {
+	key     string
+	done    func(success bool)
+	release func()
+}
+
+// releaseClaim hands a claim back without encoding: no encode ran, so
+// the failure count must not move.
+func releaseClaim(claim *videoEncodeClaim) {
+	if claim != nil {
+		claim.release()
+	}
+}
 
 // videoStore caches encoded clips and single-flights encodes per cache key,
 // with a single global encode lock because the target hardware runs one
@@ -213,6 +233,34 @@ func (v *videoStore) encoderInstance() (StoryboardEncoder, error) {
 	}
 
 	return v.encoder, nil
+}
+
+// claimedEncoder resolves the encode's completion callback: a claim
+// whose key matches the clip being encoded is consumed, so the encode
+// reports through the callback that reserved the slot. A claim for a
+// different key — the calendar's inputs changed while the encode waited
+// for the gate — is released and the resolved key claimed fresh.
+func (v *videoStore) claimedEncoder(claim *videoEncodeClaim, key string) (func(success bool), error) {
+	if claim != nil && claim.key == key {
+		return claim.done, nil
+	}
+
+	if claim != nil {
+		claim.release()
+	}
+
+	return v.beginEncode(key)
+}
+
+// releaseEncode hands a claimed key back without encoding. Unlike
+// beginEncode's success callback, the consecutive-failure count does
+// not move: only real encode outcomes count toward the failure
+// threshold.
+func (v *videoStore) releaseEncode(key string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	delete(v.encoding, key)
 }
 
 func (v *videoStore) beginEncode(key string) (func(success bool), error) {
@@ -278,7 +326,7 @@ func (b *BoardService) BoardVideoURLForTimeline(
 	ctx context.Context,
 	req BoardRenderRequest,
 ) (string, error) {
-	return b.boardVideoURLForTimeline(ctx, req, false)
+	return b.boardVideoURLForTimeline(ctx, req, false, nil)
 }
 
 // PrewarmVideoForTimeline starts a background encode of today's video slots
@@ -302,7 +350,7 @@ func (b *BoardService) PrewarmVideoForTimeline(ctx context.Context, req BoardRen
 
 		defer b.video.releasePrewarmSlot()
 
-		if _, err := b.boardVideoURLForTimeline(prewarmCtx, req, true); err != nil {
+		if _, err := b.boardVideoURLForTimeline(prewarmCtx, req, true, nil); err != nil {
 			log.Printf("Calendar: prewarming board video: %v", err)
 		}
 	}()
@@ -314,9 +362,12 @@ func (b *BoardService) boardVideoURLForTimeline(
 	ctx context.Context,
 	req BoardRenderRequest,
 	background bool,
+	claim *videoEncodeClaim,
 ) (string, error) {
 	state, err := b.loadRenderState(req.Timeline)
 	if err != nil {
+		releaseClaim(claim)
+
 		return "", err
 	}
 
@@ -325,6 +376,8 @@ func (b *BoardService) boardVideoURLForTimeline(
 
 	slot := state.timeline.At(sessionStart, renderTime)
 	if slot.Kind != StepKindVideo {
+		releaseClaim(claim)
+
 		return "", fmt.Errorf(
 			"timeline slot %s at %s is not a video step",
 			slot.Panel,
@@ -339,6 +392,8 @@ func (b *BoardService) boardVideoURLForTimeline(
 	stepStart := renderTime.Add(-state.timeline.StepElapsed(sessionStart, renderTime, slot))
 
 	if err := ctx.Err(); err != nil {
+		releaseClaim(claim)
+
 		return "", err
 	}
 
@@ -346,10 +401,14 @@ func (b *BoardService) boardVideoURLForTimeline(
 
 	clip, err := storyboardForSlot(slot, duration)
 	if err != nil {
+		releaseClaim(claim)
+
 		return "", err
 	}
 
 	if b.calendar == nil {
+		releaseClaim(claim)
+
 		return "", fmt.Errorf("calendar service is not configured")
 	}
 
@@ -367,6 +426,8 @@ func (b *BoardService) boardVideoURLForTimeline(
 
 	key, err := b.videoCacheKey(state, slot, clip, stepStart, req.CalendarID, req.Preview)
 	if err != nil {
+		releaseClaim(claim)
+
 		return "", err
 	}
 
@@ -374,10 +435,14 @@ func (b *BoardService) boardVideoURLForTimeline(
 	target := filepath.Join(videoDir, key+".mp4")
 
 	if _, err := os.Stat(target); err == nil {
+		releaseClaim(claim)
+
 		return videoURL(state.baseURL, key), nil
 	}
 
-	if background {
+	// A claim already holds the single-flight slot for its key, so the
+	// .tmp back-off below only guards unclaimed background encodes.
+	if background && claim == nil {
 		// A fresh .tmp means an encode is in flight (the in-memory
 		// single-flight map normally catches this first). An old .tmp is
 		// a corpse from a killed encode (container restart mid-write):
@@ -391,10 +456,12 @@ func (b *BoardService) boardVideoURLForTimeline(
 
 	encoder, err := b.video.encoderInstance()
 	if err != nil {
+		releaseClaim(claim)
+
 		return "", err
 	}
 
-	done, err := b.video.beginEncode(key)
+	done, err := b.video.claimedEncoder(claim, key)
 	if err != nil {
 		return "", err
 	}
