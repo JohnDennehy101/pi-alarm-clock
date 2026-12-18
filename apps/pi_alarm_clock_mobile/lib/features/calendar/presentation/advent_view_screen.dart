@@ -223,6 +223,10 @@ class _AdventViewScreenState extends State<AdventViewScreen>
                     child: _AssignmentsSection(
                       media: media,
                       assignments: controller.assignments,
+                      proposal: controller.proposal,
+                      onGenerate: controller.proposeAssignments,
+                      onApply: _applyProposal,
+                      onDiscard: controller.discardProposal,
                       onPickMedia: _pickMedia,
                       onAssign: _assign,
                     ),
@@ -280,6 +284,18 @@ class _AdventViewScreenState extends State<AdventViewScreen>
 
     if (saved && mounted) {
       showSuccessSnack(context, 'Entry saved');
+    }
+  }
+
+  /// Applies the previewed proposal and confirms the acknowledged
+  /// merged ledger.
+  Future<void> _applyProposal() async {
+    final controller = context.read<AdventController>();
+
+    final applied = await controller.applyProposal();
+
+    if (applied && mounted) {
+      showSuccessSnack(context, 'Assignment updated');
     }
   }
 
@@ -607,11 +623,17 @@ class _EditEntryDialogState extends State<_EditEntryDialog> {
 /// row: a date picked from a date picker, a media item picked from
 /// the library, and the Assign button. The rendered ledger is the
 /// controller's acknowledged one — assigning dispatches and the list
-/// settles on the ledger the server answers with.
+/// settles on the ledger the server answers with. The random
+/// proposal is pure preview state behind the explicit generate
+/// button: nothing is recorded until it is applied.
 class _AssignmentsSection extends StatefulWidget {
   const _AssignmentsSection({
     required this.media,
     required this.assignments,
+    required this.proposal,
+    required this.onGenerate,
+    required this.onApply,
+    required this.onDiscard,
     required this.onPickMedia,
     required this.onAssign,
   });
@@ -620,6 +642,20 @@ class _AssignmentsSection extends StatefulWidget {
 
   /// The acknowledged ledger.
   final List<CalendarAssignment> assignments;
+
+  /// The random proposal awaiting apply or discard, null when none
+  /// was generated or it was discarded.
+  final List<CalendarAssignment>? proposal;
+
+  /// Fetches the random proposal; the proposal lands as preview
+  /// state and records nothing.
+  final Future<bool> Function() onGenerate;
+
+  /// Merges the proposal onto the ledger and saves it.
+  final Future<void> Function() onApply;
+
+  /// Clears the proposal preview, leaving the ledger untouched.
+  final VoidCallback onDiscard;
 
   /// Opens the media library picker and answers with the picked
   /// item, or null when it was dismissed.
@@ -666,6 +702,25 @@ class _AssignmentsSectionState extends State<_AssignmentsSection> {
               FilledButton(onPressed: _assign, child: const Text('Assign')),
             ],
           ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: widget.onGenerate,
+              icon: const Icon(Icons.shuffle_outlined),
+              label: const Text('Generate random'),
+            ),
+          ),
+          if (widget.proposal != null) ...[
+            const SizedBox(height: 12),
+            _ProposalPreview(
+              media: widget.media,
+              assignments: widget.assignments,
+              proposal: widget.proposal!,
+              onApply: widget.onApply,
+              onDiscard: widget.onDiscard,
+            ),
+          ],
           if (widget.assignments.isEmpty)
             const EmptyState(message: 'No advent assignments yet')
           else
@@ -697,6 +752,124 @@ class _AssignmentsSectionState extends State<_AssignmentsSection> {
       _picked = null;
     });
     widget.onAssign(formatCalendarDate(date), picked.id);
+  }
+}
+
+/// The random proposal previewed against the recorded ledger: every
+/// proposed date with its item's thumbnail, the dates it would
+/// change distinguished from the recorded assignments, and the
+/// apply/discard actions. The ledger underneath stays untouched
+/// until the proposal is applied.
+class _ProposalPreview extends StatelessWidget {
+  const _ProposalPreview({
+    required this.media,
+    required this.assignments,
+    required this.proposal,
+    required this.onApply,
+    required this.onDiscard,
+  });
+
+  final MediaController media;
+
+  /// The recorded ledger the proposal is previewed against.
+  final List<CalendarAssignment> assignments;
+
+  /// The proposed mapping, in the server's order.
+  final List<CalendarAssignment> proposal;
+
+  final Future<void> Function() onApply;
+  final VoidCallback onDiscard;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final recorded = <String, String>{
+      for (final assignment in assignments) assignment.date: assignment.mediaId,
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Proposed assignments — not recorded yet',
+          style: theme.textTheme.titleSmall,
+        ),
+        for (final assignment in proposal)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: _ProposalRow(
+              media: media,
+              assignment: assignment,
+              recordedMediaId: recorded[assignment.date],
+            ),
+          ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            FilledButton(onPressed: onApply, child: const Text('Apply')),
+            const SizedBox(width: 12),
+            TextButton(onPressed: onDiscard, child: const Text('Discard')),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// One proposed assignment: its date, item name, and thumbnail, with
+/// a marker distinguishing it from the recorded ledger — a date it
+/// would reassign reads "Would change", an unrecorded date reads
+/// "New", and a date matching the ledger reads unmarked.
+class _ProposalRow extends StatelessWidget {
+  const _ProposalRow({
+    required this.media,
+    required this.assignment,
+    required this.recordedMediaId,
+  });
+
+  final MediaController media;
+  final CalendarAssignment assignment;
+
+  /// The ledger's media ID for the proposed date, null when the
+  /// date carries no recorded assignment.
+  final String? recordedMediaId;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final item = mediaItem(media, assignment.mediaId);
+    final marker = recordedMediaId == null
+        ? 'New'
+        : recordedMediaId == assignment.mediaId
+        ? null
+        : 'Would change';
+
+    return Row(
+      children: [
+        if (item != null) ...[
+          _MediaThumbnail(item: item),
+          const SizedBox(width: 12),
+        ],
+        Expanded(
+          child: Text(assignment.date, style: theme.textTheme.bodyMedium),
+        ),
+        Expanded(
+          child: Text(
+            mediaItemName(media, assignment.mediaId),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        if (marker != null)
+          Text(
+            marker,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.primary,
+            ),
+          ),
+      ],
+    );
   }
 }
 

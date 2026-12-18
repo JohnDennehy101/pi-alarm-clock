@@ -82,6 +82,15 @@ const _assignedDay = CalendarDayStatus(
   assignment: CalendarAssignment(date: '2025-12-24', mediaId: 'media-24'),
 );
 
+/// The proposal the fake answers the random endpoint with: it
+/// reassigns 12-01 (recorded as media-01), adds unrecorded 12-02,
+/// and deliberately skips 12-24 so the apply test proves uncovered
+/// recorded assignments survive the merge.
+const _proposal = [
+  CalendarAssignment(date: '2025-12-01', mediaId: 'media-24'),
+  CalendarAssignment(date: '2025-12-02', mediaId: 'media-01'),
+];
+
 /// The day the fake answers for an unassigned in-range date: the
 /// would-draw the day endpoint reports, recorded by nothing.
 const _wouldDrawDay = CalendarDayStatus(
@@ -105,7 +114,8 @@ MediaItem _item(String id, String name) => MediaItem(
 /// per-endpoint errors, call counters, last dispatched arguments,
 /// and stateful answers that mirror the server: an entry put and a
 /// delete clear or set the day, an assignment put merges into the
-/// ledger, and the video status answers a queued list of statuses.
+/// ledger, the random endpoint answers the fixture proposal, and the
+/// video status answers a queued list of statuses.
 class _FakeCalendarApi implements CalendarApi {
   CalendarDayStatus day = _bareDay;
 
@@ -122,6 +132,10 @@ class _FakeCalendarApi implements CalendarApi {
   Object? putEntryError;
   Object? deleteEntryError;
   Object? putAssignmentsError;
+  Object? proposeError;
+
+  /// The proposal the random endpoint answers with.
+  List<CalendarAssignment> proposal = _proposal;
 
   int dayCalls = 0;
   int assignmentCalls = 0;
@@ -129,6 +143,9 @@ class _FakeCalendarApi implements CalendarApi {
   int deleteEntryCalls = 0;
   int putAssignmentsCalls = 0;
   int listCalls = 0;
+  int proposeCalls = 0;
+
+  String? lastProposeCalendarId;
 
   String? lastDayCalendarId;
   String? lastDayDate;
@@ -238,9 +255,14 @@ class _FakeCalendarApi implements CalendarApi {
   }
 
   @override
-  Future<List<CalendarAssignment>> proposeRandomAssignments(
-    String calendarId,
-  ) => throw UnimplementedError();
+  Future<List<CalendarAssignment>> proposeRandomAssignments(String calendarId) {
+    proposeCalls++;
+    lastProposeCalendarId = calendarId;
+
+    if (proposeError != null) return Future.error(proposeError!);
+
+    return Future.value(proposal);
+  }
 
   @override
   Future<CalendarVideoRender?> renderVideo({String? panel, String? date}) {
@@ -885,6 +907,143 @@ void main() {
       expect(find.text('2025-12-25'), findsNothing);
     },
   );
+
+  testWidgets('no proposal appears without the generate button', (
+    tester,
+  ) async {
+    final api = _FakeCalendarApi();
+    await _pumpScreen(tester, calendarApi: api);
+
+    // Nothing was generated, so the preview — with its apply and
+    // discard actions — is absent entirely.
+    expect(api.proposeCalls, 0);
+    expect(find.text('Proposed assignments — not recorded yet'), findsNothing);
+    expect(find.text('Apply'), findsNothing);
+    expect(find.text('Discard'), findsNothing);
+    expect(find.text('Generate random'), findsOneWidget);
+  });
+
+  testWidgets('generating previews the proposal against the ledger without '
+      'recording it', (tester) async {
+    final api = _FakeCalendarApi();
+    await _pumpScreen(tester, calendarApi: api);
+
+    await _tapInSection(tester, 'Advent assignments', 'Generate random');
+
+    expect(api.proposeCalls, 1);
+    expect(api.lastProposeCalendarId, 'advent');
+
+    // The proposal is preview state: nothing was recorded.
+    expect(api.putAssignmentsCalls, 0);
+    expect(
+      find.text('Proposed assignments — not recorded yet'),
+      findsOneWidget,
+    );
+
+    // Each proposed date renders with its resolved item's name
+    // and a thumbnail, and the dates the proposal would reassign
+    // or newly assign are distinguished from the ledger.
+    expect(
+      find.descendant(
+        of: _section('Advent assignments'),
+        matching: find.text('2025-12-02'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Would change'), findsOneWidget);
+    expect(find.text('New'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: _section('Advent assignments'),
+        matching: find.byType(Image),
+      ),
+      findsNWidgets(4),
+    );
+
+    // The ledger underneath is untouched: both recorded rows still
+    // render their items, and the proposal's rows add their own
+    // names beside them.
+    expect(find.text('door01.png'), findsNWidgets(2));
+    expect(find.text('door24.png'), findsNWidgets(2));
+  });
+
+  testWidgets('a failing generate shows an inline error without a preview', (
+    tester,
+  ) async {
+    final api = _FakeCalendarApi()
+      ..proposeError = const HttpException(
+        'API request failed (404): calendar not found',
+      );
+    await _pumpScreen(tester, calendarApi: api);
+
+    await _tapInSection(tester, 'Advent assignments', 'Generate random');
+
+    expect(api.proposeCalls, 1);
+    expect(
+      find.text('The alarm clock server returned an error.'),
+      findsOneWidget,
+    );
+    expect(find.text('Proposed assignments — not recorded yet'), findsNothing);
+    expect(find.text('Apply'), findsNothing);
+  });
+
+  testWidgets('applying updates the covered dates while uncovered assignments '
+      'persist', (tester) async {
+    // 12-15 is recorded but skipped by the proposal, so it must
+    // survive the merge; 12-01 is reassigned and 12-02 added.
+    final api = _FakeCalendarApi()
+      ..assignments = const [
+        CalendarAssignment(date: '2025-12-01', mediaId: 'media-01'),
+        CalendarAssignment(date: '2025-12-15', mediaId: 'media-15'),
+      ];
+    await _pumpScreen(tester, calendarApi: api);
+
+    await _tapInSection(tester, 'Advent assignments', 'Generate random');
+    expect(api.putAssignmentsCalls, 0);
+
+    await _tapInSection(tester, 'Advent assignments', 'Apply');
+
+    // The merge saves through the assignments PUT: the proposal
+    // wins on the dates it covers, the uncovered recorded
+    // assignment is carried through.
+    expect(api.putAssignmentsCalls, 1);
+    expect(api.lastAssignCalendarId, 'advent');
+    expect(api.lastAssignments, {
+      '2025-12-01': 'media-24',
+      '2025-12-02': 'media-01',
+      '2025-12-15': 'media-15',
+    });
+
+    // The screen settles on the acknowledged ledger and the
+    // preview is gone.
+    expect(find.text('Proposed assignments — not recorded yet'), findsNothing);
+    expect(find.text('Apply'), findsNothing);
+    expect(find.text('door15.png'), findsOneWidget);
+
+    // The acknowledged save is confirmed by a transient message.
+    expect(find.text('Assignment updated'), findsOneWidget);
+  });
+
+  testWidgets('discarding restores the ledger untouched', (tester) async {
+    final api = _FakeCalendarApi();
+    await _pumpScreen(tester, calendarApi: api);
+
+    await _tapInSection(tester, 'Advent assignments', 'Generate random');
+    expect(
+      find.text('Proposed assignments — not recorded yet'),
+      findsOneWidget,
+    );
+
+    await _tapInSection(tester, 'Advent assignments', 'Discard');
+
+    // The preview is gone and nothing was recorded; the ledger is
+    // the last acknowledged one.
+    expect(find.text('Proposed assignments — not recorded yet'), findsNothing);
+    expect(find.text('Apply'), findsNothing);
+    expect(api.putAssignmentsCalls, 0);
+    expect(find.text('door01.png'), findsOneWidget);
+    expect(find.text('door24.png'), findsOneWidget);
+  });
 
   testWidgets(
     'the picker uploads from the device and adopts the acknowledged item',

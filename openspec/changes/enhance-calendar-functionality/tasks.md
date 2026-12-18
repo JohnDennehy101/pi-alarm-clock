@@ -302,7 +302,7 @@
       only the covered dates and leaves uncovered assignments
       unchanged, applying settles on the acknowledged ledger, and
       discarding leaves the ledger unchanged
-- [ ] 6.2 Add the random-assignment UI to the advent view: a
+- [x] 6.2 Add the random-assignment UI to the advent view: a
       generate action behind an explicit button, the proposed
       mapping previewed against the ledger (each proposed date
       with its image thumbnail, the dates it would change
