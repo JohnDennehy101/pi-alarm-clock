@@ -344,7 +344,7 @@
       Verify with a widget test and the smoke build
       (`flutter build apk --debug`): the player widget renders a
       clip URL and reports an unloadable clip without crashing
-- [ ] 7.2.2 Rework the render section UI into the workbench: panel
+- [x] 7.2.2 Rework the render section UI into the workbench: panel
       dropdown (reveal, countdown), date field, render trigger,
       the generating indicator while the polled status is not
       resolved, and — both enabled only on a ready status — the

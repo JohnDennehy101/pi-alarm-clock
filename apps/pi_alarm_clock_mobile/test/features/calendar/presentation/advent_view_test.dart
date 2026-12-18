@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:provider/provider.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/application/advent_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/application/media_controller.dart';
@@ -21,6 +23,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/presentation/advent_view
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/calendar_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/media_library_screen.dart'
     show PickedImage;
+import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/clip_player.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/date_field.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/expandable_preview.dart';
@@ -113,8 +116,9 @@ MediaItem _item(String id, String name) => MediaItem(
 /// per-endpoint errors, call counters, last dispatched arguments,
 /// and stateful answers that mirror the server: an entry put and a
 /// delete clear or set the day, an assignment put merges into the
-/// ledger, the random endpoint answers the fixture proposal, and the
-/// video status answers a queued list of statuses.
+/// ledger, the random endpoint answers the fixture proposal, the
+/// video status answers a queued list of statuses, and the cast
+/// records its target and answers from its error slot.
 class _FakeCalendarApi implements CalendarApi {
   CalendarDayStatus day = _bareDay;
 
@@ -165,9 +169,17 @@ class _FakeCalendarApi implements CalendarApi {
 
   Object? videoRenderError;
   Object? videoStatusError;
+  Object? videoCastError;
 
   int videoRenderCalls = 0;
   int videoStatusCalls = 0;
+  int videoCastCalls = 0;
+
+  String? lastRenderPanel;
+  String? lastRenderDate;
+  String? lastCastCalendarId;
+  String? lastCastPanel;
+  String? lastCastDate;
 
   /// How many times a non-empty [videoStatuses] list was consumed,
   /// so the load's adoption call (which sees the empty list) does
@@ -270,6 +282,8 @@ class _FakeCalendarApi implements CalendarApi {
     String? date,
   }) {
     videoRenderCalls++;
+    lastRenderPanel = panel;
+    lastRenderDate = date;
 
     if (videoRenderError != null) return Future.error(videoRenderError!);
 
@@ -311,8 +325,16 @@ class _FakeCalendarApi implements CalendarApi {
   }
 
   @override
-  Future<void> castVideo(String calendarId, {String? panel, String? date}) =>
-      throw UnimplementedError();
+  Future<void> castVideo(String calendarId, {String? panel, String? date}) {
+    videoCastCalls++;
+    lastCastCalendarId = calendarId;
+    lastCastPanel = panel;
+    lastCastDate = date;
+
+    if (videoCastError != null) return Future.error(videoCastError!);
+
+    return Future.value();
+  }
 
   /// The listing the calendar list serves; the navigation tests
   /// swap in a standard calendar to reach its per-date view.
@@ -379,6 +401,72 @@ class _FakeMediaApi implements MediaApi {
 
   @override
   Future<void> deleteMedia(String id) => throw UnimplementedError();
+}
+
+/// Fake [VideoPlayerPlatform] that reports every created player as
+/// initialized, so a workbench test can assert the ready section
+/// hosts a player for the addressed clip URL. Methods the widget
+/// never reaches throw through [noSuchMethod].
+class _FakeVideoPlayerPlatform
+    with MockPlatformInterfaceMixin
+    implements VideoPlayerPlatform {
+  /// The data source URI of the last clip that was created.
+  Uri? lastCreatedUri;
+
+  int createCalls = 0;
+
+  final Map<int, StreamController<VideoEvent>> _events = {};
+  int _nextPlayerId = 1;
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions options) async {
+    createCalls++;
+    final uri = options.dataSource.uri;
+    lastCreatedUri = uri == null ? null : Uri.parse(uri);
+    final playerId = _nextPlayerId++;
+    final events = StreamController<VideoEvent>();
+    _events[playerId] = events;
+    // The controller subscribes after creation; the single-subscription
+    // controller buffers the event until then.
+    events.add(
+      VideoEvent(
+        eventType: VideoEventType.initialized,
+        duration: const Duration(seconds: 10),
+      ),
+    );
+    return playerId;
+  }
+
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) => _events[playerId]!.stream;
+
+  @override
+  Widget buildViewWithOptions(VideoViewOptions options) {
+    return ColoredBox(
+      key: const ValueKey<String>('video-surface'),
+      color: Colors.black,
+    );
+  }
+
+  @override
+  Future<void> dispose(int playerId) async {
+    await _events[playerId]?.close();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} was not stubbed.');
+}
+
+/// Installs the fake video platform, so the workbench's ready state
+/// can initialize its player, and returns it for call assertions.
+_FakeVideoPlayerPlatform _installFakeVideoPlatform() {
+  final fake = _FakeVideoPlayerPlatform();
+  VideoPlayerPlatform.instance = fake;
+  return fake;
 }
 
 /// Pumps the advent view on a tall viewport so every section is
@@ -514,7 +602,11 @@ void main() {
       expect(find.text('door01.png'), findsOneWidget);
       expect(find.text('door24.png'), findsOneWidget);
 
-      // The render starts from its trigger button.
+      // The workbench form: the panel picker defaults to the server's
+      // reveal default, no render date is picked yet, and the render
+      // starts from its trigger button.
+      expect(find.text('Reveal'), findsOneWidget);
+      expect(find.text('Render date'), findsOneWidget);
       expect(find.text('Render video'), findsOneWidget);
     },
   );
@@ -1157,9 +1249,11 @@ void main() {
   });
 
   testWidgets(
-    'triggering the render polls the status and settles when the clip is '
-    'ready',
+    'picking panel and date and triggering shows generating until ready, '
+    'then offers the player and the cast',
     (tester) async {
+      final videoPlatform = _installFakeVideoPlatform();
+
       final api = _FakeCalendarApi();
       await _pumpScreen(tester, calendarApi: api);
 
@@ -1167,30 +1261,242 @@ void main() {
       // sees nothing rendering.
       api.videoStatuses = [
         const CalendarVideoStatus(
-          panel: 'calendar.reveal',
+          panel: 'calendar.countdown',
           date: '2025-12-24',
           url: '',
           state: 'encoding',
         ),
         const CalendarVideoStatus(
-          panel: 'calendar.reveal',
+          panel: 'calendar.countdown',
           date: '2025-12-24',
-          url: 'https://pi/video/2025-12-24.mp4',
+          url: 'http://pi.local:8080/clips/countdown-2025-12-24.mp4',
           state: 'ready',
         ),
       ];
 
-      await _tapInSection(tester, 'Video render', 'Render video');
+      // The workbench target: the countdown panel and the render date.
+      await tester.tap(
+        find.descendant(
+          of: _section('Video render'),
+          matching: find.byType(DropdownButton<String>),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Countdown'));
+      await tester.pumpAndSettle();
+
+      await _pickDate(tester, _section('Video render'), '12/24/2025');
+
+      await tester.tap(
+        find.descendant(
+          of: _section('Video render'),
+          matching: find.text('Render video'),
+        ),
+      );
+      // Flush the trigger and the first status poll without settling:
+      // the encoding status keeps the spinner alive, which never
+      // settles on its own.
+      await tester.pump();
+      await tester.pump();
 
       expect(api.videoRenderCalls, 1);
+      expect(api.lastRenderPanel, 'calendar.countdown');
+      expect(api.lastRenderDate, '2025-12-24');
 
-      // The trigger is gone and the section shows the polled status;
-      // the loop runs until the clip is ready, then stops.
-      expect(find.text('Render video'), findsNothing);
+      // The clip reads as generating, and neither the player nor
+      // the cast is offered while it is.
+      expect(find.text('Encoding the 2025-12-24 clip'), findsOneWidget);
+      expect(find.byType(ClipPlayer), findsNothing);
+      expect(find.text('Cast clip'), findsNothing);
+
+      // The loop runs until the clip is ready, then stops and offers
+      // the player for the returned URL and the cast.
+      await tester.pumpAndSettle();
+
+      expect(find.text('Encoding the 2025-12-24 clip'), findsNothing);
       expect(find.text('Clip ready for 2025-12-24'), findsOneWidget);
-      expect(find.text('https://pi/video/2025-12-24.mp4'), findsOneWidget);
+      expect(find.byType(ClipPlayer), findsOneWidget);
+      expect(
+        tester.widget<ClipPlayer>(find.byType(ClipPlayer)).clipUrl,
+        'http://pi.local:8080/clips/countdown-2025-12-24.mp4',
+      );
+      expect(videoPlatform.createCalls, 1);
+      expect(
+        videoPlatform.lastCreatedUri,
+        Uri.parse('http://pi.local:8080/clips/countdown-2025-12-24.mp4'),
+      );
+      expect(find.text('Cast clip'), findsOneWidget);
     },
   );
+
+  testWidgets('a failed render shows inline with retry and offers neither the '
+      'player nor the cast', (tester) async {
+    final api = _FakeCalendarApi()
+      ..videoStatuses = [
+        const CalendarVideoStatus(
+          panel: 'calendar.reveal',
+          date: '2025-12-24',
+          url: '',
+          state: 'failed',
+        ),
+      ];
+    await _pumpScreen(tester, calendarApi: api);
+
+    await _tapInSection(tester, 'Video render', 'Render video');
+
+    // The failure shows inline with retry — not as a stuck
+    // generating indicator — and neither the player nor the cast
+    // is offered.
+    expect(
+      find.text('The clip for 2025-12-24 failed to render'),
+      findsOneWidget,
+    );
+    expect(find.text('Encoding the 2025-12-24 clip'), findsNothing);
+    expect(find.byType(ClipPlayer), findsNothing);
+    expect(find.text('Cast clip'), findsNothing);
+
+    // Retry re-triggers the render.
+    await _tapInSection(tester, 'Video render', 'Retry');
+
+    expect(api.videoRenderCalls, 2);
+    expect(
+      find.text('The clip for 2025-12-24 failed to render'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'an unavailable render shows inline with retry without offering the '
+    'player or the cast',
+    (tester) async {
+      final api = _FakeCalendarApi()
+        ..videoStatuses = [
+          const CalendarVideoStatus(
+            panel: 'calendar.reveal',
+            date: '2025-12-24',
+            url: '',
+            state: 'unavailable',
+          ),
+        ];
+      await _pumpScreen(tester, calendarApi: api);
+
+      await _tapInSection(tester, 'Video render', 'Render video');
+
+      expect(find.text('Video rendering is unavailable'), findsOneWidget);
+      expect(find.text('Render queued for 2025-12-24'), findsNothing);
+      expect(find.byType(ClipPlayer), findsNothing);
+      expect(find.text('Cast clip'), findsNothing);
+    },
+  );
+
+  testWidgets('casting a ready clip dispatches the scoped cast, confirms the '
+      'acknowledged cast, and a refusal is explained inline', (tester) async {
+    _installFakeVideoPlatform();
+
+    final api = _FakeCalendarApi()
+      ..videoStatuses = [
+        const CalendarVideoStatus(
+          panel: 'calendar.reveal',
+          date: '2025-12-24',
+          url: 'http://pi.local:8080/clips/reveal-2025-12-24.mp4',
+          state: 'ready',
+        ),
+      ];
+    await _pumpScreen(tester, calendarApi: api);
+
+    await _tapInSection(tester, 'Video render', 'Render video');
+    await tester.pumpAndSettle();
+
+    expect(api.videoCastCalls, 0);
+
+    // An acknowledged cast dispatches the scoped cast call and is
+    // confirmed by a transient message.
+    await _tapInSection(tester, 'Video render', 'Cast clip');
+
+    expect(api.videoCastCalls, 1);
+    expect(api.lastCastCalendarId, 'advent');
+    expect(api.lastCastPanel, isNull);
+    expect(api.lastCastDate, isNull);
+    expect(find.text('Clip cast to Chromecast'), findsOneWidget);
+
+    // A refusal explains itself inline in place of the ready state,
+    // and dismissing it offers the clip again.
+    api.videoCastError = const HttpException('clip is encoding');
+    await _tapInSection(tester, 'Video render', 'Cast clip');
+
+    expect(api.videoCastCalls, 2);
+    expect(
+      find.text('The alarm clock server returned an error.'),
+      findsOneWidget,
+    );
+    expect(find.text('Cast clip'), findsNothing);
+
+    await tester.tap(
+      find.descendant(
+        of: _section('Video render'),
+        matching: find.byTooltip('Dismiss'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Clip ready for 2025-12-24'), findsOneWidget);
+    expect(find.text('Cast clip'), findsOneWidget);
+  });
+
+  testWidgets('the workbench keeps working while the status poll pauses in the '
+      'background and resumes on return', (tester) async {
+    _installFakeVideoPlatform();
+
+    final api = _FakeCalendarApi();
+    await _pumpScreen(tester, calendarApi: api);
+
+    api.videoStatuses = [
+      const CalendarVideoStatus(
+        panel: 'calendar.reveal',
+        date: '2025-12-24',
+        url: '',
+        state: 'encoding',
+      ),
+      const CalendarVideoStatus(
+        panel: 'calendar.reveal',
+        date: '2025-12-24',
+        url: 'http://pi.local:8080/clips/reveal-2025-12-24.mp4',
+        state: 'ready',
+      ),
+    ];
+
+    await tester.tap(
+      find.descendant(
+        of: _section('Video render'),
+        matching: find.text('Render video'),
+      ),
+    );
+    // Flush the trigger and the first status poll without settling:
+    // the encoding status keeps the spinner alive, which never
+    // settles on its own.
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Encoding the 2025-12-24 clip'), findsOneWidget);
+
+    // The background pauses the poll: time passing while away
+    // fires no more status reads.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pumpAndSettle();
+
+    final callsWhilePaused = api.videoStatusCalls;
+    await tester.pump(const Duration(seconds: 30));
+    expect(api.videoStatusCalls, callsWhilePaused);
+
+    // Returning resumes the poll from the status endpoint, and the
+    // loop still settles on the ready clip.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(api.videoStatusCalls, greaterThan(callsWhilePaused));
+    expect(find.text('Clip ready for 2025-12-24'), findsOneWidget);
+    expect(find.byType(ClipPlayer), findsOneWidget);
+    expect(find.text('Cast clip'), findsOneWidget);
+  });
 
   testWidgets(
     'the advent view is reachable from a calendar tile, addressed to that '

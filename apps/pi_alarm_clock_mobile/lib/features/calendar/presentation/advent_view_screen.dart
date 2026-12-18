@@ -236,9 +236,14 @@ class _AdventViewScreenState extends State<AdventViewScreen>
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                   child: VideoRenderSection(
+                    panel: controller.videoPanel,
+                    date: controller.videoDate,
                     status: controller.videoStatus,
                     error: controller.videoError,
+                    onPanelChanged: controller.selectVideoPanel,
+                    onDateChanged: controller.selectVideoDate,
                     onRender: controller.renderVideo,
+                    onCast: _castVideo,
                     onDismissError: controller.dismissVideoError,
                   ),
                 ),
@@ -284,6 +289,19 @@ class _AdventViewScreenState extends State<AdventViewScreen>
 
     if (saved && mounted) {
       showSuccessSnack(context, 'Entry saved');
+    }
+  }
+
+  /// Casts the picked target's finished clip and confirms the
+  /// acknowledged cast; a refusal settles as the section's inline
+  /// error, explaining the not-ready reason.
+  Future<void> _castVideo() async {
+    final controller = context.read<AdventController>();
+
+    final cast = await controller.castVideo();
+
+    if (cast && mounted) {
+      showSuccessSnack(context, 'Clip cast to Chromecast');
     }
   }
 
