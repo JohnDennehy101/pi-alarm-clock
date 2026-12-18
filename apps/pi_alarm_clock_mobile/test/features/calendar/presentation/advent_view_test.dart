@@ -705,14 +705,14 @@ void main() {
   });
 
   testWidgets(
-    'the day section renders the resolved image thumbnail with the day\'s '
-    'state',
+    'the day section renders the resolved image at preview size with the '
+    'day\'s state',
     (tester) async {
       final api = _FakeCalendarApi();
       await _pumpScreen(tester, calendarApi: api);
 
-      // A recorded assignment resolves its item: the thumbnail
-      // carries it and the day states the assignment.
+      // A recorded assignment resolves its item: the preview-sized
+      // card carries it and the day states the assignment.
       api.day = _assignedDay;
       await _pickDate(tester, _section('Day'), '12/24/2025');
 
@@ -721,10 +721,17 @@ void main() {
         find.descendant(of: _section('Day'), matching: find.text('door24.png')),
         findsOneWidget,
       );
-      expect(
-        find.descendant(of: _section('Day'), matching: find.byType(Image)),
-        findsOneWidget,
+
+      // The resolved image renders at preview size — a full-width
+      // card, not the 40-pixel list thumbnail the ledger rows use.
+      final image = find.descendant(
+        of: _section('Day'),
+        matching: find.byType(Image),
       );
+      expect(image, findsOneWidget);
+      final size = tester.getSize(image);
+      expect(size.width, greaterThan(400));
+      expect(size.height, greaterThan(200));
 
       // A pinned entry wins over the assignment and states the pin.
       api.day = _acknowledgedEntryDay;
@@ -739,17 +746,22 @@ void main() {
     },
   );
 
-  testWidgets('an unassigned day shows the would-draw thumbnail marked as not '
-      'recorded', (tester) async {
+  testWidgets('an unassigned day shows the would-draw image at preview size '
+      'marked as not recorded', (tester) async {
     final api = _FakeCalendarApi()..day = _wouldDrawDay;
     await _pumpScreen(tester, calendarApi: api);
 
     expect(find.text('Would draw (not recorded yet)'), findsOneWidget);
     expect(find.text('Nothing shows on this date'), findsNothing);
-    expect(
-      find.descendant(of: _section('Day'), matching: find.byType(Image)),
-      findsOneWidget,
+
+    final image = find.descendant(
+      of: _section('Day'),
+      matching: find.byType(Image),
     );
+    expect(image, findsOneWidget);
+    final size = tester.getSize(image);
+    expect(size.width, greaterThan(400));
+    expect(size.height, greaterThan(200));
 
     // Browsing the would-draw records nothing.
     expect(api.putAssignmentsCalls, 0);
@@ -784,8 +796,8 @@ void main() {
     );
   });
 
-  testWidgets('tapping a day thumbnail or a ledger row thumbnail expands the '
-      'full-size preview', (tester) async {
+  testWidgets('tapping the day image card or a ledger row thumbnail expands '
+      'the full-size preview', (tester) async {
     final api = _FakeCalendarApi()..day = _wouldDrawDay;
     await _pumpScreen(tester, calendarApi: api);
 

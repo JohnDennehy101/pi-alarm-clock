@@ -82,6 +82,43 @@ class _MediaThumbnail extends StatelessWidget {
   }
 }
 
+/// The day's resolved image at preview size: a full-width card
+/// large enough to read at first render, unlike the list thumbnail
+/// the ledger and proposal rows use. A tap expands the item's
+/// original in the shared full-size preview.
+class _ResolvedImageCard extends StatelessWidget {
+  const _ResolvedImageCard({required this.item});
+
+  final MediaItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return GestureDetector(
+      onTap: () => showExpandablePreview(context, originalUrl: item.url),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        margin: EdgeInsets.zero,
+        child: ColoredBox(
+          color: theme.colorScheme.surfaceContainerHighest,
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Image.network(
+              item.previewUrl,
+              fit: BoxFit.cover,
+              // An image the media server cannot serve leaves the
+              // card's placeholder instead of blank space.
+              errorBuilder: (context, error, stackTrace) =>
+                  const Center(child: Icon(Icons.image_outlined, size: 48)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The per-date view for one calendar: the day browser and the
 /// entry editor render for every calendar, and the advent ceremony
 /// — the assignment ledger and the seasonal video render — renders
@@ -445,7 +482,7 @@ class _DaySection extends StatelessWidget {
               ),
               if (resolved != null) ...[
                 const SizedBox(height: 8),
-                _MediaThumbnail(item: resolved),
+                _ResolvedImageCard(item: resolved),
               ],
             ] else
               Padding(
@@ -459,7 +496,7 @@ class _DaySection extends StatelessWidget {
               )
           else ...[
             if (resolved != null) ...[
-              _MediaThumbnail(item: resolved),
+              _ResolvedImageCard(item: resolved),
               const SizedBox(height: 8),
             ],
             if (mediaId != null)
