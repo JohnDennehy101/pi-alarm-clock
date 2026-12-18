@@ -61,6 +61,21 @@ and add action, and SHALL NOT block composing or saving.
 - **THEN** the preview shows the panel's render without day content,
   and non-calendar views are unaffected by the choice
 
+#### Scenario: Bus views preview live data
+
+- **WHEN** the user previews a bus view and a bus stop is configured
+- **THEN** the preview shows the departures, map, or progress the
+  board renders for that stop, and with no stop configured the
+  preview shows the panel's no-data state instead of failing
+
+#### Scenario: Expanding a builder preview
+
+- **WHEN** the user taps an offered view's preview or a composed
+  segment's preview
+- **THEN** the preview expands to a full-screen view the user can
+  dismiss, and the view's add, reorder, and timing actions are
+  unchanged
+
 #### Scenario: A composed preset shows its segments' previews
 
 - **WHEN** the user has composed segments in the builder

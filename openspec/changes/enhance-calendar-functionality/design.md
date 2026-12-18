@@ -30,8 +30,9 @@ See proposal.md for motivation. The current shape being extended:
 
 - Every place a calendar-window surface names an image shows it
   instead, with a tap-to-expand full preview.
-- Calendar type is a first-class field; advent tooling is offered
-  only where it applies.
+- Every calendar tool is offered for every calendar alike — no
+  calendar type distinction; the pushed per-date view carries the
+  full toolset.
 - The board renders the calendar the firing alarm names; the
   global active calendar is gone.
 - The advent day tooling works visually and gains an explicit,
@@ -53,21 +54,26 @@ See proposal.md for motivation. The current shape being extended:
 
 ## Decisions
 
-### 1. Storage: type, alarm reference, no active pointer
+### 1. Storage: alarm reference, no active pointer, no type
 
 One migration, continuing the sequence:
 
 - `000012_calendar_type_and_alarm_reference`:
-  - `calendars` gains `type TEXT NOT NULL DEFAULT 'standard'`
-    with a CHECK in `('advent', 'standard')`; the up migration
-    sets the imported `Advent` calendar to `advent` (identifiable
-    by name, as the import created it).
   - `alarms` gains `chromecast_calendar_id TEXT NULL REFERENCES
     calendars(id) ON DELETE RESTRICT` — a delete of a referenced
     calendar is refused by the database, mirroring the media
     reference precedent.
   - `calendar_settings` is dropped: the active pointer has no
-    owner anymore. Down recreates it empty and drops both columns.
+    owner anymore. Down recreates it empty and drops the added
+    column.
+  - The `calendars.type` column this change originally added
+    (advent/standard) is removed — mid-verification the user
+    decided every tool should be offered for every calendar
+    alike, so the type gated nothing and was dropped before
+    archive. The removal amends `000012` while the change is
+    unarchived or lands as a follow-up migration, whichever the
+    implementation finds cleaner against the already-applied
+    migration.
 
 The alarm reference is by calendar ID with a real FK, not by name
 like `board_timeline_preset`: calendars already have stable IDs and
@@ -107,14 +113,22 @@ gives the delete guard for free.
   calendar parameter; without one, calendar panels render their
   no-content state. The board settings `viewPreviews` map stays
   calendar-less; the preset builder appends its preview-calendar
-  choice to the calendar view preview URLs (decision 5).
+  choice to the calendar view preview URLs (decision 5). The
+  preview path also loads the bus panels' data through the cast
+  path's loaders with the configured bus stop (the preview handler
+  previously filled only the calendar view, leaving the bus panels
+  rendering empty), and a small TTL cache stores each rendered
+  preview PNG keyed by panel and calendar parameter — repeated
+  builder fetches serve the stored image for a few minutes instead
+  of re-rendering on the Pi and repeating the upstream weather and
+  bus calls.
 
 ### 3. API surface
 
-- Calendar CRUD: payloads and views carry `type` (validated
-  against the two values, the offending field named); the list
+- Calendar CRUD: the list
   response drops the active flag and gains `alarms` — the
-  referencing alarms' IDs and names. `POST .../activate` is
+  referencing alarms' IDs and names (no `type` field: the change
+  removed the type entirely). `POST .../activate` is
   removed; `DELETE /api/v1/calendars/{id}` answers 409 naming the
   referencing alarms when the FK refuses.
 - Alarms: create/update accept `chromecast.calendarId` (empty is
@@ -188,22 +202,24 @@ gives the delete guard for free.
 ### 5. Mobile: list, builder, and alarm editor
 
 - The calendar list drops the activate action and active badge and
-  shows the type and the alarm association (none, the alarm's name,
-  or "N alarms"); the per-date view entry point renders for every
-  calendar, while the advent ceremony (ledger, random generator,
-  video render) renders only for `advent` calendars; delete shows
-  the server's 409 naming alarms.
-- The builder gains a type selector (segmented or dropdown:
-  standard/advent) required at create, editable later.
-- The pushed per-date view is one screen whose sections render by
-  type: the day browsing and entry pinning sections are shared by
-  every calendar; the assignment ledger, the random generator, and
-  the video render sections render only for advent calendars. This
-  keeps standard calendars' per-date entries manageable without
-  giving them the advent ceremony.
+  shows the alarm association (none, the alarm's name, or "N
+  alarms"); the per-date view entry point renders for every
+  calendar; delete shows the server's 409 naming alarms.
+- The pushed per-date view is one screen with the same toolset for
+  every calendar: day browsing, entry pinning, the assignment
+  ledger, the random generator, and the video render. No section
+  is gated — mid-verification the user decided every tool should be
+  type-agnostic for maximum flexibility, and the advent/standard
+  type the change originally introduced was removed entirely
+  (decision 1) once it gated nothing.
 - The alarm editor's Chromecast settings gain a calendar dropdown
   (None plus the server's calendars) next to the board preset
-  picker, stored as `chromecast.calendarId`. A load failure keeps
+  picker, stored as `chromecast.calendarId`. The dropdown renders
+  only while the selected board timeline — the chosen preset or
+  the composed custom order — includes a calendar view, since
+  without one there is nothing for the reference to render; a
+  stored reference on a composition without calendar views is
+  kept unchanged and saved back as is. A load failure keeps
   the stored selection and saves it back unchanged — the editor's
   existing unavailable-at-edit-time pattern.
 - The board preset builder gains a preview-calendar choice (None
@@ -211,7 +227,11 @@ gives the delete guard for free.
   the calendar view preview URLs, appended as the render's calendar
   parameter; non-calendar previews are unaffected. A failed
   calendar listing keeps the choice at None and previews degrade to
-  the no-content state.
+  the no-content state. Both the offered view tiles and the
+  composed segment previews expand on tap to a dismissable
+  full-screen view — the calendar window's expandable preview
+  widget generalized from media items to any image URL — leaving
+  the builder's actions untouched.
 
 ### 6. Mobile: render workbench
 
@@ -251,11 +271,6 @@ gives the delete guard for free.
   background encodes through the prewarm gate; a second trigger of
   an in-flight clip answers the encoding status rather than
   double-encoding.
-- [Type is set by name in the migration] The up migration types the
-  calendar named `Advent` as advent; a renamed imported calendar
-  defaults to standard and loses the advent ceremony → the type is
-  editable in the builder, so the fix is one tap; the assumption is
-  documented here rather than hidden in the migration.
 - [Held request becomes polled] The 10-minute held POST becomes
   202-plus-polling → the app already owns a status poll lifecycle;
   the change removes the long-held request rather than adding new
@@ -282,11 +297,12 @@ gives the delete guard for free.
 ## Migration Plan
 
 Deploy server and app together. On first start, the migration adds
-the type (imported Advent calendar becomes `advent`), adds the alarm
-calendar column (all null — no existing alarm carries a reference
-yet, matching the removed active pointer's semantics only in that
-content appears when the user assigns calendars to alarms), and
-drops the settings row. The board renders no calendar content until
+the alarm calendar column (all null — no existing alarm carries a
+reference yet, matching the removed active pointer's semantics only
+in that content appears when the user assigns calendars to alarms)
+and drops the settings row; the type column the change briefly
+carried is removed (decision 1). The board renders no calendar
+content until
 the user names calendars on alarms — the deliberate consequence of
 the replacement decision. Rollback is two steps, in order: revert
 the binary, then run the down migration. Between the two, the old

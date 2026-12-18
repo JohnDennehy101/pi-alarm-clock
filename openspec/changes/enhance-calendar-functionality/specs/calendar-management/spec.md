@@ -66,7 +66,7 @@ when multiple — from the server's acknowledged listing.
 
 ### Requirement: Random assignment proposals
 
-The advent view SHALL offer a random-assignment action that asks
+The per-date view SHALL offer a random-assignment action that asks
 the server for a proposed date-to-image mapping drawn from the
 calendar's pool. The proposal SHALL be previewed in the ledger
 without being saved, and SHALL be recorded only when the user
@@ -102,7 +102,7 @@ action.
 
 #### Scenario: Random generation is never automatic
 
-- **WHEN** the user opens the advent view or browses days
+- **WHEN** the user opens the per-date view or browses days
 - **THEN** no assignment is generated or recorded without the
   explicit random-assignment action
 
@@ -138,7 +138,7 @@ the image the board would draw from the pool, without recording it.
 
 ### Requirement: Calendar images and video
 
-The advent view's render section SHALL let the user choose the clip's
+The pushed view's render section SHALL let the user choose the clip's
 panel and date and SHALL trigger the clip's generation for the
 addressed calendar on demand: the render starts without holding the
 request, its progress is shown from the status endpoint while it
@@ -206,30 +206,31 @@ referencing library media.
 
 - **WHEN** the user opens the media library or the video render
 - **THEN** the media library is a view of the calendar window, the
-  video render lives in the advent view, and the typed image
+  video render lives in the per-date view, and the typed image
   directory configuration is no longer offered anywhere
 
 ### Requirement: Generic calendar management
 
 The mobile app SHALL list the server's calendars and SHALL create,
 edit, and delete them through the calendar endpoints. A calendar
-SHALL carry a name, a type chosen at creation — advent or standard —
-an inclusive date range, and target content chosen from the media
-library, and the server SHALL store calendars as rows and SHALL
-import the existing advent calendar as one calendar of advent type.
+SHALL carry a name, an inclusive date range, and target content
+chosen from the media library, and the server SHALL store calendars
+as rows and SHALL import the existing advent calendar as one
+calendar. Every tool and content surface SHALL be offered for every
+calendar alike — no calendar type distinction exists.
 
 #### Scenario: Creating a calendar
 
-- **WHEN** the user opens the builder, names a calendar, chooses its
-  type, sets its date range, picks its content pool from the media
+- **WHEN** the user opens the builder, names a calendar, sets its
+  date range, picks its content pool from the media
   library, and saves
-- **THEN** the calendar appears in the list with its type, range, and
+- **THEN** the calendar appears in the list with its range and
   content summary
 
 #### Scenario: Editing a calendar
 
 - **WHEN** the user opens an existing calendar in the builder,
-  changes its name, type, range, or content pool, and saves
+  changes its name, range, or content pool, and saves
 - **THEN** the list reflects the acknowledged update
 
 #### Scenario: Deleting a calendar
@@ -249,36 +250,25 @@ import the existing advent calendar as one calendar of advent type.
 - **WHEN** the server starts after the change with an existing
   advent configuration
 - **THEN** the calendar list contains the imported advent calendar
-  as advent type with its date range, assignments, and entries
-  intact
+  with its date range, assignments, and entries intact
 
 ### Requirement: Advent tooling lives in its own view
 
-The day view and the pinned entries SHALL be reached from the
-calendar window as a per-date view opened for any calendar,
-regardless of type. The shuffle assignment ledger, the random
-assignment generator, and the seasonal video render SHALL be
-reached only as the advent view of a calendar of advent type, and
-the calendar window's main view SHALL show only the calendar list
-with its management actions. The advent view SHALL offer the shuffle
-assignment flow only for a calendar whose range and content make it
-usable.
+The day view, the pinned entries, the shuffle assignment ledger,
+the random assignment generator, and the video render workbench
+SHALL be reached from the calendar window as a per-date view
+opened for any calendar, and the calendar window's main view SHALL
+show only the calendar list with its management actions. The
+random assignment flow SHALL be offered only for a calendar whose
+range and content make it usable.
 
 #### Scenario: Reaching the advent view
 
-- **WHEN** the user opens an advent-type calendar's advent view from
-  the calendar window
-- **THEN** the day browsing, entry pinning, assignments, the random
-  generator, and the video render are available there, and the main
-  window shows only the calendar list
-
-#### Scenario: A standard calendar keeps its per-date view
-
-- **WHEN** the user opens a standard-type calendar's per-date view
-  from the calendar window
-- **THEN** the day browsing and entry pinning are available, and the
-  assignment ledger, the random generator, and the video render are
-  not offered
+- **WHEN** the user opens a calendar's per-date view from the
+  calendar window
+- **THEN** the day browsing, entry pinning, the assignment ledger,
+  the random generator, and the video render are available there,
+  and the main window shows only the calendar list
 
 #### Scenario: The main window outside the season
 

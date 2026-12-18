@@ -361,24 +361,147 @@
       cast, a cast refusal shows inline, and the section keeps
       working while polls pause and resume
 
-## 8. Integration verification
+## 8. Manual pass fixes
 
-- [ ] 8.1 Run the full suites and smoke builds (`cd server &&
+- [x] 8.1 Enlarge the day section's resolved-image preview: the
+      thumbnail the per-date view shows for the resolved image
+      (entry, assignment, or would-draw) renders large enough to
+      read at first render — a preview-sized card rather than a
+      list thumbnail — keeping the tap-to-expand preview and the
+      would-draw marking. Verify with widget tests
+      (`test/features/calendar/presentation/advent_view_test.dart`
+      extended): the day section renders the image at the preview
+      size with its state, and the expand-on-tap behaviour is
+      unchanged
+- [ ] 8.2 Align the render workbench's inputs: the date field and
+      the panel dropdown share one row, vertically aligned, with
+      the render trigger. Verify with the workbench widget tests
+      (`test/features/calendar/presentation/advent_view_test.dart`)
+      still green and a manual check of the aligned row
+- [ ] 8.3 Give the cast action feedback that survives the
+      connect: the cast button shows a pending state immediately,
+      the cast call's client timeout is long enough for the
+      Chromecast connect-and-load (mirroring the render call's
+      dedicated timeout), the acknowledged cast is surfaced as a
+      success message, and a real refusal or timeout is explained
+      inline instead of the generic server-timeout error. Verify
+      with service and widget tests
+      (`test/features/calendar/infra/calendar_api_service_test.dart`
+      and
+      `test/features/calendar/presentation/advent_view_test.dart`
+      extended): the cast call uses the dedicated timeout, the
+      button shows pending until the answer lands, an
+      acknowledged cast shows the success message, and a refusal
+      shows the server's reason inline
+- [ ] 8.4 Show thumbnails in the per-date view's pick-image sheet:
+      the sheet the assignments and day editing use to choose an
+      image renders each item's thumbnail next to its name, with
+      tap-to-expand, matching the builder's library picker sheet.
+      Verify with widget tests
+      (`test/features/calendar/presentation/advent_view_test.dart`
+      extended): the sheet's rows render thumbnails (placeholder on
+      a failing fetch), tapping a thumbnail expands the preview, and
+      selection stays usable
+- [ ] 8.5 Pluralize the calendar list's content summary: one pool
+      item reads "1 pool item", counts other than one keep the
+      plural. Verify with widget tests
+      (`test/features/calendar/presentation/calendar_screen_test.dart`
+      extended): a one-item pool summary reads singular and a
+      multi-item pool summary reads plural
+- [ ] 8.6 Show the alarm editor's calendar picker only for board
+      compositions with calendar views: the picker appears while
+      the chosen preset or composed custom order includes a
+      calendar view and is hidden otherwise, and a stored calendar
+      reference on a composition without calendar views is kept
+      unchanged and saved back as is. Verify with widget tests
+      (`test/features/alarms/presentation/widgets/chromecast_settings_sheet_test.dart`
+      extended): the picker is hidden for a composition without
+      calendar views, appears when a calendar view is added,
+      disappears when none remains, and a hidden picker saves the
+      stored reference unchanged
+
+- [ ] 8.7 Load bus data on the single-panel preview render: the
+      preview handler resolves the bus panels' data through the
+      board service's loaders — departures for the schedule, the
+      map board, and the progress — with the configured bus stop,
+      the same source the cast path uses, so the bus views'
+      previews show what the board renders; with no stop
+      configured the panels render their no-data state instead of
+      failing. Verify with app and display tests: a schedule,
+      bus-map, and progress preview render with the configured
+      stop's data, and with no stop configured each answers 200
+      rendering the panel's no-data state
+- [ ] 8.8 Cache the preview renders: the single-panel render stores
+      each rendered PNG keyed by panel and calendar parameter and
+      serves the stored image for a short TTL (5 minutes), so
+      repeated builder fetches neither re-render on the Pi nor
+      repeat the upstream weather and bus calls; the first request
+      after expiry re-renders, and the calendar parameter keeps
+      different calendars' previews apart. Verify with app tests:
+      two preview requests within the TTL render once and serve
+      the stored bytes, a request after the TTL re-renders, and
+      two calendars' preview requests are cached apart
+- [ ] 8.9 Expand preset builder previews full-screen: the shared
+      expandable preview widget (task 3.1) is generalized from
+      media items to any image URL, and both the offered view tiles
+      and the composed segment previews in the preset builder
+      expand on tap to a dismissable full-screen view, leaving the
+      add, reorder, and timing actions unchanged; a failing preview
+      keeps its placeholder and does not expand. Verify with widget
+      tests (`test/features/board/presentation/preset_builder_screen_test.dart`
+      extended): tapping an offered view's preview expands it,
+      tapping a composed segment's preview expands it, dismissing
+      returns to the builder with the actions usable, and a
+      placeholder preview does not expand
+
+- [ ] 8.10.1 Remove the calendar type from the server: a migration
+      drops the `type` column (amending `000012` while the change
+      is unarchived, or a follow-up migration, whichever is
+      cleaner against the already-applied migration), and the
+      calendar API drops the `type` field from the create and
+      update payloads, their validation, and the list and get
+      views. Verify with migration and API tests
+      (`server/internal/api/calendar_test.go` adjusted): the
+      column and the field are gone, a payload carrying a `type`
+      field is accepted with the field ignored, and the list
+      answers name, range, content summary, and alarm associations
+      without a type
+- [ ] 8.10.2 Remove the calendar type from the app and ungate the
+      per-date view: the model, draft, and API service drop the
+      type, the builder loses its type selector, the list tiles
+      lose the type badge, and every per-date view section — day,
+      entry, ledger, random generator, render — renders for every
+      calendar. Verify with widget and controller tests
+      (`test/features/calendar/infra/calendar_api_service_test.dart`,
+      `calendar_builder_screen_test.dart`,
+      `calendar_screen_test.dart`, and
+      `test/features/calendar/presentation/advent_view_test.dart`
+      adjusted): the builder saves without a type, the list shows
+      no type, an API answer carrying a type field parses with it
+      ignored, and every calendar's per-date view shows all
+      sections with the tools working
+
+## 9. Integration verification
+
+- [ ] 9.1 Run the full suites and smoke builds (`cd server &&
       GOCACHE=/tmp/go-build-cache go build ./... &&
       GOCACHE=/tmp/go-build-cache go vet ./... &&
       GOCACHE=/tmp/go-build-cache go test ./...` and `cd
       apps/pi_alarm_clock_mobile && flutter test && flutter
       analyze && dart format --output=none --set-exit-if-changed .
       && flutter build apk --debug`) and confirm green
-- [ ] 8.2 Manual pass on a device: calendars show type and alarm
+- [ ] 9.2 Manual pass on a device: calendars show their alarm
       association, an alarm's board cast renders that alarm's
       calendar while the idle board shows no calendar content,
       thumbnails and expanded previews work across the window, an
       unassigned day previews its would-draw without recording it,
       the random proposal previews, applies only its covered
-      dates, and is discardable, a standard calendar offers its
-      day and entry tooling without the advent ceremony, the
-      preset builder previews a chosen calendar's content, and the
+      dates, and is discardable, every calendar offers the full
+      per-date toolset — day, entry, ledger, random generator, and
+      render — with no calendar type anywhere in the window, the
+      preset builder previews a chosen calendar's content and its
+      bus views preview live data, and tapping any builder preview
+      expands it full-screen, and the
       render workbench generates a clip for a chosen panel and date
       that previews in the app and casts full screen to the
       Chromecast once ready, with neither offered before the clip

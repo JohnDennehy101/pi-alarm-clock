@@ -6,7 +6,11 @@
 
 The alarm editor's Chromecast settings SHALL let the user choose the
 calendar the alarm's board cast renders, from the calendars the
-server exposes, with a no-calendar option. The selection SHALL be
+server exposes, with a no-calendar option. The picker SHALL be
+offered only while the selected board timeline — the chosen preset
+or the composed custom order — includes a calendar view; a stored
+calendar reference on a composition without calendar views is kept
+unchanged and saved back as is. The selection SHALL be
 stored as the alarm's calendar reference, and an unknown calendar
 reference SHALL be rejected at save with the offending field named.
 The board's calendar panels during the alarm SHALL render the chosen
@@ -19,6 +23,14 @@ content.
   settings and saves the alarm
 - **THEN** the alarm stores the calendar reference, and saving then
   reloading the alarm shows the same calendar selected
+
+#### Scenario: The picker follows the board composition
+
+- **WHEN** the user selects a preset or composes a custom order
+- **THEN** the calendar picker is offered only while that board
+  timeline includes a calendar view, appearing when one is added
+  and disappearing when none remains, with a stored reference kept
+  unchanged while the picker is hidden
 
 #### Scenario: Choosing no calendar
 

@@ -21,12 +21,12 @@ none of the render targets the API can address.
   picker sheet show each image's thumbnail, and tapping a thumbnail
   anywhere in the calendar window (media library included) expands
   a full-size preview.
-- Calendars gain a type chosen at creation — `advent` or
-  `standard` — carried by the calendar API. The per-date view
-  (day browsing and entry pinning) is offered for every calendar;
-  the advent ceremony — the assignment ledger, the random
-  generator, and the video render — appears only on advent
-  calendars. The imported Advent calendar becomes `advent` type.
+- The pushed per-date view (day browsing, entry pinning, the
+  assignment ledger, the random generator, and the video render
+  workbench) is offered for every calendar alike — no calendar
+  type distinction exists; the change initially introduced an
+  advent/standard type and removed it mid-verification once every
+  tool proved useful for any calendar.
 - **BREAKING**: the single global active calendar is replaced by
   per-alarm calendar selection. Each alarm's chromecast board cast
   carries an optional calendar reference; the firing alarm's
@@ -40,7 +40,7 @@ none of the render targets the API can address.
   the deterministic draw the board would make, reported without
   being recorded — and the assignment ledger renders thumbnails,
   not filenames.
-- The advent view gains a random assignment generator behind an
+- The per-date view gains a random assignment generator behind an
   explicit button: the server proposes a random date-to-image
   mapping from the calendar's pool, the app previews the proposal
   distinguishing the dates it would change, and applying records
@@ -77,9 +77,9 @@ none of the render targets the API can address.
 
 - `calendar-management`: visual media previews (thumbnails plus
   expandable full-size preview) in the builder pool, the library
-  picker, the day view, and the assignment ledger; the calendar
-  type at creation, with the per-date view offered for every type
-  and the advent ceremony gated on the advent type; the
+  picker, the day view, and the assignment ledger; the per-date
+  view with every tool offered for every calendar alike — no
+  calendar type distinction; the
   alarm-association display in the calendar list replacing the
   active-calendar selection; the day view's recorded-free
   would-draw answer; the random assignment proposal flow with
@@ -98,10 +98,11 @@ none of the render targets the API can address.
 
 ## Impact
 
-- Server: a SQLite migration adds the calendar type column, the
-  alarms' calendar reference (RESTRICT-backed), and drops the
-  active-calendar settings row; the calendar list response drops
-  the active flag and adds type plus referencing alarms; the
+- Server: a SQLite migration adds the alarms' calendar reference
+  (RESTRICT-backed), drops the active-calendar settings row, and
+  removes the calendar type column the change briefly carried; the
+  calendar list response drops the active flag and adds the
+  referencing alarms; the
   calendar delete gains a 409 naming referencing alarms; the alarm
   create/update validation accepts a calendar reference;
   `CalendarService` resolves day content against a per-request
@@ -116,12 +117,11 @@ none of the render targets the API can address.
   paired Chromecast, refusing while it is not ready; a
   random-assignment proposal endpoint returns an unsaved mapping.
 - Mobile: thumbnails and the expandable preview across the calendar
-  window; the calendar type in the builder; the alarm editor
-  calendar picker; the calendar list reworked (type badge, alarm
-  association, no activate action); the pushed view's sections
-  split by type (day and entries for every calendar, the advent
-  ceremony for advent calendars) with the day and ledger previews
-  plus the random proposal flow; the render workbench with
+  window; the alarm editor
+  calendar picker; the calendar list reworked (alarm
+  association, no activate action); the pushed view offering the
+  full per-date toolset for every calendar, with the day and ledger
+  previews plus the random proposal flow; the render workbench with
   ready-gated in-app clip playback (adds a video player dependency)
   and a Chromecast cast action; and the preset builder's
   preview-calendar choice.
