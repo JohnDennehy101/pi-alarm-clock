@@ -10,6 +10,7 @@ class CalendarDayStatus {
     required this.available,
     this.entry,
     this.assignment,
+    this.wouldDraw,
   });
 
   /// The date in YYYY-MM-DD form.
@@ -25,6 +26,12 @@ class CalendarDayStatus {
   /// entry when both exist for the date.
   final CalendarAssignment? assignment;
 
+  /// The transient would-draw for an in-range date with no entry and
+  /// no assignment — the image the board would draw from the pool,
+  /// reported without recording it. Null when the date resolves
+  /// nothing.
+  final CalendarAssignment? wouldDraw;
+
   factory CalendarDayStatus.fromJson(Map<String, dynamic> json) {
     return CalendarDayStatus(
       date: json['date'] as String,
@@ -35,6 +42,11 @@ class CalendarDayStatus {
       assignment: json['assignment'] is Map<String, dynamic>
           ? CalendarAssignment.fromJson(
               json['assignment'] as Map<String, dynamic>,
+            )
+          : null,
+      wouldDraw: json['wouldDraw'] is Map<String, dynamic>
+          ? CalendarAssignment.fromJson(
+              json['wouldDraw'] as Map<String, dynamic>,
             )
           : null,
     );

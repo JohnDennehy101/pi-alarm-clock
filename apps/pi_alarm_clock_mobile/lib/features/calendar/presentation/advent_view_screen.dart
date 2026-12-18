@@ -12,6 +12,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/presentation/media_libra
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/widgets/video_render_section.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/confirm_destructive.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/date_field.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/expandable_preview.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
@@ -30,6 +31,55 @@ String mediaItemName(MediaController media, String? mediaId) {
   }
 
   return 'Unknown image';
+}
+
+/// The library item a media reference resolves to, or null when the
+/// item is no longer in the listing — the thumbnail renders only for
+/// items the library still serves a URL for.
+MediaItem? mediaItem(MediaController media, String? mediaId) {
+  if (mediaId == null) return null;
+
+  for (final item in media.items) {
+    if (item.id == mediaId) return item;
+  }
+
+  return null;
+}
+
+/// A row's media thumbnail: the item's preview image served from
+/// the media server, and a tap on it expands the item's original in
+/// the shared full-size preview.
+class _MediaThumbnail extends StatelessWidget {
+  const _MediaThumbnail({required this.item});
+
+  final MediaItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return GestureDetector(
+      onTap: () => showExpandablePreview(context, originalUrl: item.url),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: ColoredBox(
+          color: theme.colorScheme.surfaceContainerHighest,
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Image.network(
+              item.previewUrl,
+              fit: BoxFit.cover,
+              // A thumbnail the media server cannot serve leaves the
+              // placeholder instead of blank space.
+              errorBuilder: (context, error, stackTrace) =>
+                  const Center(child: Icon(Icons.image_outlined)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The advent view for one calendar: the day browser, the entry
@@ -288,7 +338,14 @@ class _DaySection extends StatelessWidget {
 
     // The pinned entry wins over the assignment; the day view names
     // both, so the entry's media link is the one the board shows.
-    final mediaId = day.entry?.mediaId ?? day.assignment?.mediaId;
+    // The would-draw is the last resort, marked as not yet recorded.
+    final wouldDraw = day.wouldDraw;
+    final isWouldDraw =
+        wouldDraw != null && day.entry == null && day.assignment == null;
+    final mediaId = isWouldDraw
+        ? wouldDraw.mediaId
+        : day.entry?.mediaId ?? day.assignment?.mediaId;
+    final resolved = mediaItem(media, mediaId);
     final message = day.entry?.message;
 
     return SectionCard(
@@ -311,6 +368,13 @@ class _DaySection extends StatelessWidget {
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
+                )
+              else if (day.assignment != null)
+                Text(
+                  'Assigned',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
             ],
           ),
@@ -325,16 +389,35 @@ class _DaySection extends StatelessWidget {
               ),
             )
           else if (day.entry == null && day.assignment == null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'Nothing shows on this date',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+            if (isWouldDraw) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Would draw (not recorded yet)',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
-            )
+              if (resolved != null) ...[
+                const SizedBox(height: 8),
+                _MediaThumbnail(item: resolved),
+              ],
+            ] else
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Nothing shows on this date',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              )
           else ...[
+            if (resolved != null) ...[
+              _MediaThumbnail(item: resolved),
+              const SizedBox(height: 8),
+            ],
             if (mediaId != null)
               Text(
                 mediaItemName(media, mediaId),
@@ -546,7 +629,6 @@ class _AssignmentsSectionState extends State<_AssignmentsSection> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final picked = _picked;
 
     return SectionCard(
@@ -580,24 +662,7 @@ class _AssignmentsSectionState extends State<_AssignmentsSection> {
             for (final assignment in widget.assignments)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        assignment.date,
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        mediaItemName(widget.media, assignment.mediaId),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                child: _LedgerRow(media: widget.media, assignment: assignment),
               ),
         ],
       ),
@@ -622,6 +687,42 @@ class _AssignmentsSectionState extends State<_AssignmentsSection> {
       _picked = null;
     });
     widget.onAssign(formatCalendarDate(date), picked.id);
+  }
+}
+
+/// One recorded assignment: its date and media name, with the
+/// item's thumbnail next to the date when the library still serves
+/// the item.
+class _LedgerRow extends StatelessWidget {
+  const _LedgerRow({required this.media, required this.assignment});
+
+  final MediaController media;
+  final CalendarAssignment assignment;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final item = mediaItem(media, assignment.mediaId);
+
+    return Row(
+      children: [
+        if (item != null) ...[
+          _MediaThumbnail(item: item),
+          const SizedBox(width: 12),
+        ],
+        Expanded(
+          child: Text(assignment.date, style: theme.textTheme.bodyMedium),
+        ),
+        Expanded(
+          child: Text(
+            mediaItemName(media, assignment.mediaId),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 

@@ -193,7 +193,7 @@
       extended): pool rows and picker rows render thumbnails
       (placeholder on a failing fetch), tapping expands the
       preview, and reorder and remove stay usable
-- [ ] 3.3 Show thumbnails in the per-date view: the day section
+- [x] 3.3 Show thumbnails in the per-date view: the day section
       renders the resolved image (entry first, then assignment,
       then the would-draw the day endpoint reports, marked as not
       yet recorded) as a thumbnail, and each ledger row renders its

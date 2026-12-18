@@ -24,6 +24,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/presentation/media_libra
     show PickedImage;
 import 'package:pi_alarm_clock_mobile/widgets/shared/date_field.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/expandable_preview.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
 const _advent = CalendarInfo(
@@ -62,6 +63,22 @@ const _browsedDay = CalendarDayStatus(
     mediaId: 'media-15',
     message: 'door fifteen',
   ),
+);
+
+/// A day with a recorded assignment and no entry: the assignment is
+/// the day's resolved content.
+const _assignedDay = CalendarDayStatus(
+  date: '2025-12-24',
+  available: true,
+  assignment: CalendarAssignment(date: '2025-12-24', mediaId: 'media-24'),
+);
+
+/// The day the fake answers for an unassigned in-range date: the
+/// would-draw the day endpoint reports, recorded by nothing.
+const _wouldDrawDay = CalendarDayStatus(
+  date: '2025-12-01',
+  available: true,
+  wouldDraw: CalendarAssignment(date: '2025-12-01', mediaId: 'media-01'),
 );
 
 MediaItem _item(String id, String name) => MediaItem(
@@ -532,6 +549,118 @@ void main() {
 
     // The screen still renders the last acknowledged day.
     expect(_label('2025-12-01'), findsNWidgets(3));
+  });
+
+  testWidgets(
+    'the day section renders the resolved image thumbnail with the day\'s '
+    'state',
+    (tester) async {
+      final api = _FakeCalendarApi();
+      await _pumpScreen(tester, calendarApi: api);
+
+      // A recorded assignment resolves its item: the thumbnail
+      // carries it and the day states the assignment.
+      api.day = _assignedDay;
+      await _pickDate(tester, _section('Day'), '12/24/2025');
+
+      expect(find.text('Assigned'), findsOneWidget);
+      expect(
+        find.descendant(of: _section('Day'), matching: find.text('door24.png')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: _section('Day'), matching: find.byType(Image)),
+        findsOneWidget,
+      );
+
+      // A pinned entry wins over the assignment and states the pin.
+      api.day = _acknowledgedEntryDay;
+      await _pickDate(tester, _section('Day'), '12/01/2025');
+
+      expect(find.text('Pinned'), findsOneWidget);
+      expect(find.text('Assigned'), findsNothing);
+      expect(
+        find.descendant(of: _section('Day'), matching: find.byType(Image)),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('an unassigned day shows the would-draw thumbnail marked as not '
+      'recorded', (tester) async {
+    final api = _FakeCalendarApi()..day = _wouldDrawDay;
+    await _pumpScreen(tester, calendarApi: api);
+
+    expect(find.text('Would draw (not recorded yet)'), findsOneWidget);
+    expect(find.text('Nothing shows on this date'), findsNothing);
+    expect(
+      find.descendant(of: _section('Day'), matching: find.byType(Image)),
+      findsOneWidget,
+    );
+
+    // Browsing the would-draw records nothing.
+    expect(api.putAssignmentsCalls, 0);
+  });
+
+  testWidgets('a day with nothing to show renders no thumbnail', (
+    tester,
+  ) async {
+    await _pumpScreen(tester, calendarApi: _FakeCalendarApi());
+
+    expect(find.text('Nothing shows on this date'), findsOneWidget);
+    expect(
+      find.descendant(of: _section('Day'), matching: find.byType(Image)),
+      findsNothing,
+    );
+  });
+
+  testWidgets('the ledger rows render their assignment thumbnails', (
+    tester,
+  ) async {
+    await _pumpScreen(tester, calendarApi: _FakeCalendarApi());
+
+    // The fake's two ledger rows each carry their item's thumbnail;
+    // the test environment cannot fetch the media server, so they
+    // settle on the placeholder.
+    expect(
+      find.descendant(
+        of: _section('Advent assignments'),
+        matching: find.byIcon(Icons.image_outlined),
+      ),
+      findsNWidgets(2),
+    );
+  });
+
+  testWidgets('tapping a day thumbnail or a ledger row thumbnail expands the '
+      'full-size preview', (tester) async {
+    final api = _FakeCalendarApi()..day = _wouldDrawDay;
+    await _pumpScreen(tester, calendarApi: api);
+
+    await tester.tap(
+      find.descendant(of: _section('Day'), matching: find.byType(Image)).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ExpandablePreview), findsOneWidget);
+    expect(find.byTooltip('Close preview'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Close preview'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ExpandablePreview), findsNothing);
+
+    // The ledger row's thumbnail expands the preview too.
+    await tester.tap(
+      find
+          .descendant(
+            of: _section('Advent assignments'),
+            matching: find.byType(Image),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ExpandablePreview), findsOneWidget);
   });
 
   testWidgets(
