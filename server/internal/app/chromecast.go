@@ -223,7 +223,9 @@ func (s *ChromecastService) CastBoard(
 
 	start := boardSessionStart(sessionStart)
 
-	firstURL, err := s.boardURL(ctx, start, start, stopNumber, timeline)
+	// A manual cast has no alarm context, so it addresses no calendar
+	// and the calendar panels render their no-content state.
+	firstURL, err := s.boardURL(ctx, start, start, stopNumber, timeline, "")
 	if err != nil {
 		return err
 	}
@@ -233,7 +235,7 @@ func (s *ChromecastService) CastBoard(
 		return err
 	}
 
-	s.playInitialBoardVideo(ctx, client, start, timeline)
+	s.playInitialBoardVideo(ctx, client, start, timeline, "")
 
 	if windowMinutes == 1 {
 		return client.Close()
@@ -254,6 +256,7 @@ func (s *ChromecastService) CastBoard(
 			windowMinutes,
 			stopNumber,
 			timeline,
+			"",
 		)
 	}()
 
@@ -264,7 +267,9 @@ func (s *ChromecastService) CastBoard(
 // the alarm's stored preset reference (resolved through the preset
 // store) or, when no reference is set, its custom-order expression;
 // exactly one is set. introDuration, when set, rescales the resolved
-// intro steps so the intro totals it.
+// intro steps so the intro totals it. calendarID is the alarm's stored
+// calendar reference; the cast renders that calendar, and an empty
+// reference renders no calendar content.
 func (s *ChromecastService) RunBoardCast(
 	ctx context.Context,
 	deviceID string,
@@ -275,6 +280,7 @@ func (s *ChromecastService) RunBoardCast(
 	intro string,
 	introDuration *time.Duration,
 	sessionStart time.Time,
+	calendarID string,
 ) error {
 	if windowMinutes <= 0 {
 		windowMinutes = chromecastDefaultDisplayDurationMinutes
@@ -306,7 +312,7 @@ func (s *ChromecastService) RunBoardCast(
 
 	start := boardSessionStart(sessionStart)
 
-	firstURL, err := s.boardURL(ctx, start, start, stopNumber, timeline)
+	firstURL, err := s.boardURL(ctx, start, start, stopNumber, timeline, calendarID)
 	if err != nil {
 		return err
 	}
@@ -318,7 +324,7 @@ func (s *ChromecastService) RunBoardCast(
 
 	defer client.Close()
 
-	s.playInitialBoardVideo(ctx, client, start, timeline)
+	s.playInitialBoardVideo(ctx, client, start, timeline, calendarID)
 
 	return s.refreshBoardCast(
 		ctx,
@@ -328,6 +334,7 @@ func (s *ChromecastService) RunBoardCast(
 		windowMinutes,
 		stopNumber,
 		timeline,
+		calendarID,
 	)
 }
 
@@ -373,6 +380,7 @@ func (s *ChromecastService) refreshBoardCast(
 	windowMinutes int,
 	stopNumber string,
 	timeline *Timeline,
+	calendarID string,
 ) error {
 	if timeline == nil {
 		return fmt.Errorf("board timeline is not configured")
@@ -395,7 +403,7 @@ func (s *ChromecastService) refreshBoardCast(
 	// against it or the refresh restart fires immediately.
 	lastLaunched := now
 
-	s.prewarmBoardVideos(ctx, start, timeline)
+	s.prewarmBoardVideos(ctx, start, timeline, calendarID)
 	s.startFestiveLighting(ctx, start, timeline)
 
 	for now.Before(deadline) {
@@ -425,7 +433,7 @@ func (s *ChromecastService) refreshBoardCast(
 		// Active playback also keeps the receiver away from its backdrop,
 		// so the periodic receiver restart only applies to frames slots.
 		if slot.Kind == StepKindVideo {
-			if s.loadBoardVideo(ctx, client, start, now, timeline) {
+			if s.loadBoardVideo(ctx, client, start, now, timeline, calendarID) {
 				lastLaunched = now
 
 				continue
@@ -459,7 +467,7 @@ func (s *ChromecastService) refreshBoardCast(
 			lastLaunched = now
 		}
 
-		imageURL, err := s.boardURL(ctx, start, now, stopNumber, timeline)
+		imageURL, err := s.boardURL(ctx, start, now, stopNumber, timeline, calendarID)
 		if err != nil {
 			log.Printf("Chromecast: rendering board failed: %v", err)
 			continue
@@ -506,6 +514,7 @@ func (s *ChromecastService) playInitialBoardVideo(
 	client *chromecast.Client,
 	start time.Time,
 	timeline *Timeline,
+	calendarID string,
 ) {
 	s.mu.Lock()
 	provider := s.boardProvider
@@ -526,6 +535,7 @@ func (s *ChromecastService) playInitialBoardVideo(
 		SessionStart: start,
 		RenderTime:   now,
 		Timeline:     timeline,
+		CalendarID:   calendarID,
 	})
 	if err != nil {
 		// Sentinels (encoder unavailable, encode in flight) are logged
@@ -550,6 +560,7 @@ func (s *ChromecastService) loadBoardVideo(
 	start time.Time,
 	now time.Time,
 	timeline *Timeline,
+	calendarID string,
 ) bool {
 	s.mu.Lock()
 	provider := s.boardProvider
@@ -563,6 +574,7 @@ func (s *ChromecastService) loadBoardVideo(
 		SessionStart: start,
 		RenderTime:   now,
 		Timeline:     timeline,
+		CalendarID:   calendarID,
 	})
 	if err != nil {
 		// Sentinels are logged too (see playInitialBoardVideo): a
@@ -588,6 +600,7 @@ func (s *ChromecastService) loadBoardVideo(
 func (s *ChromecastService) prewarmBoardVideos(ctx context.Context,
 	start time.Time,
 	timeline *Timeline,
+	calendarID string,
 ) {
 	s.mu.Lock()
 	provider := s.boardProvider
@@ -597,7 +610,7 @@ func (s *ChromecastService) prewarmBoardVideos(ctx context.Context,
 		return
 	}
 
-	prewarmVideoSlots(ctx, provider, start, timeline, func(panel display.Panel, err error) {
+	prewarmVideoSlots(ctx, provider, start, timeline, calendarID, func(panel display.Panel, err error) {
 		log.Printf("Chromecast: prewarming board video failed: %v", err)
 	})
 }
@@ -660,6 +673,7 @@ func (s *ChromecastService) boardURL(
 	renderTime time.Time,
 	stopNumber string,
 	timeline *Timeline,
+	calendarID string,
 ) (string, error) {
 	if timeline == nil {
 		return "", fmt.Errorf("board timeline is not configured")
@@ -680,6 +694,7 @@ func (s *ChromecastService) boardURL(
 		SessionStart: sessionStart,
 		RenderTime:   renderTime,
 		Timeline:     timeline,
+		CalendarID:   calendarID,
 	}, stopNumber)
 }
 

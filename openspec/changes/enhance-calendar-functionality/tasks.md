@@ -89,7 +89,7 @@
       resolves the choice without writing an assignment, the day
       endpoint's would-draw records nothing, and the recording
       draw still writes as today
-- [ ] 2.3.3 Wire the alarm's calendar through the board cast:
+- [x] 2.3.3 Wire the alarm's calendar through the board cast:
       `BoardRenderRequest` gains the calendar reference, the alarm
       executor passes the firing alarm's stored reference into the
       cast, the board prewarm passes the same reference so the

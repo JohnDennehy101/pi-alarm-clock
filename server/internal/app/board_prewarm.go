@@ -103,6 +103,7 @@ func (p *BoardPrewarmer) prewarm(ctx context.Context, now time.Time) {
 				a.Chromecast.BoardTimeline,
 				a.Chromecast.BoardIntro,
 				boardIntroDuration(a.Chromecast),
+				a.Chromecast.CalendarID,
 			)
 
 			next, ok := scheduler.NextOccurrence(
@@ -119,11 +120,15 @@ func (p *BoardPrewarmer) prewarm(ctx context.Context, now time.Time) {
 	}
 }
 
+// PrewarmAlarmBoard warms one upcoming alarm board session. calendarID
+// is the alarm's stored calendar reference, carried into the warm clip
+// so it matches the render the alarm's cast will produce.
 func (b *BoardService) PrewarmAlarmBoard(
 	ctx context.Context,
 	sessionStart time.Time,
 	preset, order, intro string,
 	introDuration *time.Duration,
+	calendarID string,
 ) {
 	if !b.VideoEnabled() {
 		return
@@ -146,7 +151,7 @@ func (b *BoardService) PrewarmAlarmBoard(
 		}
 	}
 
-	b.prewarmTimelineCycle(ctx, sessionStart, timeline)
+	b.prewarmTimelineCycle(ctx, sessionStart, timeline, calendarID)
 }
 
 // resolveAlarmTimeline resolves an alarm's board selection: a preset
@@ -167,8 +172,9 @@ func (b *BoardService) prewarmTimelineCycle(
 	ctx context.Context,
 	start time.Time,
 	timeline *Timeline,
+	calendarID string,
 ) {
-	prewarmVideoSlots(ctx, b, start, timeline, func(panel display.Panel, err error) {
+	prewarmVideoSlots(ctx, b, start, timeline, calendarID, func(panel display.Panel, err error) {
 		log.Printf("Board prewarm: prewarming %s: %v", panel, err)
 	})
 }
@@ -181,6 +187,7 @@ func prewarmVideoSlots(
 	provider BoardProvider,
 	start time.Time,
 	timeline *Timeline,
+	calendarID string,
 	errLog func(panel display.Panel, err error),
 ) {
 	if timeline == nil {
@@ -205,6 +212,7 @@ func prewarmVideoSlots(
 				SessionStart: start,
 				RenderTime:   now,
 				Timeline:     timeline,
+				CalendarID:   calendarID,
 			}); err != nil {
 				errLog(slot.Panel, err)
 			}

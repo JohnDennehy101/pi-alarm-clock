@@ -204,3 +204,66 @@ func TestMigratedPresetAlarmCastsItsPreset(t *testing.T) {
 		t.Fatalf("cast timeline = %+v", timeline.Steps)
 	}
 }
+
+// An alarm's board cast carries its stored calendar reference into the
+// render requests, so the session renders the alarm's calendar.
+func TestRunBoardCastCarriesCalendarReference(t *testing.T) {
+	provider := newRecordingBoardProvider()
+
+	cast := NewChromecastService("")
+	cast.setBoardProvider(provider)
+
+	err := cast.RunBoardCast(
+		context.Background(),
+		"cast-uuid",
+		30,
+		"",
+		"morning",
+		"",
+		"",
+		nil,
+		time.Time{},
+		"cal-1",
+	)
+
+	// The provider halts the cast at its first request.
+	if err == nil {
+		t.Fatal("RunBoardCast = nil, want the provider's stop error")
+	}
+
+	req := provider.firstRequest(t)
+
+	if req.CalendarID != "cal-1" {
+		t.Fatalf("cast request CalendarID = %q, want %q", req.CalendarID, "cal-1")
+	}
+}
+
+// The manual order-based board cast has no alarm context: it addresses
+// no calendar, so the calendar panels render their no-content state.
+func TestManualBoardCastRendersNoCalendarContent(t *testing.T) {
+	provider := newRecordingBoardProvider()
+
+	cast := NewChromecastService("")
+	cast.setBoardProvider(provider)
+
+	err := cast.CastBoard(
+		context.Background(),
+		"cast-uuid",
+		1,
+		"",
+		"weather:30s",
+		"",
+		time.Time{},
+	)
+
+	// The provider halts the cast at its first request.
+	if err == nil {
+		t.Fatal("CastBoard = nil, want the provider's stop error")
+	}
+
+	req := provider.firstRequest(t)
+
+	if req.CalendarID != "" {
+		t.Fatalf("manual cast CalendarID = %q, want no calendar reference", req.CalendarID)
+	}
+}

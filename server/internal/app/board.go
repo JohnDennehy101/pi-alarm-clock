@@ -465,6 +465,9 @@ type BoardRenderRequest struct {
 	SessionStart time.Time
 	RenderTime   time.Time
 	Timeline     *Timeline
+	// CalendarID addresses the calendar the board renders; an empty
+	// reference renders the calendar panels' no-content state.
+	CalendarID string
 }
 
 func (b *BoardService) BoardURLForTimeline(
@@ -490,7 +493,15 @@ func (b *BoardService) BoardURLForTimeline(
 
 	slot := state.timeline.At(sessionStart, renderTime)
 
-	view, err := b.buildBoardView(ctx, stopNumber, sessionStart, renderTime, slot, state.timeline)
+	view, err := b.buildBoardView(
+		ctx,
+		stopNumber,
+		sessionStart,
+		renderTime,
+		slot,
+		state.timeline,
+		req.CalendarID,
+	)
 	if err != nil {
 		return "", err
 	}
@@ -563,6 +574,7 @@ func (b *BoardService) buildBoardView(
 	renderTime time.Time,
 	slot BoardSlot,
 	timeline *Timeline,
+	calendarID string,
 ) (display.BoardView, error) {
 	view := display.BoardView{Panel: slot.Panel}
 
@@ -586,15 +598,13 @@ func (b *BoardService) buildBoardView(
 		}
 		view.Progress = progress
 	case display.PanelCalendarCountdown:
-		// Board renders address no calendar, so the calendar panels
-		// render their no-content state.
 		if b.calendar != nil {
 			remaining := timeline.StepRemaining(sessionStart, renderTime, slot)
-			view.Calendar = b.calendar.CountdownView("", renderTime, remaining)
+			view.Calendar = b.calendar.CountdownView(calendarID, renderTime, remaining)
 		}
 	case display.PanelCalendarGrid:
 		if b.calendar != nil {
-			view.Calendar = b.calendar.GridView("", renderTime)
+			view.Calendar = b.calendar.GridView(calendarID, renderTime)
 		}
 	case display.PanelCalendarReveal:
 		if b.calendar != nil {
@@ -602,11 +612,11 @@ func (b *BoardService) buildBoardView(
 				int(timeline.StepElapsed(sessionStart, renderTime, slot)/degradedVideoRefresh),
 				calendarRevealStages-1,
 			)
-			view.Calendar = b.calendar.RevealView(ctx, "", renderTime, stage)
+			view.Calendar = b.calendar.RevealView(ctx, calendarID, renderTime, stage)
 		}
 	case display.PanelCalendarContent:
 		if b.calendar != nil {
-			view.Calendar = b.calendar.ContentView(ctx, "", renderTime)
+			view.Calendar = b.calendar.ContentView(ctx, calendarID, renderTime)
 		}
 	}
 
