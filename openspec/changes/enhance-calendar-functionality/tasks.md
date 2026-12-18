@@ -175,7 +175,7 @@
 
 ## 3. Mobile: visual media previews
 
-- [ ] 3.1 Add the shared expandable preview widget (a full-size
+- [x] 3.1 Add the shared expandable preview widget (a full-size
       view of a media item's original image with a dismiss
       affordance, usable from any thumbnail) and wire it into the
       media library grid: tapping a tile expands the preview, and

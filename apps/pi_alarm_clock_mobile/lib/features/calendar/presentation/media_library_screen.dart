@@ -7,6 +7,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/application/media_contro
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/media_item.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/confirm_destructive.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/expandable_preview.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
@@ -149,9 +150,11 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   }
 }
 
-/// One library tile: the thumbnail served from the media server, the
-/// item's name, its link state, and — only for an unreferenced item
-/// — a delete action confirmed through the shared confirmation.
+/// One library tile: the thumbnail served from the media server,
+/// the item's name, its link state, a tap on the thumbnail that
+/// expands the item's original in the shared full-size preview, and
+/// — only for an unreferenced item — a delete action confirmed
+/// through the shared confirmation.
 class _MediaTile extends StatelessWidget {
   const _MediaTile({required this.item});
 
@@ -170,15 +173,19 @@ class _MediaTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: ColoredBox(
-              color: theme.colorScheme.surfaceContainerHighest,
-              child: Image.network(
-                item.previewUrl,
-                fit: BoxFit.cover,
-                // A thumbnail the media server cannot serve leaves
-                // the tile's placeholder instead of blank space.
-                errorBuilder: (context, error, stackTrace) =>
-                    const Center(child: Icon(Icons.image_outlined)),
+            child: GestureDetector(
+              onTap: () =>
+                  showExpandablePreview(context, originalUrl: item.url),
+              child: ColoredBox(
+                color: theme.colorScheme.surfaceContainerHighest,
+                child: Image.network(
+                  item.previewUrl,
+                  fit: BoxFit.cover,
+                  // A thumbnail the media server cannot serve leaves
+                  // the tile's placeholder instead of blank space.
+                  errorBuilder: (context, error, stackTrace) =>
+                      const Center(child: Icon(Icons.image_outlined)),
+                ),
               ),
             ),
           ),

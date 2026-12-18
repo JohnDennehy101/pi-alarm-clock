@@ -6,6 +6,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/media_
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/media_item.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/media_library_screen.dart';
 import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/expandable_preview.dart';
 import 'package:provider/provider.dart';
 
 MediaItem _item({
@@ -224,6 +225,82 @@ void main() {
 
     expect(api.deleteCalls, 0);
     expect(find.text('door24.png'), findsOneWidget);
+  });
+
+  testWidgets('tapping a thumbnail expands the full-size preview', (
+    tester,
+  ) async {
+    final api = _FakeMediaApi()
+      ..items = [
+        _item(id: 'media-1', name: 'door24.png', referencedBy: ['Advent']),
+        _item(id: 'media-2', name: 'snow.jpg'),
+      ];
+    await _pumpScreen(tester, await _loadController(api));
+
+    await tester.tap(
+      find.descendant(of: _tile('door24.png'), matching: find.byType(Image)),
+    );
+    await tester.pumpAndSettle();
+
+    // The preview covers the screen with the item's original and a
+    // dismiss affordance.
+    expect(find.byType(ExpandablePreview), findsOneWidget);
+    expect(find.byTooltip('Close preview'), findsOneWidget);
+  });
+
+  testWidgets('dismissing the preview returns to the grid', (tester) async {
+    final api = _FakeMediaApi()
+      ..items = [
+        _item(id: 'media-1', name: 'door24.png', referencedBy: ['Advent']),
+        _item(id: 'media-2', name: 'snow.jpg'),
+      ];
+    await _pumpScreen(tester, await _loadController(api));
+
+    await tester.tap(
+      find.descendant(of: _tile('snow.jpg'), matching: find.byType(Image)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Close preview'));
+    await tester.pumpAndSettle();
+
+    // The preview is gone and the grid settles back on the
+    // acknowledged items.
+    expect(find.byType(ExpandablePreview), findsNothing);
+    expect(find.text('door24.png'), findsOneWidget);
+    expect(find.text('snow.jpg'), findsOneWidget);
+  });
+
+  testWidgets('a tile\'s actions still work after a preview', (tester) async {
+    final api = _FakeMediaApi()
+      ..items = [
+        _item(id: 'media-1', name: 'door24.png'),
+        _item(id: 'media-2', name: 'snow.jpg'),
+      ];
+    await _pumpScreen(tester, await _loadController(api));
+
+    // Expand and dismiss the preview first: the tile's delete flow
+    // must be untouched by it.
+    await tester.tap(
+      find.descendant(of: _tile('door24.png'), matching: find.byType(Image)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close preview'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.descendant(
+        of: _tile('door24.png'),
+        matching: find.byTooltip('Delete image'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(api.deleteCalls, 1);
+    expect(api.lastDeletedId, 'media-1');
+    expect(find.text('door24.png'), findsNothing);
   });
 
   testWidgets(
