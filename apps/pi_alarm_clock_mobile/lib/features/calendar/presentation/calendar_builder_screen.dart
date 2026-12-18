@@ -27,12 +27,12 @@ String _isoDate(DateTime date) {
 
 /// The calendar builder: a full route pushed from the calendar list
 /// that composes a new calendar, or — opened with a stored
-/// calendar's id — edits it, prefilled with the stored name, range,
-/// and pool. The target content is a pool picked from the media
-/// library, with an inline upload, drag-to-reorder, and per-item
+/// calendar's id — edits it, prefilled with the stored name, type,
+/// range, and pool. The target content is a pool picked from the
+/// media library, with an inline upload, drag-to-reorder, and per-item
 /// removal. A local save gate mirrors the server's refusals — an
-/// empty name, an inverted range, an empty pool — explained without
-/// a request. Saving is acknowledge-based: the screen pops once the
+/// empty name, an unchosen type, an inverted range, an empty pool —
+/// explained without a request. Saving is acknowledge-based: the screen pops once the
 /// server acknowledges the create or update, and keeps the
 /// composition on failure with the error shown inline.
 class CalendarBuilderScreen extends StatefulWidget {
@@ -52,6 +52,11 @@ class CalendarBuilderScreen extends StatefulWidget {
 
 class _CalendarBuilderScreenState extends State<CalendarBuilderScreen> {
   final TextEditingController _nameController = TextEditingController();
+
+  /// The chosen calendar type; null until the selector picks one, so
+  /// a new calendar saves only after an explicit choice and the edit
+  /// variant prefills the stored type.
+  String? _type;
 
   /// The inclusive range; both dates default to today, so an inverted
   /// range only reaches the save gate through a picker choice.
@@ -115,6 +120,7 @@ class _CalendarBuilderScreenState extends State<CalendarBuilderScreen> {
 
       setState(() {
         _nameController.text = calendar.name;
+        _type = calendar.type;
         _startDate = DateTime.parse(calendar.startDate);
         _endDate = DateTime.parse(calendar.endDate);
         _pool = [
@@ -231,6 +237,10 @@ class _CalendarBuilderScreenState extends State<CalendarBuilderScreen> {
       return 'Name the calendar before saving.';
     }
 
+    if (_type == null) {
+      return "Choose the calendar's type before saving.";
+    }
+
     if (_endDate.isBefore(_startDate)) {
       return 'The end date must fall on or after the start date.';
     }
@@ -256,6 +266,7 @@ class _CalendarBuilderScreenState extends State<CalendarBuilderScreen> {
 
     final draft = CalendarDraft(
       name: name,
+      type: _type,
       startDate: _isoDate(_startDate),
       endDate: _isoDate(_endDate),
       pool: [for (final item in _pool) item.id],
@@ -274,6 +285,37 @@ class _CalendarBuilderScreenState extends State<CalendarBuilderScreen> {
     context.pop();
   }
 
+  /// The type selector: standard or advent, with nothing selected
+  /// until the user chooses, so the create variant never saves an
+  /// implicit type and the edit variant shows the stored one.
+  Widget get _typeSelector {
+    return SegmentedButton<String>(
+      segments: const [
+        ButtonSegment<String>(
+          value: 'standard',
+          label: Text('Standard'),
+          icon: Icon(Icons.wb_sunny_outlined),
+        ),
+        ButtonSegment<String>(
+          value: 'advent',
+          label: Text('Advent'),
+          icon: Icon(Icons.card_giftcard),
+        ),
+      ],
+      selected: _type == null ? const <String>{} : {_type!},
+      emptySelectionAllowed: true,
+      showSelectedIcon: false,
+      onSelectionChanged: (selection) {
+        setState(() {
+          // emptySelectionAllowed lets a tap on the chosen segment
+          // clear the selection, so the set can arrive empty.
+          _type = selection.isEmpty ? null : selection.first;
+          _saveError = null;
+        });
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<CalendarController>();
@@ -288,7 +330,7 @@ class _CalendarBuilderScreenState extends State<CalendarBuilderScreen> {
               PageHeader(
                 title: _isEditing ? 'Edit calendar' : 'New calendar',
                 subtitle: _isEditing
-                    ? 'Change the name, range, and content pool'
+                    ? 'Change the type, name, range, and content pool'
                     : 'Compose a calendar and its content pool',
                 leading: IconButton(
                   icon: const Icon(Icons.arrow_back),
@@ -337,16 +379,28 @@ class _CalendarBuilderScreenState extends State<CalendarBuilderScreen> {
                   child: SectionCard(
                     icon: Icons.event_outlined,
                     title: 'Calendar',
-                    child: TextField(
-                      controller: _nameController,
-                      decoration: const InputDecoration(
-                        labelText: 'Calendar name',
-                      ),
-                      onChanged: (_) {
-                        if (_saveError != null) {
-                          setState(() => _saveError = null);
-                        }
-                      },
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          controller: _nameController,
+                          decoration: const InputDecoration(
+                            labelText: 'Calendar name',
+                          ),
+                          onChanged: (_) {
+                            if (_saveError != null) {
+                              setState(() => _saveError = null);
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          'Calendar type',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        _typeSelector,
+                      ],
                     ),
                   ),
                 ),

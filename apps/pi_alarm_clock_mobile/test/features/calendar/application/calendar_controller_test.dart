@@ -301,6 +301,33 @@ void main() {
     expect(controller.actionError, isNull);
   });
 
+  test(
+    'the draft\u0027s calendar type rides through create and update',
+    () async {
+      final draft = CalendarDraft(
+        name: 'Holidays',
+        type: 'advent',
+        startDate: '2026-12-01',
+        endDate: '2026-12-24',
+        pool: ['media-1'],
+      );
+      final api = _FakeCalendarApi()
+        ..calendars = [_advent]
+        ..created = _summer
+        ..updated = _advent;
+      final controller = CalendarController(api);
+      await controller.load();
+
+      await controller.createCalendar(draft);
+      await controller.updateCalendar('advent', draft);
+
+      // The type the builder chose leaves on the create and update
+      // calls unchanged.
+      expect(api.createdDrafts.single.type, 'advent');
+      expect(api.updatedDrafts.single.type, 'advent');
+    },
+  );
+
   test('a failed create records the action error and keeps the list', () async {
     final failure = HttpException(
       'API request failed (400): name cannot be empty',

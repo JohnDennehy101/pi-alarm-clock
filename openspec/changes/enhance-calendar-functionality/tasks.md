@@ -226,7 +226,7 @@
       reworked): the association display covers none/one/multiple,
       activation is gone, and a 409 delete is explained naming the
       alarms
-- [ ] 4.2.2 Add the type selector to the calendar builder: a
+- [x] 4.2.2 Add the type selector to the calendar builder: a
       required standard/advent selector, prefilled on edit and
       validating on save. Verify with widget tests
       (`test/features/calendar/presentation/calendar_builder_screen_test.dart`

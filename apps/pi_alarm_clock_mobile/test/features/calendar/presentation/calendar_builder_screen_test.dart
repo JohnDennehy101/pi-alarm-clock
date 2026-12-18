@@ -327,6 +327,7 @@ Future<void> _pumpRoutedBuilder(
   WidgetTester tester, {
   required _FakeCalendarApi calendars,
   required _FakeMediaApi media,
+  String? calendarId,
   Future<PickedImage?> Function()? pickImage,
 }) async {
   _setupViewport(tester);
@@ -341,7 +342,7 @@ Future<void> _pumpRoutedBuilder(
       GoRoute(
         path: '/builder',
         builder: (context, state) =>
-            CalendarBuilderScreen(pickImage: pickImage),
+            CalendarBuilderScreen(calendarId: calendarId, pickImage: pickImage),
       ),
     ],
   );
@@ -400,6 +401,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField), 'Summer');
+    await tester.tap(find.text('Standard'));
+    await tester.pumpAndSettle();
 
     await _openPicker(tester);
     await tester.tap(find.text('santa'));
@@ -415,13 +418,14 @@ void main() {
     expect(calendars.createCalls, 1);
     final draft = calendars.createdDrafts.single;
     expect(draft.name, 'Summer');
+    expect(draft.type, 'standard');
     expect(draft.pool, ['media-1', 'media-2']);
 
     expect(find.text('Summer'), findsOneWidget);
     expect(find.textContaining('2 pool items'), findsOneWidget);
   });
 
-  testWidgets('edit mode prefills name, range, and pool', (tester) async {
+  testWidgets('edit mode prefills name, type, range, and pool', (tester) async {
     final calendars = _FakeCalendarApi()..fetched = _stored;
     final media = _FakeMediaApi();
 
@@ -435,6 +439,11 @@ void main() {
     expect(calendars.fetchedIds, ['summer-1']);
     expect(find.text('Edit calendar'), findsOneWidget);
     expect(find.text('Summer'), findsOneWidget);
+    // The stored calendar's type shows as the selector's choice.
+    final selector = tester.widget<SegmentedButton<String>>(
+      find.byType(SegmentedButton<String>),
+    );
+    expect(selector.selected, contains('standard'));
     expect(find.text('2026-06-01'), findsOneWidget);
     expect(find.text('2026-08-31'), findsOneWidget);
 
@@ -458,8 +467,19 @@ void main() {
     expect(find.text('Name the calendar before saving.'), findsOneWidget);
     expect(calendars.createCalls, 0);
 
-    // The empty pool never reaches the server.
+    // The unchosen type never reaches the server either.
     await tester.enterText(find.byType(TextField), 'Summer');
+    await tester.tap(find.text('Create calendar'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text("Choose the calendar's type before saving."),
+      findsOneWidget,
+    );
+    expect(calendars.createCalls, 0);
+
+    // The empty pool never reaches the server.
+    await tester.tap(find.text('Standard'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Create calendar'));
     await tester.pumpAndSettle();
     expect(
@@ -491,6 +511,112 @@ void main() {
       findsOneWidget,
     );
     expect(calendars.createCalls, 0);
+    expect(calendars.updateCalls, 0);
+  });
+
+  testWidgets('a chosen type round-trips through create and edit', (
+    tester,
+  ) async {
+    // The create variant saves the chosen type on the draft.
+    final createApi = _FakeCalendarApi()
+      ..created = const CalendarInfo(
+        id: 'advent-1',
+        name: 'Holidays',
+        type: 'advent',
+        startDate: '2026-12-01',
+        endDate: '2026-12-24',
+        summary: CalendarContentSummary(
+          poolItems: 1,
+          entries: 0,
+          assignments: 0,
+        ),
+      );
+    final media = _FakeMediaApi();
+
+    await _pumpRoutedBuilder(
+      tester,
+      calendars: createApi,
+      media: media,
+      pickImage: _pick,
+    );
+
+    await tester.enterText(find.byType(TextField), 'Holidays');
+    await tester.tap(find.text('Advent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upload'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create calendar'));
+    await tester.pumpAndSettle();
+
+    expect(createApi.createCalls, 1);
+    expect(createApi.createdDrafts.single.type, 'advent');
+
+    // The edit variant prefills the stored type and saves the changed
+    // one on the update draft.
+    final updateApi = _FakeCalendarApi()
+      ..fetched = _stored
+      ..updated = const CalendarInfo(
+        id: 'summer-1',
+        name: 'Summer',
+        type: 'advent',
+        startDate: '2026-06-01',
+        endDate: '2026-08-31',
+        summary: CalendarContentSummary(
+          poolItems: 2,
+          entries: 0,
+          assignments: 0,
+        ),
+      );
+
+    await _pumpRoutedBuilder(
+      tester,
+      calendars: updateApi,
+      media: _FakeMediaApi(),
+      calendarId: 'summer-1',
+    );
+
+    // The stored type shows as the selector's choice before the swap.
+    final selector = tester.widget<SegmentedButton<String>>(
+      find.byType(SegmentedButton<String>),
+    );
+    expect(selector.selected, contains('standard'));
+
+    await tester.tap(find.text('Advent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save calendar'));
+    await tester.pumpAndSettle();
+
+    expect(updateApi.updateCalls, 1);
+    expect(updateApi.updatedDrafts.single.type, 'advent');
+  });
+
+  testWidgets('tapping the chosen segment clears the type', (tester) async {
+    final calendars = _FakeCalendarApi()..fetched = _stored;
+
+    await _pumpRoutedBuilder(
+      tester,
+      calendars: calendars,
+      media: _FakeMediaApi(),
+      calendarId: 'summer-1',
+    );
+
+    // Tapping the prefilled segment clears the selection instead of
+    // throwing on an empty selection.
+    await tester.tap(find.text('Standard'));
+    await tester.pumpAndSettle();
+
+    final selector = tester.widget<SegmentedButton<String>>(
+      find.byType(SegmentedButton<String>),
+    );
+    expect(selector.selected, isEmpty);
+
+    await tester.tap(find.text('Save calendar'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text("Choose the calendar's type before saving."),
+      findsOneWidget,
+    );
     expect(calendars.updateCalls, 0);
   });
 
@@ -554,6 +680,8 @@ void main() {
     expect(santaY, lessThan(doorY));
 
     await tester.enterText(find.byType(TextField), 'Holiday');
+    await tester.tap(find.text('Standard'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Create calendar'));
     await tester.pumpAndSettle();
 
