@@ -246,7 +246,7 @@
       calendar shows only the day and entry sections with the
       advent ceremony absent, and the day and entry actions work
       for both types
-- [ ] 4.4 Add the preview-calendar choice to the board preset
+- [x] 4.4 Add the preview-calendar choice to the board preset
       builder: a picker offering no calendar plus the server's
       calendars (defaulting to none), its choice appended as the
       calendar parameter on the calendar view preview URLs only —

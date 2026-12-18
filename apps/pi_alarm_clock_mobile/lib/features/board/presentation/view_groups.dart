@@ -25,6 +25,11 @@ String groupLabelForView(String view) {
   return source[0].toUpperCase() + source.substring(1);
 }
 
+/// Whether a view renders from a calendar payload: its `.`-prefix is
+/// the calendar source. Only these views' previews carry the preset
+/// builder's preview-calendar parameter.
+bool isCalendarView(String view) => _viewSourceOf(view) == 'calendar';
+
 /// A view's display name: bus aliases show as "Schedule", the panel
 /// they all resolve to; anything else is the capitalized name after
 /// the source prefix ("bus.map" → "Map"), or, for a view without a

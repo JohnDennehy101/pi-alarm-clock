@@ -10,6 +10,14 @@ import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_segment.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/preset_builder_screen.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_assignment.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_day_status.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_draft.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_entry.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_info.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_render.dart';
+import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 import 'package:provider/provider.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -55,6 +63,91 @@ String _previewUrl(String view) =>
 Map<String, String> _allPreviews() => {
   for (final view in _catalog) view: _previewUrl(view),
 };
+
+/// A stored calendar the preview-calendar picker offers.
+CalendarInfo _calendar(String id, String name) => CalendarInfo(
+  id: id,
+  name: name,
+  type: 'advent',
+  startDate: '2026-11-29',
+  endDate: '2026-12-24',
+  summary: const CalendarContentSummary(
+    poolItems: 0,
+    entries: 0,
+    assignments: 0,
+  ),
+);
+
+/// Fake [CalendarApi] answering the builder's preview-calendar
+/// listing — empty by default, so a test that does not care about
+/// the picker still has the provider the screen reads. Unused
+/// endpoints throw [UnimplementedError].
+class _FakeCalendarApi implements CalendarApi {
+  _FakeCalendarApi({this.calendars = const [], this.listError});
+
+  final List<CalendarInfo> calendars;
+
+  /// When set, the listing fails with it, so the builder's choice
+  /// stays at no calendar.
+  final Object? listError;
+
+  int listCalls = 0;
+
+  @override
+  Future<List<CalendarInfo>> listCalendars() async {
+    listCalls++;
+    if (listError != null) return Future.error(listError!);
+    return Future.value(calendars);
+  }
+
+  @override
+  Future<CalendarInfo> getCalendar(String id) => throw UnimplementedError();
+
+  @override
+  Future<CalendarInfo> createCalendar(CalendarDraft draft) =>
+      throw UnimplementedError();
+
+  @override
+  Future<CalendarInfo> updateCalendar(String id, CalendarDraft draft) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> deleteCalendar(String id) => throw UnimplementedError();
+
+  @override
+  Future<CalendarDayStatus> getDay(String calendarId, {required String date}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<CalendarEntry> putEntry(
+    String calendarId,
+    String date, {
+    required String message,
+    String? mediaId,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> deleteEntry(String calendarId, String date) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<CalendarAssignment>> listAssignments(String calendarId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<CalendarAssignment>> putAssignments(
+    String calendarId,
+    Map<String, String> assignments,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<CalendarVideoRender?> renderVideo({String? panel, String? date}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<CalendarVideoStatus> getVideoStatus({String? panel, String? date}) =>
+      throw UnimplementedError();
+}
 
 /// Fake [BoardApi] capturing preset create/update dispatches and
 /// modelling the server storing them, so the builder tests can
@@ -143,8 +236,10 @@ class _FakeBoardApi implements BoardApi {
 Future<void> _pumpBuilder(
   WidgetTester tester, {
   required _FakeBoardApi api,
+  CalendarApi? calendarApi,
   String? presetName,
 }) async {
+  final calendars = calendarApi ?? _FakeCalendarApi();
   tester.view.physicalSize = const Size(1000, 2400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -169,8 +264,11 @@ Future<void> _pumpBuilder(
   );
 
   await tester.pumpWidget(
-    ChangeNotifierProvider<BoardController>.value(
-      value: controller,
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<BoardController>.value(value: controller),
+        Provider<CalendarApi>.value(value: calendars),
+      ],
       child: MaterialApp.router(routerConfig: router),
     ),
   );
@@ -243,6 +341,28 @@ Future<void> _pickTimingOption(
   await tester.tap(find.text(option).last);
   await tester.pumpAndSettle();
 }
+
+/// Picks [option] in the preview-calendar dropdown.
+Future<void> _pickPreviewCalendar(WidgetTester tester, String option) async {
+  await tester.tap(find.byType(DropdownButtonFormField<String>));
+  await tester.pumpAndSettle();
+
+  // The open menu's item renders above the dropdown's own selected
+  // text, so the last match is the menu's.
+  await tester.tap(find.text(option).last);
+  await tester.pumpAndSettle();
+}
+
+/// The `calendar` query parameter of a preview URL, null when the
+/// URL carries none — the server's no-content state.
+String? _calendarParameter(String url) =>
+    Uri.parse(url).queryParameters['calendar'];
+
+/// The rendered preview URL whose own panel parameter is [panel] —
+/// the rendered rows fold the bus aliases, so catalog positions do
+/// not line up with rendered order.
+String _previewUrlForPanel(List<String> urls, String panel) =>
+    urls.firstWhere((url) => Uri.parse(url).queryParameters['panel'] == panel);
 
 void main() {
   setUp(() {
@@ -837,6 +957,136 @@ void main() {
       'weather:1m:30s',
     ]);
   });
+
+  testWidgets(
+    'the preview calendar defaults to none and the calendar previews stay parameter-less',
+    (tester) async {
+      final api = _FakeBoardApi()
+        ..timelineResponse = _timeline(viewPreviews: _allPreviews());
+
+      await withMockNetworkImages(() async {
+        await _pumpBuilder(
+          tester,
+          api: api,
+          calendarApi: _FakeCalendarApi(
+            calendars: [_calendar('advent', 'Advent')],
+          ),
+        );
+
+        // The default choice is no calendar, and every preview URL
+        // — calendar views included — carries no calendar parameter,
+        // so the calendar previews render the no-content state.
+        expect(find.text('No calendar'), findsOneWidget);
+        for (final url in _renderedPreviewUrls(tester, _viewsSection())) {
+          expect(_calendarParameter(url), isNull);
+        }
+      });
+    },
+  );
+
+  testWidgets(
+    'choosing a calendar refetches the calendar previews with the calendar parameter',
+    (tester) async {
+      final api = _FakeBoardApi()
+        ..timelineResponse = _timeline(viewPreviews: _allPreviews());
+
+      await withMockNetworkImages(() async {
+        await _pumpBuilder(
+          tester,
+          api: api,
+          calendarApi: _FakeCalendarApi(
+            calendars: [
+              _calendar('advent', 'Advent'),
+              _calendar('summer', 'Summer'),
+            ],
+          ),
+        );
+
+        await _pickPreviewCalendar(tester, 'Advent');
+
+        // The listing offered the server's calendars and the choice
+        // landed: the closed dropdown now shows the picked calendar.
+        expect(find.text('Advent'), findsOneWidget);
+
+        // The calendar views' previews refetch with the calendar
+        // parameter — the render of the chosen calendar's content —
+        // and switching to the other calendar moves them again.
+        final urls = _renderedPreviewUrls(tester, _viewsSection());
+        for (final view in const ['calendar.countdown', 'calendar.grid']) {
+          expect(_calendarParameter(_previewUrlForPanel(urls, view)), 'advent');
+        }
+
+        await _pickPreviewCalendar(tester, 'Summer');
+
+        final refetched = _renderedPreviewUrls(tester, _viewsSection());
+        expect(
+          _calendarParameter(_previewUrlForPanel(refetched, 'calendar.reveal')),
+          'summer',
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'non-calendar previews do not change when the preview calendar changes',
+    (tester) async {
+      final api = _FakeBoardApi()
+        ..timelineResponse = _timeline(viewPreviews: _allPreviews());
+
+      await withMockNetworkImages(() async {
+        await _pumpBuilder(
+          tester,
+          api: api,
+          calendarApi: _FakeCalendarApi(
+            calendars: [_calendar('advent', 'Advent')],
+          ),
+        );
+
+        final before = _renderedPreviewUrls(tester, _viewsSection());
+
+        await _pickPreviewCalendar(tester, 'Advent');
+
+        // The non-calendar views keep their exact URLs; only the
+        // calendar views' previews gained the parameter. The rendered
+        // rows fold the bus aliases, so the calendar check reads the
+        // URL's own panel parameter rather than the catalog order.
+        final after = _renderedPreviewUrls(tester, _viewsSection());
+        expect(after, hasLength(before.length));
+        for (var i = 0; i < before.length; i++) {
+          final panel = Uri.parse(before[i]).queryParameters['panel']!;
+          if (panel.startsWith('calendar.')) {
+            expect(_calendarParameter(after[i]), 'advent');
+          } else {
+            expect(after[i], before[i]);
+          }
+        }
+      });
+    },
+  );
+
+  testWidgets(
+    'a failed calendar listing keeps the choice at none and the calendar previews parameter-less',
+    (tester) async {
+      final api = _FakeBoardApi()
+        ..timelineResponse = _timeline(viewPreviews: _allPreviews());
+      final calendarApi = _FakeCalendarApi(
+        listError: const HttpException('boom'),
+      );
+
+      await withMockNetworkImages(() async {
+        await _pumpBuilder(tester, api: api, calendarApi: calendarApi);
+
+        // The listing failed once, the choice stayed at no calendar
+        // with nothing to offer, and the previews kept degrading to
+        // the no-content state.
+        expect(calendarApi.listCalls, 1);
+        expect(find.text('No calendar'), findsOneWidget);
+        for (final url in _renderedPreviewUrls(tester, _viewsSection())) {
+          expect(_calendarParameter(url), isNull);
+        }
+      });
+    },
+  );
 
   testWidgets('a failing create keeps the composition and explains inline', (
     tester,
