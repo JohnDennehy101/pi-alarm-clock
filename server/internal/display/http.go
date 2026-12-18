@@ -44,11 +44,16 @@ func liveBoard(renderer *BoardRenderer) http.HandlerFunc {
 			panel = parsed
 		}
 
+		// The optional calendar parameter addresses the calendar the
+		// preview renders; without one, calendar panels render their
+		// no-content state.
+		calendarID := r.URL.Query().Get("calendar")
+
 		now := time.Now()
 
 		png, err := renderer.RenderBoard(r.Context(), now, BoardView{
 			Panel:    panel,
-			Calendar: renderer.CalendarViewFor(r.Context(), now, panel),
+			Calendar: renderer.CalendarViewFor(r.Context(), now, panel, calendarID),
 		})
 		if err != nil {
 			http.Error(w, "rendering board failed", http.StatusInternalServerError)

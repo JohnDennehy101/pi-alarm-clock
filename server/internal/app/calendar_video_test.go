@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
@@ -251,7 +252,7 @@ func TestBoardServiceVideoSingleFlight(t *testing.T) {
 
 	start := time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC)
 
-	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, start)
+	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start)
 	if err != nil {
 		t.Fatalf("cache key: %v", err)
 	}
@@ -441,18 +442,98 @@ func TestStoryboardFramesAdvanceClock(t *testing.T) {
 	}
 }
 
+func TestVideoCacheKeySeparatesCalendars(t *testing.T) {
+	board, db, _, _ := contentVideoBoardService(t)
+	board.timeline = countdownTimeline()
+
+	at := time.Date(2025, 12, 7, 7, 0, 0, 0, time.UTC)
+
+	// Two calendars pin the same entry on the same date: even though the
+	// resolved content is identical, the clips must never share a key.
+	north := createCalendar(t, db, "North", "2025-12-01", "2025-12-24", nil)
+	south := createCalendar(t, db, "South", "2025-12-01", "2025-12-24", nil)
+
+	for _, calendar := range []database.Calendar{north, south} {
+		if err := db.CalendarRepository.SetEntry(
+			calendar.ID, "2025-12-07", "", "same entry",
+		); err != nil {
+			t.Fatalf("pinning entry: %v", err)
+		}
+	}
+
+	northKey, err := board.videoCacheKeyForRequest(
+		context.Background(), board.timeline, north.ID, at,
+	)
+	if err != nil {
+		t.Fatalf("north key: %v", err)
+	}
+
+	southKey, err := board.videoCacheKeyForRequest(
+		context.Background(), board.timeline, south.ID, at,
+	)
+	if err != nil {
+		t.Fatalf("south key: %v", err)
+	}
+
+	noneKey, err := board.videoCacheKeyForRequest(
+		context.Background(), board.timeline, "", at,
+	)
+	if err != nil {
+		t.Fatalf("unaddressed key: %v", err)
+	}
+
+	if northKey == southKey {
+		t.Fatal("two calendars with identical content share a cache key")
+	}
+
+	if northKey == noneKey || southKey == noneKey {
+		t.Fatal("an addressed calendar shares a cache key with the no-calendar render")
+	}
+}
+
+func TestBoardServiceLiveCalendarViewFollowsAddressedCalendar(t *testing.T) {
+	board, db, _, _ := contentVideoBoardService(t)
+
+	north := createCalendar(t, db, "North", "2025-12-01", "2025-12-24", nil)
+
+	if err := db.CalendarRepository.SetEntry(
+		north.ID, "2025-12-07", "", "north pole",
+	); err != nil {
+		t.Fatalf("pinning north entry: %v", err)
+	}
+
+	now := time.Date(2025, 12, 7, 7, 0, 0, 0, time.UTC)
+
+	view := board.LiveCalendarView(
+		context.Background(), now, display.PanelCalendarContent, north.ID,
+	)
+	if view == nil || view.Content == nil || view.Content.Message != "north pole" {
+		t.Fatalf("addressed content view = %+v, want the north entry", view)
+	}
+
+	// Without the calendar parameter the panel renders the no-content
+	// state.
+	view = board.LiveCalendarView(
+		context.Background(), now, display.PanelCalendarContent, "",
+	)
+	if view == nil || view.Content == nil ||
+		view.Content.Message != "" || view.Content.Image != nil {
+		t.Fatalf("unaddressed content view = %+v, want the no-content state", view)
+	}
+}
+
 func TestVideoCacheKeyFollowsStepStart(t *testing.T) {
 	board, _ := videoBoardService(t)
 	board.timeline = countdownTimeline()
 
 	start := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
-	midStep, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, start.Add(37*time.Second))
+	midStep, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start.Add(37*time.Second))
 	if err != nil {
 		t.Fatalf("mid-step key: %v", err)
 	}
 
-	stepStartKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, start)
+	stepStartKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start)
 	if err != nil {
 		t.Fatalf("step-start key: %v", err)
 	}
@@ -466,6 +547,7 @@ func TestVideoCacheKeyFollowsStepStart(t *testing.T) {
 	laterLoop, err := board.videoCacheKeyForRequest(
 		context.Background(),
 		board.timeline,
+		"",
 		start.Add(10*time.Minute),
 	)
 	if err != nil {
@@ -483,7 +565,7 @@ func TestVideoCacheKeyIncludesGridStyle(t *testing.T) {
 
 	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
-	doorsKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, at)
+	doorsKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", at)
 	if err != nil {
 		t.Fatalf("doors key: %v", err)
 	}
@@ -498,7 +580,7 @@ images:
   advent: `+filepath.Join(dataDir, "images", "advent_calendar")+`
 `)
 
-	monthKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, at)
+	monthKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", at)
 	if err != nil {
 		t.Fatalf("month key: %v", err)
 	}
@@ -514,7 +596,7 @@ func TestPrewarmIgnoresStaleClipTmp(t *testing.T) {
 
 	start := time.Date(2026, 11, 30, 18, 43, 0, 0, time.UTC)
 
-	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, start)
+	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start)
 	if err != nil {
 		t.Fatalf("cache key: %v", err)
 	}

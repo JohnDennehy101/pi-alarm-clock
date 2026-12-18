@@ -11,10 +11,13 @@ import (
 
 // LiveCalendarView builds the calendar payload for the media server's live
 // board endpoint, so calendar panels can be eyeballed without a cast.
+// calendarID addresses the calendar the preview renders; without one the
+// panels render their no-content state.
 func (b *BoardService) LiveCalendarView(
 	ctx context.Context,
 	now time.Time,
 	panel display.Panel,
+	calendarID string,
 ) *display.CalendarView {
 	b.mu.Lock()
 	calendar := b.calendar
@@ -26,13 +29,13 @@ func (b *BoardService) LiveCalendarView(
 
 	switch panel {
 	case display.PanelCalendarCountdown:
-		return calendar.CountdownView("", now, 90*time.Second)
+		return calendar.CountdownView(calendarID, now, 90*time.Second)
 	case display.PanelCalendarReveal:
-		return calendar.RevealView(ctx, "", now, 2)
+		return calendar.RevealView(ctx, calendarID, now, 2)
 	case display.PanelCalendarContent:
-		return calendar.ContentView(ctx, "", now)
+		return calendar.ContentView(ctx, calendarID, now)
 	default:
-		return calendar.GridView("", now)
+		return calendar.GridView(calendarID, now)
 	}
 }
 
@@ -73,7 +76,7 @@ func (b *BoardService) VideoStatusForPanel(
 
 	start := at.Truncate(time.Minute)
 
-	key, err := b.videoCacheKeyForRequest(context.Background(), timeline, start)
+	key, err := b.videoCacheKeyForRequest(context.Background(), timeline, "", start)
 	if err != nil {
 		return nil, err
 	}

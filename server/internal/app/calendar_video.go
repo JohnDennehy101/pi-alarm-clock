@@ -361,7 +361,7 @@ func (b *BoardService) boardVideoURLForTimeline(
 		log.Printf("Calendar: resolving day content for video cache key: %v", err)
 	}
 
-	key, err := b.videoCacheKey(state, slot, clip, stepStart)
+	key, err := b.videoCacheKey(state, slot, clip, stepStart, req.CalendarID)
 	if err != nil {
 		return "", err
 	}
@@ -431,6 +431,7 @@ func videoURL(baseURL, key string) string {
 func (b *BoardService) videoCacheKeyForRequest(
 	ctx context.Context,
 	timeline *Timeline,
+	calendarID string,
 	at time.Time,
 ) (string, error) {
 	state, err := b.loadTimelineState(timeline)
@@ -444,7 +445,7 @@ func (b *BoardService) videoCacheKeyForRequest(
 
 	stepStart := renderTime.Add(-state.timeline.StepElapsed(sessionStart, renderTime, slot))
 
-	if _, err := b.calendar.DayContent(ctx, "", stepStart); err != nil {
+	if _, err := b.calendar.DayContent(ctx, calendarID, stepStart); err != nil {
 		log.Printf("Calendar: resolving day content for video cache key: %v", err)
 	}
 
@@ -453,29 +454,35 @@ func (b *BoardService) videoCacheKeyForRequest(
 		return "", err
 	}
 
-	return b.videoCacheKey(state, slot, clip, stepStart)
+	return b.videoCacheKey(state, slot, clip, stepStart, calendarID)
 }
 
 // videoCacheKey identifies one clip: the step's start moment (the clip's
-// frames carry that clock), the panel, and the content/theme/recipe inputs.
+// frames carry that clock), the panel, the addressed calendar, and the
+// content/theme/recipe inputs.
 func (b *BoardService) videoCacheKey(
 	state boardRenderState,
 	slot BoardSlot,
 	clip *StoryboardClip,
 	stepStart time.Time,
+	calendarID string,
 ) (string, error) {
 	date := stepStart.Format("2006-01-02")
 
 	// The day content was resolved (and any draw recorded) just before
 	// this key is computed, so the assignment read reflects the clip.
-	content := b.calendar.contentKeyFor("", date)
+	content := b.calendar.contentKeyFor(calendarID, date)
 
-	grid := b.calendar.gridData("", stepStart)
+	grid := b.calendar.gridData(calendarID, stepStart)
 	theme := b.calendar.themeFor(stepStart)
 
+	// The calendar is part of the key even when two calendars resolve
+	// identical content: a clip encoded for one calendar is never reused
+	// by another.
 	summary := fmt.Sprintf(
-		"%s|%d|%d-%d-%d|%d|%02x%02x%02x|%d|%s|%s|%s|%d",
+		"%s|%s|%d|%d-%d-%d|%d|%02x%02x%02x|%d|%s|%s|%s|%d",
 		slot.Panel.String(),
+		calendarID,
 		clip.FPS,
 		grid.Year,
 		grid.Month,

@@ -99,7 +99,7 @@
       `board_prewarm_test.go`, `alarm_board_preset_test.go`
       reworked): the executor and prewarm carry the alarm's stored
       reference, and a cast without one renders no calendar content
-- [ ] 2.3.4 Scope the preview render and the video cache key: the
+- [x] 2.3.4 Scope the preview render and the video cache key: the
       single-panel render used by view previews accepts an
       optional calendar parameter (rendering the no-content state
       without one), and the video cache key includes the calendar

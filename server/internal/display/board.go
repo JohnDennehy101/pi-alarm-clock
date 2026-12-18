@@ -27,8 +27,9 @@ const (
 
 // CalendarSource builds a calendar view payload for live panel rendering.
 // The app layer supplies it so the media endpoint can serve calendar panels
-// without a cast session.
-type CalendarSource func(ctx context.Context, now time.Time, panel Panel) *CalendarView
+// without a cast session. calendarID addresses the calendar the payload
+// renders; an empty reference renders the no-content state.
+type CalendarSource func(ctx context.Context, now time.Time, panel Panel, calendarID string) *CalendarView
 
 // IsCalendarPanel reports whether a panel renders from a calendar payload.
 func IsCalendarPanel(panel Panel) bool {
@@ -147,17 +148,20 @@ func (r *BoardRenderer) SetCalendarSource(source CalendarSource) {
 	r.calendar = source
 }
 
-// CalendarViewFor builds a calendar payload for a live panel render.
+// CalendarViewFor builds a calendar payload for a live panel render,
+// addressing the calendar by ID (an empty reference renders the
+// no-content state).
 func (r *BoardRenderer) CalendarViewFor(
 	ctx context.Context,
 	now time.Time,
 	panel Panel,
+	calendarID string,
 ) *CalendarView {
 	if r.calendar == nil || !IsCalendarPanel(panel) {
 		return nil
 	}
 
-	return r.calendar(ctx, now, panel)
+	return r.calendar(ctx, now, panel, calendarID)
 }
 
 func (r *BoardRenderer) face(size float64) font.Face {
