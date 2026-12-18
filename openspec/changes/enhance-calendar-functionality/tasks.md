@@ -67,7 +67,7 @@
       Verify with API tests (`server/internal/api/alarm_test.go`
       extended): the reference round-trips, an empty value stays
       unset, and an unknown ID is rejected with the field named
-- [ ] 2.3.1 Resolve the calendar service against an addressed
+- [x] 2.3.1 Resolve the calendar service against an addressed
       calendar: `activeCalendar()` and the settings-row read are
       replaced by the repository's by-ID lookup, and the content,
       key, season, and grid/theme resolution take the addressed
