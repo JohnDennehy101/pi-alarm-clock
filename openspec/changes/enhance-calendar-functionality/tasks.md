@@ -184,7 +184,7 @@
       (`test/features/calendar/presentation/media_library_screen_test.dart`
       extended): tapping a thumbnail expands the image, dismissing
       closes it, and the tile's actions still work
-- [ ] 3.2 Show thumbnails in the calendar builder: each pool row
+- [x] 3.2 Show thumbnails in the calendar builder: each pool row
       renders its item's thumbnail next to the reorder and remove
       actions, and each row in the library picker sheet renders its
       item's thumbnail next to the name; both expand the preview on

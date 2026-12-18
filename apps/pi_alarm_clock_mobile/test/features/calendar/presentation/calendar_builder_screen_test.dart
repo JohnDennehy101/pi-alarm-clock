@@ -18,6 +18,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/media_item
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/calendar_builder_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/calendar_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/media_library_screen.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/expandable_preview.dart';
 import 'package:provider/provider.dart';
 
 final _santa = MediaItem(
@@ -563,6 +564,118 @@ void main() {
 
     expect(calendars.createCalls, 1);
     expect(calendars.createdDrafts.single.pool, ['media-1', 'media-9']);
+  });
+
+  testWidgets('pool rows render thumbnails that expand the full-size preview', (
+    tester,
+  ) async {
+    final calendars = _FakeCalendarApi()..fetched = _stored;
+    final media = _FakeMediaApi();
+
+    await _pumpBuilder(
+      tester,
+      calendars: calendars,
+      media: media,
+      calendarId: 'summer-1',
+    );
+
+    // Both pool rows carry their item's thumbnail. The test
+    // environment cannot fetch the media server, so each settles on
+    // its placeholder.
+    expect(find.byType(ListTile), findsNWidgets(2));
+    expect(
+      find.descendant(
+        of: find.byType(ListTile),
+        matching: find.byIcon(Icons.image_outlined),
+      ),
+      findsNWidgets(2),
+    );
+
+    final santaRow = find
+        .ancestor(of: find.text('santa'), matching: find.byType(ListTile))
+        .first;
+    await tester.tap(
+      find.descendant(of: santaRow, matching: find.byType(Image)),
+    );
+    await tester.pumpAndSettle();
+
+    // The thumbnail's tap expands the item's original.
+    expect(find.byType(ExpandablePreview), findsOneWidget);
+    expect(find.byTooltip('Close preview'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Close preview'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ExpandablePreview), findsNothing);
+    expect(find.text('santa'), findsOneWidget);
+  });
+
+  testWidgets(
+    'picker rows render thumbnails whose tap expands the preview without toggling',
+    (tester) async {
+      final calendars = _FakeCalendarApi();
+      final media = _FakeMediaApi();
+
+      await _pumpBuilder(tester, calendars: calendars, media: media);
+      await _openPicker(tester);
+
+      // Each offered row carries its thumbnail; the test environment
+      // cannot fetch it, so it settles on the placeholder.
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byIcon(Icons.image_outlined),
+        ),
+        findsNWidgets(2),
+      );
+
+      final santaRow = find
+          .ancestor(of: find.text('santa'), matching: find.byType(ListTile))
+          .first;
+      await tester.tap(
+        find.descendant(of: santaRow, matching: find.byType(Image)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ExpandablePreview), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Close preview'));
+      await tester.pumpAndSettle();
+
+      // The thumbnail's tap did not toggle the row's selection.
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+
+      // Selection stays usable: tapping the row still checks it.
+      await tester.tap(find.text('santa'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+    },
+  );
+
+  testWidgets('pool rows stay removable with their thumbnails in place', (
+    tester,
+  ) async {
+    final calendars = _FakeCalendarApi();
+    final media = _FakeMediaApi();
+
+    await _pumpRoutedBuilder(
+      tester,
+      calendars: calendars,
+      media: media,
+      pickImage: _pick,
+    );
+
+    // The inline upload adopts the acknowledged item into the pool.
+    await tester.tap(find.text('Upload'));
+    await tester.pumpAndSettle();
+    expect(find.text('door25'), findsOneWidget);
+
+    // The remove action still lands on its row beside the thumbnail.
+    await tester.tap(find.byTooltip('Remove from pool'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('door25'), findsNothing);
+    expect(find.text('No images in the pool yet'), findsOneWidget);
   });
 
   testWidgets('a failed prefill explains inline with a retry', (tester) async {

@@ -9,6 +9,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/media_item
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/media_library_screen.dart'
     show PickedImage, pickDeviceImage;
 import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/expandable_preview.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
@@ -468,8 +469,45 @@ class _DateRow extends StatelessWidget {
   }
 }
 
+/// A row's media thumbnail: the item's preview image served from
+/// the media server, and a tap on it expands the item's original in
+/// the shared full-size preview.
+class _MediaThumbnail extends StatelessWidget {
+  const _MediaThumbnail({required this.item});
+
+  final MediaItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return GestureDetector(
+      onTap: () => showExpandablePreview(context, originalUrl: item.url),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: ColoredBox(
+          color: theme.colorScheme.surfaceContainerHighest,
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Image.network(
+              item.previewUrl,
+              fit: BoxFit.cover,
+              // A thumbnail the media server cannot serve leaves the
+              // placeholder instead of blank space.
+              errorBuilder: (context, error, stackTrace) =>
+                  const Center(child: Icon(Icons.image_outlined)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The target content: the pool picked from the media library, with
-/// an inline upload, drag-to-reorder, and per-item removal.
+/// an inline upload, drag-to-reorder, per-item removal, and each
+/// item's thumbnail expanding its original on tap.
 class _PoolSection extends StatelessWidget {
   const _PoolSection({
     required this.pool,
@@ -528,9 +566,16 @@ class _PoolSection extends StatelessWidget {
                 return ListTile(
                   key: ValueKey<String>(item.id),
                   contentPadding: EdgeInsets.zero,
-                  leading: ReorderableDragStartListener(
-                    index: index,
-                    child: const Icon(Icons.drag_handle),
+                  leading: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ReorderableDragStartListener(
+                        index: index,
+                        child: const Icon(Icons.drag_handle),
+                      ),
+                      const SizedBox(width: 8),
+                      _MediaThumbnail(item: item),
+                    ],
                   ),
                   title: Text(item.name),
                   trailing: IconButton(
@@ -547,10 +592,12 @@ class _PoolSection extends StatelessWidget {
   }
 }
 
-/// The media library picker: every item with its name, tapped to add
-/// or remove it from the pool. The selection is local to the sheet
-/// and reported to the builder on every toggle, so closing the sheet
-/// leaves the pool holding exactly the checked items in check order.
+/// The media library picker: every item with its name and thumbnail
+/// — the thumbnail's tap expands the original, the row's tap adds
+/// or removes the item from the pool. The selection is local to the
+/// sheet and reported to the builder on every toggle, so closing
+/// the sheet leaves the pool holding exactly the checked items in
+/// check order.
 class _LibraryPickerSheet extends StatefulWidget {
   const _LibraryPickerSheet({
     required this.initialPool,
@@ -606,7 +653,7 @@ class _LibraryPickerSheetState extends State<_LibraryPickerSheet> {
                       final selected = _selected.contains(item.id);
 
                       return ListTile(
-                        leading: const Icon(Icons.image_outlined),
+                        leading: _MediaThumbnail(item: item),
                         title: Text(item.name),
                         trailing: Icon(
                           selected
