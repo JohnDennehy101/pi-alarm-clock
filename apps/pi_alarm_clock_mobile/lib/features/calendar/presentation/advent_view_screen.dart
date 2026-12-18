@@ -82,19 +82,26 @@ class _MediaThumbnail extends StatelessWidget {
   }
 }
 
-/// The advent view for one calendar: the day browser, the entry
-/// editor, and the assignment ledger — every content call scoped to
-/// the addressed calendar — plus the seasonal video render. The
+/// The per-date view for one calendar: the day browser and the
+/// entry editor render for every calendar, and the advent ceremony
+/// — the assignment ledger and the seasonal video render — renders
+/// only for a calendar the listing acknowledges as advent type.
+/// Every content call is scoped to the addressed calendar. The
 /// image fields pick a media item from the library, with an inline
 /// upload in the picker; nothing is typed as a filename. The state
 /// comes from the [AdventController]; the screen only renders what
 /// the server acknowledged.
 class AdventViewScreen extends StatefulWidget {
-  const AdventViewScreen({super.key, this.pickImage});
+  const AdventViewScreen({super.key, this.pickImage, this.calendarType});
 
   /// Overrides the device gallery pick so tests can upload without
   /// the platform picker; null uses [pickDeviceImage].
   final Future<PickedImage?> Function()? pickImage;
+
+  /// The addressed calendar's type as the listing acknowledges it;
+  /// the advent ceremony renders only when this is `advent`, so an
+  /// unknown or missing type never offers it.
+  final String? calendarType;
 
   @override
   State<AdventViewScreen> createState() => _AdventViewScreenState();
@@ -147,6 +154,7 @@ class _AdventViewScreenState extends State<AdventViewScreen>
     final controller = context.watch<AdventController>();
     final media = context.watch<MediaController>();
     final day = controller.day;
+    final isAdvent = widget.calendarType == 'advent';
 
     return Scaffold(
       body: SafeArea(
@@ -209,25 +217,27 @@ class _AdventViewScreenState extends State<AdventViewScreen>
                     onDeleteEntry: () => _confirmDeleteEntry(day.date),
                   ),
                 ),
+                if (isAdvent)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    child: _AssignmentsSection(
+                      media: media,
+                      assignments: controller.assignments,
+                      onPickMedia: _pickMedia,
+                      onAssign: _assign,
+                    ),
+                  ),
+              ],
+              if (isAdvent)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                  child: _AssignmentsSection(
-                    media: media,
-                    assignments: controller.assignments,
-                    onPickMedia: _pickMedia,
-                    onAssign: _assign,
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                  child: VideoRenderSection(
+                    status: controller.videoStatus,
+                    error: controller.videoError,
+                    onRender: controller.renderVideo,
+                    onDismissError: controller.dismissVideoError,
                   ),
                 ),
-              ],
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                child: VideoRenderSection(
-                  status: controller.videoStatus,
-                  error: controller.videoError,
-                  onRender: controller.renderVideo,
-                  onDismissError: controller.dismissVideoError,
-                ),
-              ),
             ],
           ),
         ),

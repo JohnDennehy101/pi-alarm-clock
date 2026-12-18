@@ -142,10 +142,15 @@ class _CalendarTile extends StatelessWidget {
           IconButton(
             tooltip: 'View dates',
             icon: const Icon(Icons.calendar_view_day),
+            // The pushed per-date view gates its advent ceremony
+            // sections on the listing's acknowledged type.
             onPressed: () => context.push(
               Uri(
                 path: '/manage/calendar/advent',
-                queryParameters: {'calendar': calendar.id},
+                queryParameters: {
+                  'calendar': calendar.id,
+                  'type': calendar.type,
+                },
               ).toString(),
             ),
           ),

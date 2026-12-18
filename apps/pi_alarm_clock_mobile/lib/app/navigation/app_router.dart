@@ -140,10 +140,11 @@ List<RouteBase> appRoutes() => [
                           calendarId: state.uri.queryParameters['calendar'],
                         ),
                       ),
-                      // The advent view is pushed above the shell
+                      // The per-date view is pushed above the shell
                       // for a chosen calendar; the `calendar` query
-                      // parameter addresses it, and its own
-                      // controller is scoped to that calendar.
+                      // parameter addresses it and the `type` query
+                      // parameter carries the listing's acknowledged
+                      // type, which gates the advent ceremony.
                       GoRoute(
                         path: 'advent',
                         builder: (context, state) => ChangeNotifierProvider(
@@ -151,7 +152,9 @@ List<RouteBase> appRoutes() => [
                             context.read<CalendarApi>(),
                             calendarId: state.uri.queryParameters['calendar'],
                           ),
-                          child: const AdventViewScreen(),
+                          child: AdventViewScreen(
+                            calendarType: state.uri.queryParameters['type'],
+                          ),
                         ),
                       ),
                     ],

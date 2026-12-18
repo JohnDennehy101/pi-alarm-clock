@@ -235,7 +235,7 @@
       extended): creating without a type is explained at the
       builder, and a chosen type round-trips through create and
       edit
-- [ ] 4.3 Split the pushed view's sections by calendar type: the
+- [x] 4.3 Split the pushed view's sections by calendar type: the
       day browsing and entry pinning sections render for every
       calendar, while the assignment ledger, the random generator,
       and the video render sections render only for advent

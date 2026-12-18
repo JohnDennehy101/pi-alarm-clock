@@ -36,6 +36,15 @@ const _advent = CalendarInfo(
   summary: CalendarContentSummary(poolItems: 3, entries: 1, assignments: 2),
 );
 
+const _standard = CalendarInfo(
+  id: 'standard',
+  name: 'Birthdays',
+  type: 'standard',
+  startDate: '2025-01-01',
+  endDate: '2025-12-31',
+  summary: CalendarContentSummary(poolItems: 1, entries: 0, assignments: 0),
+);
+
 /// The day the fake loads with: the selected date shows nothing and
 /// has no pinned entry.
 const _bareDay = CalendarDayStatus(date: '2025-12-01', available: true);
@@ -262,11 +271,15 @@ class _FakeCalendarApi implements CalendarApi {
     return Future.value(videoStatuses[index]);
   }
 
+  /// The listing the calendar list serves; the navigation tests
+  /// swap in a standard calendar to reach its per-date view.
+  List<CalendarInfo> calendars = const [_advent];
+
   @override
   Future<List<CalendarInfo>> listCalendars() {
     listCalls++;
 
-    return Future.value(const [_advent]);
+    return Future.value(calendars);
   }
 
   @override
@@ -333,6 +346,8 @@ Future<void> _pumpScreen(
   required _FakeCalendarApi calendarApi,
   _FakeMediaApi? mediaApi,
   Future<PickedImage?> Function()? pickImage,
+  String calendarId = 'advent',
+  String calendarType = 'advent',
 }) async {
   tester.view.physicalSize = const Size(1000, 2400);
   tester.view.devicePixelRatio = 1.0;
@@ -346,14 +361,19 @@ Future<void> _pumpScreen(
         ChangeNotifierProvider<AdventController>.value(
           value: AdventController(
             calendarApi,
-            calendarId: 'advent',
+            calendarId: calendarId,
             videoPollInterval: const Duration(milliseconds: 50),
           ),
         ),
         ChangeNotifierProvider<MediaController>.value(value: media),
       ],
       child: MaterialApp(
-        home: Scaffold(body: AdventViewScreen(pickImage: pickImage)),
+        home: Scaffold(
+          body: AdventViewScreen(
+            pickImage: pickImage,
+            calendarType: calendarType,
+          ),
+        ),
       ),
     ),
   );
@@ -474,7 +494,9 @@ void main() {
             value: MediaController(_FakeMediaApi()),
           ),
         ],
-        child: MaterialApp(home: Scaffold(body: AdventViewScreen())),
+        child: MaterialApp(
+          home: Scaffold(body: AdventViewScreen(calendarType: 'advent')),
+        ),
       ),
     );
     await tester.pump();
@@ -1016,7 +1038,9 @@ void main() {
                     context.read<CalendarApi>(),
                     calendarId: state.uri.queryParameters['calendar'],
                   ),
-                  child: const AdventViewScreen(),
+                  child: AdventViewScreen(
+                    calendarType: state.uri.queryParameters['type'],
+                  ),
                 ),
               ),
             ],
@@ -1061,9 +1085,142 @@ void main() {
       await tester.pumpAndSettle();
 
       // The pushed view renders for the addressed calendar, with its
-      // content reads scoped to that calendar.
+      // content reads scoped to that calendar, and the listing's
+      // acknowledged advent type unlocks the ceremony sections.
       expect(_section('Advent assignments'), findsOneWidget);
+      expect(_section('Video render'), findsOneWidget);
       expect(api.lastDayCalendarId, 'advent');
     },
   );
+
+  testWidgets(
+    'a standard calendar\u2019s tile opens its per-date view without the '
+    'advent ceremony',
+    (tester) async {
+      final api = _FakeCalendarApi()..calendars = const [_standard];
+
+      tester.view.physicalSize = const Size(1000, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final router = GoRouter(
+        initialLocation: '/manage/calendar',
+        routes: [
+          GoRoute(
+            path: '/manage/calendar',
+            builder: (context, state) => const Scaffold(body: CalendarScreen()),
+            routes: [
+              GoRoute(
+                path: 'advent',
+                builder: (context, state) => ChangeNotifierProvider(
+                  create: (context) => AdventController(
+                    context.read<CalendarApi>(),
+                    calendarId: state.uri.queryParameters['calendar'],
+                  ),
+                  child: AdventViewScreen(
+                    calendarType: state.uri.queryParameters['type'],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<CalendarApi>.value(value: api),
+            ChangeNotifierProvider<CalendarController>.value(
+              value: CalendarController(api),
+            ),
+            ChangeNotifierProvider<MediaController>.value(
+              value: MediaController(_FakeMediaApi()),
+            ),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.descendant(
+          of: _section('Birthdays'),
+          matching: find.byTooltip('View dates'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The day and entry sections render, the ceremony does not.
+      expect(_section('Day'), findsOneWidget);
+      expect(_section('Entry'), findsOneWidget);
+      expect(_section('Advent assignments'), findsNothing);
+      expect(_section('Video render'), findsNothing);
+      expect(api.lastDayCalendarId, 'standard');
+    },
+  );
+
+  testWidgets(
+    'a standard calendar shows only the day and entry sections with the '
+    'advent ceremony absent',
+    (tester) async {
+      await _pumpScreen(
+        tester,
+        calendarApi: _FakeCalendarApi(),
+        calendarType: 'standard',
+      );
+
+      expect(_section('Day'), findsOneWidget);
+      expect(_section('Entry'), findsOneWidget);
+      expect(_section('Advent assignments'), findsNothing);
+      expect(_section('Video render'), findsNothing);
+      expect(find.text('Render video'), findsNothing);
+      expect(find.text('No advent assignments yet'), findsNothing);
+    },
+  );
+
+  testWidgets('the day and entry actions work for a standard calendar', (
+    tester,
+  ) async {
+    final api = _FakeCalendarApi();
+    await _pumpScreen(
+      tester,
+      calendarApi: api,
+      calendarId: 'standard',
+      calendarType: 'standard',
+    );
+
+    // Browsing dispatches the scoped day read and settles on the
+    // acknowledged day.
+    api.day = _browsedDay;
+    await _pickDate(tester, _section('Day'), '12/15/2025');
+
+    expect(api.dayCalls, 2);
+    expect(api.lastDayCalendarId, 'standard');
+    expect(api.lastDayDate, '2025-12-15');
+    expect(find.text('door fifteen'), findsOneWidget);
+
+    // Pinning an entry dispatches the scoped put and settles on
+    // the acknowledged day the fake answers the reload with. The
+    // browsed day already carries an entry, so the action is a
+    // re-pin.
+    await _tapInSection(tester, 'Entry', 'Re-pin entry');
+
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      'my message',
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(api.putEntryCalls, 1);
+    expect(api.lastEntryCalendarId, 'standard');
+    expect(api.lastEntryDate, '2025-12-15');
+    expect(api.lastEntryMessage, 'my message');
+    expect(find.text('server acknowledged message'), findsOneWidget);
+    expect(find.text('Re-pin entry'), findsOneWidget);
+  });
 }
