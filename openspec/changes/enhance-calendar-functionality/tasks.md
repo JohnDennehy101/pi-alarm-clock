@@ -289,7 +289,7 @@
       extended): the call targets the calendar and parses the
       proposal, and an unknown calendar surfaces the server's
       error
-- [ ] 6.1.2 Add the proposal flow to the advent controller:
+- [x] 6.1.2 Add the proposal flow to the advent controller:
       fetching stores the proposal as preview state without
       touching the ledger, applying merges the proposal onto the
       recorded ledger — the proposal wins on the dates it covers,

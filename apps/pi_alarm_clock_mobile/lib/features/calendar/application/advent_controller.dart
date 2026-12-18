@@ -9,8 +9,9 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_v
 import 'package:pi_alarm_clock_mobile/widgets/shared/date_field.dart';
 
 /// Holds one calendar's advent view state: the selected date's day
-/// view, the calendar's assignment ledger, and the seasonal video
-/// render's status. Every content call is scoped to the addressed
+/// view, the calendar's assignment ledger, the random assignment
+/// proposal previewed against it, and the seasonal video render's
+/// status. Every content call is scoped to the addressed
 /// calendar. Every mutation lands here and settles on the server's
 /// acknowledged response; a failed mutation keeps the last
 /// acknowledged state and records its error for the screen to show
@@ -36,6 +37,12 @@ class AdventController extends ChangeNotifier {
 
   CalendarDayStatus? _day;
   List<CalendarAssignment> _assignments = const [];
+
+  /// The random proposal awaiting apply or discard, in the
+  /// assignments' list shape. Pure preview state: the ledger is
+  /// untouched until the proposal is applied.
+  List<CalendarAssignment>? _proposal;
+
   bool _isLoading = false;
 
   /// The last load error, stored as the caught object so the screen
@@ -70,6 +77,11 @@ class AdventController extends ChangeNotifier {
   /// The addressed calendar's assignment ledger, in the listing's
   /// order.
   List<CalendarAssignment> get assignments => _assignments;
+
+  /// The random proposal awaiting apply, null when none was
+  /// fetched or it was discarded. Nothing is recorded server-side
+  /// until the proposal is applied.
+  List<CalendarAssignment>? get proposal => _proposal;
 
   bool get isLoading => _isLoading;
 
@@ -221,6 +233,53 @@ class AdventController extends ChangeNotifier {
         date: mediaId,
       });
     });
+  }
+
+  /// Fetch the addressed calendar's random proposal and hold it as
+  /// preview state — the ledger is untouched until the proposal is
+  /// applied or discarded. Returns true when the proposal loaded.
+  Future<bool> proposeAssignments() async {
+    final calendarId = this.calendarId;
+
+    if (calendarId == null) return Future.value(false);
+
+    return _runEdit(() async {
+      _proposal = await _calendarApi.proposeRandomAssignments(calendarId);
+    });
+  }
+
+  /// Merge the proposal onto the recorded ledger — it wins on the
+  /// dates it covers, recorded assignments on uncovered dates are
+  /// carried through — save the merged ledger through the
+  /// assignments PUT, and adopt the acknowledged ledger. Does
+  /// nothing without a proposal; a failed save keeps both the
+  /// ledger and the proposal for a retry or a discard. Returns true
+  /// when the server acknowledged the save.
+  Future<bool> applyProposal() async {
+    final calendarId = this.calendarId;
+    final proposal = _proposal;
+
+    if (calendarId == null || proposal == null) {
+      return Future.value(false);
+    }
+
+    return _runEdit(() async {
+      final merged = <String, String>{
+        for (final assignment in _assignments)
+          assignment.date: assignment.mediaId,
+        for (final assignment in proposal) assignment.date: assignment.mediaId,
+      };
+      _assignments = await _calendarApi.putAssignments(calendarId, merged);
+      _proposal = null;
+    });
+  }
+
+  /// Clear the proposal preview, leaving the ledger untouched.
+  void discardProposal() {
+    if (_proposal == null) return;
+
+    _proposal = null;
+    notifyListeners();
   }
 
   /// Trigger the seasonal video render for one panel and poll the
