@@ -378,7 +378,7 @@
       the render trigger. Verify with the workbench widget tests
       (`test/features/calendar/presentation/advent_view_test.dart`)
       still green and a manual check of the aligned row
-- [ ] 8.3 Give the cast action feedback that survives the
+- [x] 8.3 Give the cast action feedback that survives the
       connect: the cast button shows a pending state immediately,
       the cast call's client timeout is long enough for the
       Chromecast connect-and-load (mirroring the render call's

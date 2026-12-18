@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -28,6 +29,7 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/date_field.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/expandable_preview.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
+import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
 
 const _advent = CalendarInfo(
   id: 'advent',
@@ -170,6 +172,10 @@ class _FakeCalendarApi implements CalendarApi {
   Object? videoRenderError;
   Object? videoStatusError;
   Object? videoCastError;
+
+  /// When set, the cast answer is held until the completer
+  /// completes, so a test can observe the button's pending state.
+  Completer<void>? castHold;
 
   int videoRenderCalls = 0;
   int videoStatusCalls = 0;
@@ -332,6 +338,9 @@ class _FakeCalendarApi implements CalendarApi {
     lastCastDate = date;
 
     if (videoCastError != null) return Future.error(videoCastError!);
+
+    final hold = castHold;
+    if (hold != null) return hold.future;
 
     return Future.value();
   }
@@ -1470,16 +1479,15 @@ void main() {
     expect(api.lastCastDate, isNull);
     expect(find.text('Clip cast to Chromecast'), findsOneWidget);
 
-    // A refusal explains itself inline in place of the ready state,
-    // and dismissing it offers the clip again.
-    api.videoCastError = const HttpException('clip is encoding');
+    // A refusal explains the server's own reason inline in place of
+    // the ready state, and dismissing it offers the clip again.
+    api.videoCastError = ServerErrorException.fromResponse(
+      http.Response('{"error":"the clip is encoding"}', 409),
+    );
     await _tapInSection(tester, 'Video render', 'Cast clip');
 
     expect(api.videoCastCalls, 2);
-    expect(
-      find.text('The alarm clock server returned an error.'),
-      findsOneWidget,
-    );
+    expect(find.text('the clip is encoding'), findsOneWidget);
     expect(find.text('Cast clip'), findsNothing);
 
     await tester.tap(
@@ -1492,6 +1500,88 @@ void main() {
 
     expect(find.text('Clip ready for 2025-12-24'), findsOneWidget);
     expect(find.text('Cast clip'), findsOneWidget);
+  });
+
+  testWidgets('the cast button shows pending until the connect-and-load '
+      'answers, then confirms the acknowledged cast', (tester) async {
+    _installFakeVideoPlatform();
+
+    final api = _FakeCalendarApi()
+      ..videoStatuses = [
+        const CalendarVideoStatus(
+          panel: 'calendar.reveal',
+          date: '2025-12-24',
+          url: 'http://pi.local:8080/clips/reveal-2025-12-24.mp4',
+          state: 'ready',
+        ),
+      ]
+      ..castHold = Completer<void>();
+    await _pumpScreen(tester, calendarApi: api);
+
+    await _tapInSection(tester, 'Video render', 'Render video');
+    await tester.pumpAndSettle();
+
+    // The tap shows the pending state immediately, while the
+    // connect-and-load is still running.
+    await tester.tap(
+      find.descendant(
+        of: _section('Video render'),
+        matching: find.text('Cast clip'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(api.videoCastCalls, 1);
+    expect(find.text('Casting'), findsOneWidget);
+    expect(find.text('Cast clip'), findsNothing);
+
+    // The pending button dispatches nothing on further taps.
+    await tester.tap(find.text('Casting'));
+    await tester.pump();
+
+    expect(api.videoCastCalls, 1);
+
+    // The acknowledged cast settles the pending state and is
+    // confirmed by a transient message.
+    api.castHold!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Casting'), findsNothing);
+    expect(find.text('Cast clip'), findsOneWidget);
+    expect(find.text('Clip cast to Chromecast'), findsOneWidget);
+  });
+
+  testWidgets('a cast that outlasts the connect is explained inline rather '
+      'than left pending', (tester) async {
+    _installFakeVideoPlatform();
+
+    final api = _FakeCalendarApi()
+      ..videoStatuses = [
+        const CalendarVideoStatus(
+          panel: 'calendar.reveal',
+          date: '2025-12-24',
+          url: 'http://pi.local:8080/clips/reveal-2025-12-24.mp4',
+          state: 'ready',
+        ),
+      ]
+      ..videoCastError = TimeoutException('the connect-and-load timed out');
+    await _pumpScreen(tester, calendarApi: api);
+
+    await _tapInSection(tester, 'Video render', 'Render video');
+    await tester.pumpAndSettle();
+
+    await _tapInSection(tester, 'Video render', 'Cast clip');
+
+    expect(api.videoCastCalls, 1);
+    expect(
+      find.text('The alarm clock server took too long to respond.'),
+      findsOneWidget,
+    );
+
+    // The failure clears the pending state instead of leaving a
+    // stuck spinner.
+    expect(find.text('Casting'), findsNothing);
   });
 
   testWidgets('the workbench keeps working while the status poll pauses in the '

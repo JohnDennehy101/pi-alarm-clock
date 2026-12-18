@@ -674,7 +674,7 @@ void main() {
     });
 
     test('castVideo POSTs the addressed calendar\'s cast path carrying the '
-        'panel and date', () async {
+        'panel and date over the dedicated connect timeout', () async {
       final api = _RecordingApiClient(
         body: {
           'message': 'Clip cast to Chromecast',
@@ -696,6 +696,9 @@ void main() {
           '/api/v1/calendars/advent-1/video/cast'
               '?panel=calendar.countdown&date=2025-12-24',
           <String, dynamic>{},
+          // The connect-and-load outlasts the client's default
+          // request timeout, so the cast carries its own.
+          timeout: Duration(seconds: 60),
         ),
       ]);
     });

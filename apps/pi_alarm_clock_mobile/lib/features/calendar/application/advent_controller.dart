@@ -77,6 +77,11 @@ class AdventController extends ChangeNotifier {
   /// sentence.
   Object? _videoError;
 
+  /// True while a cast connect-and-load is in flight; the cast
+  /// handler holds the request, so the pending state runs from the
+  /// tap until the server answers.
+  bool _isCasting = false;
+
   CalendarDayStatus? get day => _day;
 
   /// The addressed calendar's assignment ledger, in the listing's
@@ -113,6 +118,9 @@ class AdventController extends ChangeNotifier {
 
   /// The last error from triggering or polling the render, if any.
   Object? get videoError => _videoError;
+
+  /// True while the cast connect-and-load is in flight.
+  bool get isCasting => _isCasting;
 
   /// Clears the last load error, dismissing its inline error line.
   void dismissError() {
@@ -344,12 +352,17 @@ class AdventController extends ChangeNotifier {
   /// Cast the picked panel and date's finished clip to the paired
   /// Chromecast device. Only a ready clip casts: the server refuses
   /// an encoding, failed, or missing clip, and the refusal surfaces
-  /// as the video error for the screen to explain inline. Returns
+  /// as the video error for the screen to explain inline. The
+  /// connect-and-load holds the request, so [isCasting] shows the
+  /// pending state from the tap until the server answers. Returns
   /// true when the cast was acknowledged.
   Future<bool> castVideo() async {
     final calendarId = this.calendarId;
 
     if (calendarId == null) return Future.value(false);
+
+    _isCasting = true;
+    notifyListeners();
 
     var acknowledged = true;
 
@@ -365,6 +378,7 @@ class AdventController extends ChangeNotifier {
       acknowledged = false;
     }
 
+    _isCasting = false;
     notifyListeners();
     return acknowledged;
   }

@@ -16,6 +16,13 @@ class CalendarApiService implements CalendarApi {
 
   final ApiClient _apiClient;
 
+  // The cast handler holds the request through the Chromecast
+  // connect-and-load, work that can outlast the client's default
+  // request timeout. The dedicated timeout mirrors the display
+  // board's, so a slow connect is waited out instead of reported as
+  // a failure for a cast that still lands.
+  static const _castVideoTimeout = Duration(seconds: 60);
+
   @override
   Future<List<CalendarInfo>> listCalendars() async {
     final response = await _apiClient.get('/api/v1/calendars');
@@ -179,6 +186,7 @@ class CalendarApiService implements CalendarApi {
         'date': date,
       }),
       {},
+      timeout: _castVideoTimeout,
     );
 
     // Only a ready clip casts; an encoding, failed, or missing clip

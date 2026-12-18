@@ -277,6 +277,7 @@ class _AdventViewScreenState extends State<AdventViewScreen>
                     date: controller.videoDate,
                     status: controller.videoStatus,
                     error: controller.videoError,
+                    casting: controller.isCasting,
                     onPanelChanged: controller.selectVideoPanel,
                     onDateChanged: controller.selectVideoDate,
                     onRender: controller.renderVideo,

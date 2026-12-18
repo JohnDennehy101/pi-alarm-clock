@@ -32,6 +32,7 @@ class VideoRenderSection extends StatelessWidget {
     required this.onDateChanged,
     required this.onRender,
     required this.onCast,
+    this.casting = false,
     this.onDismissError,
   });
 
@@ -62,6 +63,10 @@ class VideoRenderSection extends StatelessWidget {
   /// Sends the cast for the picked panel and date; a refusal lands
   /// as [error] and renders inline.
   final VoidCallback onCast;
+
+  /// True while the cast connect-and-load is in flight; the cast
+  /// action shows its pending state and dispatches nothing.
+  final bool casting;
 
   /// Clears the last render error; null hides the dismiss
   /// affordance.
@@ -156,9 +161,19 @@ class VideoRenderSection extends StatelessWidget {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: OutlinedButton.icon(
-                    onPressed: onCast,
-                    icon: const Icon(Icons.cast),
-                    label: const Text('Cast clip'),
+                    // The connect-and-load holds the request, so the
+                    // pending state shows from the tap until the
+                    // server answers and the button dispatches
+                    // nothing while it runs.
+                    onPressed: casting ? null : onCast,
+                    icon: casting
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.cast),
+                    label: Text(casting ? 'Casting' : 'Cast clip'),
                   ),
                 ),
               ],
