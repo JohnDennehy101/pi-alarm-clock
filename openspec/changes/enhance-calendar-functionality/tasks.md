@@ -431,7 +431,7 @@
       bus-map, and progress preview render with the configured
       stop's data, and with no stop configured each answers 200
       rendering the panel's no-data state
-- [ ] 8.8 Cache the preview renders: the single-panel render stores
+- [x] 8.8 Cache the preview renders: the single-panel render stores
       each rendered PNG keyed by panel and calendar parameter and
       serves the stored image for a short TTL (5 minutes), so
       repeated builder fetches neither re-render on the Pi nor

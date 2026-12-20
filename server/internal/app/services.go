@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/audio"
@@ -166,6 +167,7 @@ func (s *Services) initMedia(
 	s.Board.setRenderer(boardRenderer)
 	boardRenderer.SetCalendarSource(s.Board.LiveCalendarView)
 	boardRenderer.SetBusSource(s.Board.LiveBusView)
+	boardRenderer.SetPreviewCache(display.NewPreviewCache(display.PreviewCacheTTL, time.Now))
 }
 
 // initBoardURL records the media server's base URL and derives the board

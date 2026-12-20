@@ -72,6 +72,7 @@ type BoardRenderer struct {
 	basemap  BasemapProvider
 	calendar CalendarSource
 	bus      BusSource
+	preview  *PreviewCache
 }
 
 type BusDeparture struct {
@@ -190,6 +191,12 @@ func (r *BoardRenderer) CalendarViewFor(
 // board endpoint only.
 func (r *BoardRenderer) SetBusSource(source BusSource) {
 	r.bus = source
+}
+
+// SetPreviewCache attaches the cache the live board endpoint serves
+// single-panel renders from; without one every request re-renders.
+func (r *BoardRenderer) SetPreviewCache(cache *PreviewCache) {
+	r.preview = cache
 }
 
 // BusViewFor loads the bus payload for a live panel render through the

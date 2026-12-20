@@ -51,6 +51,15 @@ func liveBoard(renderer *BoardRenderer) http.HandlerFunc {
 
 		now := time.Now()
 
+		// A cached render within the TTL is served as stored — repeated
+		// builder fetches neither re-render nor repeat the upstream calls.
+		if renderer.preview != nil {
+			if png, ok := renderer.preview.lookup(panel, calendarID); ok {
+				writeBoardPNG(w, r, png)
+				return
+			}
+		}
+
 		view := BoardView{
 			Panel:    panel,
 			Calendar: renderer.CalendarViewFor(r.Context(), now, panel, calendarID),
@@ -72,17 +81,27 @@ func liveBoard(renderer *BoardRenderer) http.HandlerFunc {
 			return
 		}
 
-		w.Header().Set("Content-Type", "image/png")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Length", strconv.Itoa(len(png)))
-		w.WriteHeader(http.StatusOK)
-
-		if r.Method == http.MethodHead {
-			return
+		if renderer.preview != nil {
+			renderer.preview.store(panel, calendarID, png)
 		}
 
-		_, _ = w.Write(png)
+		writeBoardPNG(w, r, png)
 	}
+}
+
+// writeBoardPNG answers a rendered (or cached) board PNG, skipping the body
+// for HEAD requests.
+func writeBoardPNG(w http.ResponseWriter, r *http.Request, png []byte) {
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Length", strconv.Itoa(len(png)))
+	w.WriteHeader(http.StatusOK)
+
+	if r.Method == http.MethodHead {
+		return
+	}
+
+	_, _ = w.Write(png)
 }
 
 func noStoreHeaders(next http.Handler) http.Handler {
