@@ -648,7 +648,7 @@ void main() {
       expect(controller.stopErrors, hasLength(2));
       expect(
         controller.stopErrors.map((failure) => failure.label),
-        containsAll(<String>['Kasa plug plug-1', 'Kasa plug plug-2']),
+        everyElement('Kasa plug'),
       );
       for (final failure in controller.stopErrors) {
         expect(failure.error, same(services.turnKasaPlugOffError));

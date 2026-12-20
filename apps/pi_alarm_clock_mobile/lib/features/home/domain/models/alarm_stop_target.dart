@@ -7,12 +7,18 @@ enum AlarmStopService { audio, sonos, hue, kasa, chromecast }
 /// target so the controller can track each one's in-flight and
 /// outcome state independently.
 class AlarmStopTarget {
-  const AlarmStopTarget(this.service, {this.plugId});
+  const AlarmStopTarget(this.service, {this.plugId, this.plugAlias});
 
   final AlarmStopService service;
 
   /// Set only for Kasa targets.
   final String? plugId;
+
+  /// The plug's display name, set only for Kasa targets when it was
+  /// resolved from the discovered plug list; null leaves the label
+  /// generic. Display only — the target's identity stays [plugId], so
+  /// a renamed plug keeps its in-flight and outcome state.
+  final String? plugAlias;
 
   String get key => plugId == null ? service.name : '${service.name}:$plugId';
 
@@ -20,7 +26,7 @@ class AlarmStopTarget {
     AlarmStopService.audio => 'Audio',
     AlarmStopService.sonos => 'Sonos',
     AlarmStopService.hue => 'Hue lights',
-    AlarmStopService.kasa => 'Kasa plug $plugId',
+    AlarmStopService.kasa => plugAlias ?? 'Kasa plug',
     AlarmStopService.chromecast => 'Chromecast',
   };
 }

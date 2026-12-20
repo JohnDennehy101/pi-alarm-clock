@@ -90,8 +90,16 @@ void main() {
   const audio = AlarmStopTarget(AlarmStopService.audio);
   const sonos = AlarmStopTarget(AlarmStopService.sonos);
   const hue = AlarmStopTarget(AlarmStopService.hue);
-  const plug1 = AlarmStopTarget(AlarmStopService.kasa, plugId: 'plug-1');
-  const plug2 = AlarmStopTarget(AlarmStopService.kasa, plugId: 'plug-2');
+  const plug1 = AlarmStopTarget(
+    AlarmStopService.kasa,
+    plugId: 'plug-1',
+    plugAlias: 'Christmas lights',
+  );
+  const plug2 = AlarmStopTarget(
+    AlarmStopService.kasa,
+    plugId: 'plug-2',
+    plugAlias: 'Tree lights',
+  );
   const chromecast = AlarmStopTarget(AlarmStopService.chromecast);
 
   const allTargets = [audio, sonos, hue, plug1, plug2, chromecast];
@@ -125,8 +133,8 @@ void main() {
     expect(find.text('Audio'), findsOneWidget);
     expect(find.text('Sonos'), findsOneWidget);
     expect(find.text('Hue lights'), findsOneWidget);
-    expect(find.text('Kasa plug plug-1'), findsOneWidget);
-    expect(find.text('Kasa plug plug-2'), findsOneWidget);
+    expect(find.text('Christmas lights'), findsOneWidget);
+    expect(find.text('Tree lights'), findsOneWidget);
     expect(find.text('Chromecast'), findsOneWidget);
   });
 
@@ -142,7 +150,8 @@ void main() {
     expect(find.text('Audio'), findsOneWidget);
     expect(find.text('Sonos'), findsOneWidget);
     expect(find.text('Hue lights'), findsNothing);
-    expect(find.textContaining('Kasa plug'), findsNothing);
+    expect(find.text('Christmas lights'), findsNothing);
+    expect(find.text('Tree lights'), findsNothing);
     expect(find.text('Chromecast'), findsNothing);
   });
 
