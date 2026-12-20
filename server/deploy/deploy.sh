@@ -10,6 +10,8 @@
 # Assumes:
 #   - The Pi is 64-bit (aarch64) and runs Docker with the compose plugin
 #   - The current user can SSH into the Pi without a password prompt
+#   - Passwordless sudo on the Pi sets up avahi discovery; without it the
+#     script prints the manual steps instead
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -82,6 +84,57 @@ ssh "${SSH_OPTS[@]}" "$PI_SSH" "cd ~/$PI_DIR \
     && docker load -i pi-alarm-api.tar \
     && rm pi-alarm-api.tar \
     && docker compose up -d --force-recreate"
+
+echo "==> Setting up DNS-SD discovery (avahi)"
+# The phone app finds the Pi by browsing _pialarmclock._tcp, which avahi
+# on the Pi advertises from /etc/avahi/services/. The advertised port
+# follows the API's HTTP_PORT so discovery never points at a port the
+# API is not listening on.
+HTTP_PORT=8080
+if [ -e "$SERVER_DIR/.env" ]; then
+    HTTP_PORT=$(grep -E '^HTTP_PORT=[0-9]+$' "$SERVER_DIR/.env" | head -1 | cut -d= -f2 || true)
+    HTTP_PORT="${HTTP_PORT:-8080}"
+fi
+AVAHI_FILE="$(mktemp -t pialarmclock-avahi)"
+sed "s|<port>[0-9]*</port>|<port>$HTTP_PORT</port>|" \
+    "$SCRIPT_DIR/pialarmclock.service" > "$AVAHI_FILE"
+scp -o ControlMaster=auto -o ControlPath="$SSH_CONTROL" -o ControlPersist=1m \
+    "$AVAHI_FILE" "$PI_SSH:~/$PI_DIR/pialarmclock.service"
+rm -f "$AVAHI_FILE"
+
+# Installing the service file needs root; sudo -n fails fast instead of
+# hanging on a password prompt over the non-interactive SSH connection.
+# A failure here must not fail the deploy — the API is already running —
+# so the manual steps are printed instead.
+if ssh "${SSH_OPTS[@]}" "$PI_SSH" "sudo -n true" 2>/dev/null; then
+    if ! ssh "${SSH_OPTS[@]}" "$PI_SSH" "
+        set -e
+        if ! dpkg -s avahi-daemon >/dev/null 2>&1; then
+            sudo -n apt-get update -qq
+            sudo -n apt-get install -y -qq avahi-daemon
+        fi
+        sudo -n cp ~/$PI_DIR/pialarmclock.service /etc/avahi/services/pialarmclock.service
+        # avahi reads the file as its own user after dropping root; a
+        # restrictive mode carried over from the scp'd copy would make
+        # the load fail with "Permission denied".
+        sudo -n chmod 644 /etc/avahi/services/pialarmclock.service
+        sudo -n systemctl enable --now avahi-daemon
+        sudo -n systemctl restart avahi-daemon
+    "; then
+        echo "    WARNING: avahi setup failed; the phone app may not discover the Pi."
+        echo "    Check on the Pi: sudo systemctl status avahi-daemon"
+    else
+        echo "    Avahi is advertising _pialarmclock._tcp on port $HTTP_PORT"
+    fi
+else
+    echo "    WARNING: passwordless sudo is not available, so avahi was not"
+    echo "    configured. The phone app will not discover the Pi until you"
+    echo "    run once on the Pi:"
+    echo "      sudo cp ~/$PI_DIR/pialarmclock.service /etc/avahi/services/"
+    echo "      sudo chmod 644 /etc/avahi/services/pialarmclock.service"
+    echo "      sudo systemctl enable --now avahi-daemon"
+    echo "      sudo systemctl restart avahi-daemon"
+fi
 
 echo "==> Deployed. Recent logs:"
 ssh "${SSH_OPTS[@]}" "$PI_SSH" "cd ~/$PI_DIR && docker compose logs --tail 20 api"
