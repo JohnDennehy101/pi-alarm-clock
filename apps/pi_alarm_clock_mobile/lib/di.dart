@@ -91,6 +91,7 @@ void setupDependencies() {
       c.resolve<HomeApi>(),
       c.resolve<AlarmApi>(),
       c.resolve<ServicesApi>(),
+      c.resolve<DevicesApi>(),
     ),
   );
 

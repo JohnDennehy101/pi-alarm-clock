@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
@@ -40,7 +42,8 @@ class HomeController extends ChangeNotifier {
   HomeController(
     this._homeApi,
     this._alarmApi,
-    this._servicesApi, {
+    this._servicesApi,
+    this._devicesApi, {
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
     _firingTick = Timer.periodic(_firingEvaluationInterval, (_) => _tick());
@@ -49,6 +52,7 @@ class HomeController extends ChangeNotifier {
   final HomeApi _homeApi;
   final AlarmApi _alarmApi;
   final ServicesApi _servicesApi;
+  final DevicesApi _devicesApi;
   final DateTime Function() _clock;
 
   Timer? _firingTick;
@@ -60,6 +64,21 @@ class HomeController extends ChangeNotifier {
   ChromecastStatusResponse? _chromecastResponse;
   List<Alarm> _alarms = [];
   Alarm? _firingAlarm;
+
+  /// Kasa plug display names by plug id, resolved when an alarm starts
+  /// firing so the stop rows name plugs the way the alarm form does. A
+  /// plug absent from the map renders the generic label.
+  Map<String, String> _kasaPlugAliases = {};
+
+  /// The alias fetch started by the latest firing transition. [load]
+  /// awaits it so a load that opens a fire window settles with the
+  /// names resolved; the tick and alarm pushes start it without
+  /// awaiting.
+  Future<void>? _pendingAliasRefresh;
+
+  /// Set in [dispose] so an in-flight alias fetch cannot notify after
+  /// the controller is gone.
+  bool _disposed = false;
 
   /// The last error from each device status load, stored as the
   /// caught object so the screen can map it to a friendly sentence.
@@ -185,6 +204,12 @@ class HomeController extends ChangeNotifier {
 
     _updateFiringAlarm();
 
+    final pendingRefresh = _pendingAliasRefresh;
+    if (pendingRefresh != null) {
+      await pendingRefresh;
+      _pendingAliasRefresh = null;
+    }
+
     _isLoading = false;
 
     notifyListeners();
@@ -207,6 +232,7 @@ class HomeController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _firingTick?.cancel();
     _firingTick = null;
     super.dispose();
@@ -301,7 +327,11 @@ class HomeController extends ChangeNotifier {
     if (alarm.hue.enabled) const AlarmStopTarget(AlarmStopService.hue),
     if (alarm.kasa.enabled)
       for (final plugId in alarm.kasa.plugIds)
-        AlarmStopTarget(AlarmStopService.kasa, plugId: plugId),
+        AlarmStopTarget(
+          AlarmStopService.kasa,
+          plugId: plugId,
+          plugAlias: _kasaPlugAliases[plugId],
+        ),
     if (alarm.chromecast.enabled)
       const AlarmStopTarget(AlarmStopService.chromecast),
   ];
@@ -403,6 +433,7 @@ class HomeController extends ChangeNotifier {
 
   void _updateFiringAlarm() {
     final now = _clock();
+    final previous = _firingAlarm;
 
     // Dismissals only need to outlive their own window; anything older
     // can never match again.
@@ -423,6 +454,35 @@ class HomeController extends ChangeNotifier {
       _firingAlarm = alarm;
       break;
     }
+
+    // A newly firing alarm names its Kasa plugs on the stop rows, so
+    // resolve their display names from the discovered plug list.
+    final firing = _firingAlarm;
+    if (firing != null && !identical(previous, firing) && firing.kasa.enabled) {
+      _pendingAliasRefresh = _refreshKasaPlugAliases();
+    }
+  }
+
+  /// Resolves the discovered Kasa plugs' display names by plug id for
+  /// the stop rows. Cosmetic only: a failed fetch leaves the previous
+  /// names, or the generic label, in place, and stop calls still
+  /// dispatch the plug ids.
+  Future<void> _refreshKasaPlugAliases() async {
+    final KasaPlugsResponse response;
+    try {
+      response = await _devicesApi.getKasaPlugs();
+    } on Object {
+      // Cosmetic only: keep the previous names or the generic label.
+      return;
+    }
+
+    if (_disposed) return;
+
+    final aliases = {for (final plug in response.plugs) plug.id: plug.alias};
+    if (mapEquals(_kasaPlugAliases, aliases)) return;
+
+    _kasaPlugAliases = aliases;
+    notifyListeners();
   }
 
   /// The start of [alarm]'s fire window containing [now], or null when

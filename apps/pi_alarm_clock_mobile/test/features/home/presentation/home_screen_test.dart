@@ -4,6 +4,8 @@ import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controll
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
@@ -101,6 +103,18 @@ class _FakeServicesApi implements ServicesApi {
       throw UnimplementedError(invocation.memberName.toString());
 }
 
+/// Fake [DevicesApi] serving an empty Kasa plug list; every other
+/// endpoint is unimplemented.
+class _FakeDevicesApi implements DevicesApi {
+  @override
+  Future<KasaPlugsResponse> getKasaPlugs() async =>
+      const KasaPlugsResponse(plugs: []);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
+}
+
 /// Fake [AlarmApi] counting alarm-list fetches and serving a seeded
 /// list; every other method is unimplemented.
 class _FakeAlarmApi implements AlarmApi {
@@ -155,6 +169,7 @@ Future<_Harness> _pumpHome(
     homeApi,
     alarmApi,
     services,
+    _FakeDevicesApi(),
     clock: clock ?? (now == null ? null : () => now),
   )..load();
   final alarmController = AlarmController(AlarmRepository(api: alarmApi))

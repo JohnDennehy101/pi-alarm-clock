@@ -15,6 +15,8 @@ import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controll
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
@@ -142,6 +144,19 @@ class _CountingAlarmApi implements AlarmApi {
       throw UnimplementedError(invocation.memberName.toString());
 }
 
+/// Fake [DevicesApi] serving an empty Kasa plug list; every other
+/// endpoint is unimplemented. No alarm fires in these tests, so the
+/// plug list is never fetched.
+class _FakeDevicesApi implements DevicesApi {
+  @override
+  Future<KasaPlugsResponse> getKasaPlugs() async =>
+      const KasaPlugsResponse(plugs: []);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
+}
+
 /// The counting fakes a gate load test inspects after the startup
 /// resolves.
 class _GateHarness {
@@ -214,7 +229,12 @@ Future<_GateHarness> _pumpGateWithControllers(
           ),
         ),
         ChangeNotifierProvider(
-          create: (_) => HomeController(homeApi, homeAlarmApi, servicesApi),
+          create: (_) => HomeController(
+            homeApi,
+            homeAlarmApi,
+            servicesApi,
+            _FakeDevicesApi(),
+          ),
         ),
         ChangeNotifierProvider(
           create: (_) =>

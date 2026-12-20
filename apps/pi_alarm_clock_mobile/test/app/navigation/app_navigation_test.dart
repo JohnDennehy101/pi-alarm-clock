@@ -17,6 +17,8 @@ import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/preset
 import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/calendar_screen.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
@@ -114,6 +116,18 @@ class _FakeServicesApi implements ServicesApi {
       throw UnimplementedError(invocation.memberName.toString());
 }
 
+/// Fake [DevicesApi] serving an empty Kasa plug list; every other
+/// endpoint is unimplemented.
+class _FakeDevicesApi implements DevicesApi {
+  @override
+  Future<KasaPlugsResponse> getKasaPlugs() async =>
+      const KasaPlugsResponse(plugs: []);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
+}
+
 /// Fake [PairedDevicesApi] with an empty device list; every other
 /// method is unimplemented.
 class _FakePairedDevicesApi implements PairedDevicesApi {
@@ -155,7 +169,8 @@ Future<_Harness> _pumpNavigationApp(WidgetTester tester) async {
     MultiProvider(
       providers: [
         ChangeNotifierProvider(
-          create: (_) => HomeController(homeApi, alarmApi, servicesApi),
+          create: (_) =>
+              HomeController(homeApi, alarmApi, servicesApi, _FakeDevicesApi()),
         ),
         ChangeNotifierProvider<AlarmController>.value(value: alarmController),
         ChangeNotifierProvider(create: (_) => BoardController(boardApi)),

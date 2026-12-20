@@ -3,7 +3,7 @@
 ## 1. Kasa plug display names on the stop-alarm view
 
 - [x] 1.1 Extend `AlarmStopTarget` with an optional Kasa display name so `label` renders the alias when present and a generic "Kasa plug" label otherwise (never the raw device ID); verify with `flutter test test/` covering the label cases
-- [ ] 1.2 Inject `DevicesApi` into `HomeController`, fetch `getKasaPlugs()` when an alarm starts firing, and pass resolved aliases into the Kasa stop targets in `_stopTargetsFor`; verify with `flutter test test/` covering alias resolution and the unresolvable-plug fallback, and that stop calls still use the plug ID
+- [x] 1.2 Inject `DevicesApi` into `HomeController`, fetch `getKasaPlugs()` when an alarm starts firing, and pass resolved aliases into the Kasa stop targets in `_stopTargetsFor`; verify with `flutter test test/` covering alias resolution and the unresolvable-plug fallback, and that stop calls still use the plug ID
 - [ ] 1.3 Run `flutter analyze`, `flutter test`, and `dart format --output=none --set-exit-if-changed .` from `apps/pi_alarm_clock_mobile/`; all must pass
 
 ## 2. Safe-area layout on the home and services tabs

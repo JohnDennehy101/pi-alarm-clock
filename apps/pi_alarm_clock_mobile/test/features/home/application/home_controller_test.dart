@@ -2,6 +2,9 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plug.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
@@ -130,6 +133,26 @@ class _FakeServicesApi implements ServicesApi {
       throw UnimplementedError(invocation.memberName.toString());
 }
 
+/// Fake [DevicesApi] serving the Kasa plug list the controller
+/// resolves stop-row names from; every other endpoint is
+/// unimplemented.
+class _FakeDevicesApi implements DevicesApi {
+  KasaPlugsResponse plugsResponse = const KasaPlugsResponse(plugs: []);
+  Object? getKasaPlugsError;
+  int getKasaPlugsCalls = 0;
+
+  @override
+  Future<KasaPlugsResponse> getKasaPlugs() async {
+    getKasaPlugsCalls++;
+    if (getKasaPlugsError != null) throw getKasaPlugsError!;
+    return plugsResponse;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
+}
+
 const _defaultSonos = SonosSettings(
   enabled: true,
   target: SonosTarget(type: 'group', id: 'group-1'),
@@ -198,20 +221,21 @@ Future<HomeController> _load({
 
 /// A controller over [alarms] whose "now" is whatever [now] holds at
 /// the moment it is read. The caller loads it.
-({HomeController controller, _FakeAlarmApi api}) _controller(
-  List<Alarm> alarms, {
-  required DateTime Function() now,
-}) {
+({HomeController controller, _FakeAlarmApi api, _FakeDevicesApi devices})
+_controller(List<Alarm> alarms, {required DateTime Function() now}) {
   final api = _FakeAlarmApi()..alarms = alarms;
+  final devices = _FakeDevicesApi();
 
   return (
     controller: HomeController(
       _FakeHomeApi(),
       api,
       _FakeServicesApi(),
+      devices,
       clock: now,
     ),
     api: api,
+    devices: devices,
   );
 }
 
@@ -352,6 +376,7 @@ void main() {
         _FakeHomeApi(),
         api,
         _FakeServicesApi(),
+        _FakeDevicesApi(),
         clock: () => now,
       );
 
@@ -588,6 +613,7 @@ void main() {
         _FakeAlarmApi()
           ..alarms = firing ? [alarm] : [alarm.copyWith(enabled: false)],
         services,
+        _FakeDevicesApi(),
         clock: () => mondayMorning,
       );
 
@@ -721,6 +747,7 @@ void main() {
         _FakeHomeApi(),
         _FakeAlarmApi()..alarms = [alarm],
         services,
+        _FakeDevicesApi(),
         clock: () => mondayMorning,
       );
 
@@ -938,6 +965,7 @@ void main() {
         _FakeHomeApi(),
         _FakeAlarmApi()..alarms = [fullAlarm],
         services,
+        _FakeDevicesApi(),
         clock: () => mondayMorning,
       );
 
@@ -956,6 +984,7 @@ void main() {
         _FakeHomeApi(),
         _FakeAlarmApi()..alarms = [fullAlarm],
         services,
+        _FakeDevicesApi(),
         clock: () => mondayMorning,
       );
 
@@ -972,6 +1001,7 @@ void main() {
         _FakeHomeApi(),
         _FakeAlarmApi()..alarms = [fullAlarm],
         services,
+        _FakeDevicesApi(),
         clock: () => mondayMorning,
       );
 
@@ -992,6 +1022,7 @@ void main() {
         _FakeHomeApi(),
         _FakeAlarmApi()..alarms = [fullAlarm],
         services,
+        _FakeDevicesApi(),
         clock: () => mondayMorning,
       );
 
@@ -1011,6 +1042,7 @@ void main() {
           _FakeHomeApi(),
           _FakeAlarmApi()..alarms = [fullAlarm],
           services,
+          _FakeDevicesApi(),
           clock: () => mondayMorning,
         );
 
@@ -1029,6 +1061,159 @@ void main() {
         expect(controller.isAlarmFiring, isFalse);
       },
     );
+  });
+
+  group('HomeController Kasa plug names', () {
+    // 2025-06-09 is a Monday; fullAlarm's 07:45 fire opens a window
+    // that contains 08:00.
+    final mondayMorning = DateTime(2025, 6, 9, 8, 0);
+
+    const plugs = KasaPlugsResponse(
+      plugs: [
+        KasaPlug(
+          id: 'plug-1',
+          alias: 'Christmas lights',
+          model: 'HS110',
+          ip: '192.168.1.10',
+          isOn: true,
+        ),
+        KasaPlug(
+          id: 'plug-2',
+          alias: 'Tree lights',
+          model: 'HS110',
+          ip: '192.168.1.11',
+          isOn: false,
+        ),
+      ],
+    );
+
+    List<String> kasaLabels(HomeController controller) => controller
+        .alarmStopTargets
+        .where((target) => target.service == AlarmStopService.kasa)
+        .map((target) => target.label)
+        .toList();
+
+    test('stop rows name the firing plugs by their aliases', () async {
+      final devices = _FakeDevicesApi()..plugsResponse = plugs;
+      final controller = HomeController(
+        _FakeHomeApi(),
+        _FakeAlarmApi()..alarms = [fullAlarm],
+        _FakeServicesApi(),
+        devices,
+        clock: () => mondayMorning,
+      );
+
+      await controller.load();
+
+      expect(kasaLabels(controller), ['Christmas lights', 'Tree lights']);
+      expect(devices.getKasaPlugsCalls, 1);
+
+      controller.dispose();
+    });
+
+    test(
+      'a plug missing from the discovered list keeps the generic label',
+      () async {
+        final devices = _FakeDevicesApi()
+          ..plugsResponse = const KasaPlugsResponse(
+            plugs: [
+              KasaPlug(
+                id: 'plug-1',
+                alias: 'Christmas lights',
+                model: 'HS110',
+                ip: '192.168.1.10',
+                isOn: true,
+              ),
+            ],
+          );
+        final controller = HomeController(
+          _FakeHomeApi(),
+          _FakeAlarmApi()..alarms = [fullAlarm],
+          _FakeServicesApi(),
+          devices,
+          clock: () => mondayMorning,
+        );
+
+        await controller.load();
+
+        expect(kasaLabels(controller), ['Christmas lights', 'Kasa plug']);
+
+        controller.dispose();
+      },
+    );
+
+    test('a failed plug-list fetch leaves the generic labels', () async {
+      final devices = _FakeDevicesApi()
+        ..getKasaPlugsError = Exception('lan unreachable');
+      final controller = HomeController(
+        _FakeHomeApi(),
+        _FakeAlarmApi()..alarms = [fullAlarm],
+        _FakeServicesApi(),
+        devices,
+        clock: () => mondayMorning,
+      );
+
+      await controller.load();
+
+      expect(kasaLabels(controller), ['Kasa plug', 'Kasa plug']);
+
+      controller.dispose();
+    });
+
+    test('stopping a named plug still dispatches its plug id', () async {
+      final devices = _FakeDevicesApi()..plugsResponse = plugs;
+      final services = _FakeServicesApi();
+      final controller = HomeController(
+        _FakeHomeApi(),
+        _FakeAlarmApi()..alarms = [fullAlarm],
+        services,
+        devices,
+        clock: () => mondayMorning,
+      );
+
+      await controller.load();
+
+      final plugTarget = controller.alarmStopTargets.firstWhere(
+        (target) => target.service == AlarmStopService.kasa,
+      );
+      expect(plugTarget.label, 'Christmas lights');
+
+      await controller.stopAlarmService(plugTarget);
+
+      expect(services.stoppedPlugIds, ['plug-1']);
+
+      controller.dispose();
+    });
+
+    test('a fire window opening on a tick resolves the plug names', () {
+      fakeAsync((async) {
+        var now = DateTime(2025, 6, 9, 7, 30);
+        final devices = _FakeDevicesApi()..plugsResponse = plugs;
+        final controller = HomeController(
+          _FakeHomeApi(),
+          _FakeAlarmApi()..alarms = [fullAlarm],
+          _FakeServicesApi(),
+          devices,
+          clock: () => now,
+        );
+        controller.load();
+        async.flushMicrotasks();
+
+        // Nothing is firing yet, so no plug list has been fetched.
+        expect(controller.isAlarmFiring, isFalse);
+        expect(devices.getKasaPlugsCalls, 0);
+
+        now = DateTime(2025, 6, 9, 8, 0);
+        async.elapse(const Duration(seconds: 15));
+        async.flushMicrotasks();
+
+        expect(controller.isAlarmFiring, isTrue);
+        expect(devices.getKasaPlugsCalls, 1);
+        expect(kasaLabels(controller), ['Christmas lights', 'Tree lights']);
+
+        controller.dispose();
+      });
+    });
   });
 
   group('HomeController device statuses', () {
@@ -1054,6 +1239,7 @@ void main() {
           _FakeHomeApi(),
           _FakeAlarmApi(),
           services,
+          _FakeDevicesApi(),
           clock: () => DateTime(2025, 6, 9, 8, 0),
         );
 
