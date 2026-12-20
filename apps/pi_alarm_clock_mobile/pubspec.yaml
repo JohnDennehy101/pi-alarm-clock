@@ -32,6 +32,17 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/alarm-clock-full.png"
+  adaptive_icon_foreground: "assets/icon/alarm-clock-adaptive-foreground.png"
+  adaptive_icon_background: "#456B85"
+  # The foreground source is already scaled into the adaptive safe zone,
+  # so the default 16% inset would shrink it twice.
+  adaptive_icon_foreground_inset: 0
