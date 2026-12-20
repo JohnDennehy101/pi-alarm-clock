@@ -51,10 +51,22 @@ func liveBoard(renderer *BoardRenderer) http.HandlerFunc {
 
 		now := time.Now()
 
-		png, err := renderer.RenderBoard(r.Context(), now, BoardView{
+		view := BoardView{
 			Panel:    panel,
 			Calendar: renderer.CalendarViewFor(r.Context(), now, panel, calendarID),
-		})
+		}
+
+		// Bus panels resolve their payload through the attached source —
+		// the same loaders the cast path uses, with the configured stop —
+		// so previews show what the board renders; without one they
+		// render their no-data state.
+		view.Departures, view.Map, view.Progress = renderer.BusViewFor(
+			r.Context(),
+			now,
+			panel,
+		)
+
+		png, err := renderer.RenderBoard(r.Context(), now, view)
 		if err != nil {
 			http.Error(w, "rendering board failed", http.StatusInternalServerError)
 			return

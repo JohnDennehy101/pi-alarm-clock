@@ -41,6 +41,27 @@ func IsCalendarPanel(panel Panel) bool {
 	}
 }
 
+// BusSource loads one bus panel's payload for live panel rendering, through
+// the same loaders the cast path uses. The app layer supplies it so the
+// media endpoint can serve bus panels without a cast session. Only the
+// return matching the panel is non-zero; the others stay nil so the panel
+// renders its no-data state.
+type BusSource func(
+	ctx context.Context,
+	now time.Time,
+	panel Panel,
+) (departures []BusDeparture, mapBoard *MapBoard, progress *BusProgress)
+
+// IsBusPanel reports whether a panel renders from a bus payload.
+func IsBusPanel(panel Panel) bool {
+	switch panel {
+	case PanelBus, PanelBusMap, PanelBusProgress:
+		return true
+	default:
+		return false
+	}
+}
+
 type WeatherService interface {
 	Forecast(ctx context.Context) (*weather.Forecast, error)
 }
@@ -50,6 +71,7 @@ type BoardRenderer struct {
 	weather  WeatherService
 	basemap  BasemapProvider
 	calendar CalendarSource
+	bus      BusSource
 }
 
 type BusDeparture struct {
@@ -162,6 +184,27 @@ func (r *BoardRenderer) CalendarViewFor(
 	}
 
 	return r.calendar(ctx, now, panel, calendarID)
+}
+
+// SetBusSource attaches the app-layer bus payload loader used by the live
+// board endpoint only.
+func (r *BoardRenderer) SetBusSource(source BusSource) {
+	r.bus = source
+}
+
+// BusViewFor loads the bus payload for a live panel render through the
+// attached source. Without one, or for a non-bus panel, it answers zero
+// data so the panel renders its no-data state.
+func (r *BoardRenderer) BusViewFor(
+	ctx context.Context,
+	now time.Time,
+	panel Panel,
+) (departures []BusDeparture, mapBoard *MapBoard, progress *BusProgress) {
+	if r.bus == nil || !IsBusPanel(panel) {
+		return nil, nil, nil
+	}
+
+	return r.bus(ctx, now, panel)
 }
 
 func (r *BoardRenderer) face(size float64) font.Face {

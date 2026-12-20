@@ -420,7 +420,7 @@
       disappears when none remains, and a hidden picker saves the
       stored reference unchanged
 
-- [ ] 8.7 Load bus data on the single-panel preview render: the
+- [x] 8.7 Load bus data on the single-panel preview render: the
       preview handler resolves the bus panels' data through the
       board service's loaders — departures for the schedule, the
       map board, and the progress — with the configured bus stop,

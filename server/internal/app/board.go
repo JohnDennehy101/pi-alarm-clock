@@ -260,6 +260,7 @@ type BoardService struct {
 
 	timetable    *bus.Timetable
 	realtime     *BusRealtimeService
+	stopNumber   string
 	timeline     *Timeline
 	catalog      *TimelineCatalog
 	timelinePath string
@@ -737,6 +738,59 @@ func mapCoordinates(coords []bus.MapCoordinate) []display.MapPoint {
 	}
 
 	return points
+}
+
+// setBusStopNumber records the configured bus stop the live preview
+// render loads its panels' data for.
+func (b *BoardService) setBusStopNumber(stopNumber string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.stopNumber = stopNumber
+}
+
+// LiveBusView loads one bus panel's payload for the media server's live
+// board endpoint, through the same loaders the cast path uses, with the
+// configured bus stop, so bus previews show what the board renders. With
+// no stop configured — or a load failure — the panel's payload stays zero
+// and it renders its no-data state instead of the request failing.
+func (b *BoardService) LiveBusView(
+	ctx context.Context,
+	now time.Time,
+	panel display.Panel,
+) ([]display.BusDeparture, *display.MapBoard, *display.BusProgress) {
+	b.mu.Lock()
+	stopNumber := b.stopNumber
+	b.mu.Unlock()
+
+	switch panel {
+	case display.PanelBus:
+		departures, err := b.loadBusDepartures(ctx, stopNumber, now)
+		if err != nil {
+			log.Printf("Bus departures preview load failed: %v", err)
+			return nil, nil, nil
+		}
+
+		return departures, nil, nil
+	case display.PanelBusMap:
+		mapBoard, err := b.loadBusMap(stopNumber, now)
+		if err != nil {
+			log.Printf("Bus map preview load failed: %v", err)
+			return nil, nil, nil
+		}
+
+		return nil, mapBoard, nil
+	case display.PanelBusProgress:
+		progress, err := b.loadBusProgress(stopNumber, now, 0)
+		if err != nil {
+			log.Printf("Bus progress preview load failed: %v", err)
+			return nil, nil, nil
+		}
+
+		return nil, nil, progress
+	default:
+		return nil, nil, nil
+	}
 }
 
 func (b *BoardService) loadBusDepartures(

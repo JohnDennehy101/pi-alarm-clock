@@ -119,6 +119,7 @@ func NewServices(
 	services.Calendar = calendar
 
 	services.Chromecast.setBusStopNumber(cfg.BusBoard.StopNumber)
+	services.Board.setBusStopNumber(cfg.BusBoard.StopNumber)
 	services.Chromecast.setFestiveLighting(services.Hue, calendar.FestiveLightingFor)
 	services.Chromecast.setBoardProvider(services.Board)
 
@@ -164,6 +165,7 @@ func (s *Services) initMedia(
 
 	s.Board.setRenderer(boardRenderer)
 	boardRenderer.SetCalendarSource(s.Board.LiveCalendarView)
+	boardRenderer.SetBusSource(s.Board.LiveBusView)
 }
 
 // initBoardURL records the media server's base URL and derives the board
