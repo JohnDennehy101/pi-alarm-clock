@@ -542,6 +542,28 @@ void main() {
     expect(find.text('2 radio stations'), findsOneWidget);
   });
 
+  testWidgets('content sits inside a SafeArea below the system bars', (
+    tester,
+  ) async {
+    await _pumpScreen(tester, _FakeServicesApi());
+
+    // Same wrap as the home and alarms tabs: a status bar or display
+    // cutout pushes the sections down instead of overlapping them.
+    final safeArea = find.byType(SafeArea);
+    expect(safeArea, findsOneWidget);
+    expect(
+      find.descendant(of: safeArea, matching: find.text('Services')),
+      findsOneWidget,
+    );
+
+    final headerY = tester.getTopLeft(find.text('Services')).dy;
+
+    tester.view.padding = FakeViewPadding(top: 24);
+    await tester.pump();
+
+    expect(tester.getTopLeft(find.text('Services')).dy, headerY + 24);
+  });
+
   testWidgets('sections are collapsed by default and show only their status', (
     tester,
   ) async {
