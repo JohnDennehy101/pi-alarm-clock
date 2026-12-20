@@ -174,8 +174,7 @@ class _MediaTile extends StatelessWidget {
         children: [
           Expanded(
             child: GestureDetector(
-              onTap: () =>
-                  showExpandablePreview(context, originalUrl: item.url),
+              onTap: () => showExpandablePreview(context, url: item.url),
               child: ColoredBox(
                 color: theme.colorScheme.surfaceContainerHighest,
                 child: Image.network(

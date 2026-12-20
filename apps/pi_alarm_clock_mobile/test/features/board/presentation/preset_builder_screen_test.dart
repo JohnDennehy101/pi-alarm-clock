@@ -17,6 +17,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_d
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_entry.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_info.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/models/calendar_video_status.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/expandable_preview.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 import 'package:provider/provider.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -295,6 +296,24 @@ Future<void> _pumpBuilder(
 Finder _compositionSection() => find.widgetWithText(SectionCard, 'Composition');
 
 Finder _viewsSection() => find.widgetWithText(SectionCard, 'Views');
+
+/// Lets the previews inside [scope] finish loading. The mock's PNG
+/// decodes on the real event loop, outside the fake-async pumps, so
+/// the wait hands the real zone a turn before pumping the frames the
+/// completed loads schedule.
+Future<void> _settlePreviewLoads(WidgetTester tester, Finder scope) async {
+  for (var attempt = 0; attempt < 20; attempt++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pumpAndSettle();
+
+    final previews = tester.widgetList<GestureDetector>(
+      find.descendant(of: scope, matching: find.byType(GestureDetector)),
+    );
+    if (previews.isNotEmpty && previews.every((g) => g.onTap != null)) return;
+  }
+}
 
 /// The neutral placeholder every preview-less or failing tile falls
 /// back to.
@@ -1128,4 +1147,105 @@ void main() {
     expect(find.text('Broken'), findsOneWidget);
     expect(_segmentTitles(tester), ['calendar.grid']);
   });
+
+  testWidgets('tapping an offered view preview expands it full-screen', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi()
+      ..timelineResponse = _timeline(viewPreviews: _allPreviews());
+
+    await withMockNetworkImages(() async {
+      await _pumpBuilder(tester, api: api);
+      await _settlePreviewLoads(tester, _viewsSection());
+
+      // Tap the weather tile's loaded preview.
+      await tester.tap(
+        find
+            .descendant(of: _viewsSection(), matching: find.byType(Image))
+            .first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ExpandablePreview), findsOneWidget);
+
+      // Dismissing returns to the builder with its actions usable.
+      await tester.tap(find.byTooltip('Close preview'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ExpandablePreview), findsNothing);
+      expect(find.text('New preset'), findsOneWidget);
+
+      await _addView(tester, 'weather');
+      expect(_segmentTitles(tester), ['weather']);
+    });
+  });
+
+  testWidgets('tapping a composed segment preview expands it full-screen', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi()
+      ..timelineResponse = _timeline(viewPreviews: _allPreviews());
+
+    await withMockNetworkImages(() async {
+      await _pumpBuilder(tester, api: api);
+      await _addView(tester, 'weather');
+      await _settlePreviewLoads(tester, _compositionSection());
+
+      await tester.tap(
+        find
+            .descendant(of: _compositionSection(), matching: find.byType(Image))
+            .first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ExpandablePreview), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Close preview'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ExpandablePreview), findsNothing);
+
+      // The tile's actions still work after the dismiss.
+      await tester.tap(find.byTooltip('Remove weather'));
+      await tester.pumpAndSettle();
+      expect(_segmentTitles(tester), isEmpty);
+    });
+  });
+
+  testWidgets(
+    'a preview that fails to load keeps its placeholder and does not expand',
+    (tester) async {
+      final api = _FakeBoardApi()
+        ..timelineResponse = _timeline(viewPreviews: _allPreviews());
+
+      await withMockNetworkImages(() async {
+        await _pumpBuilder(tester, api: api);
+
+        // Every render 404s: the offered tiles keep their
+        // placeholders, and tapping one expands nothing.
+        final offered = find.descendant(
+          of: _viewsSection(),
+          matching: _previewPlaceholder(),
+        );
+        expect(offered, findsNWidgets(8));
+
+        await tester.tap(offered.first);
+        await tester.pumpAndSettle();
+        expect(find.byType(ExpandablePreview), findsNothing);
+
+        // A composed segment's failing preview is inert too.
+        await _addView(tester, 'bus.map');
+
+        final composed = find.descendant(
+          of: _compositionSection(),
+          matching: _previewPlaceholder(),
+        );
+        expect(composed, findsOneWidget);
+
+        await tester.tap(composed);
+        await tester.pumpAndSettle();
+        expect(find.byType(ExpandablePreview), findsNothing);
+      }, failUrls: {for (final view in _catalog) _previewUrl(view)});
+    },
+  );
 }

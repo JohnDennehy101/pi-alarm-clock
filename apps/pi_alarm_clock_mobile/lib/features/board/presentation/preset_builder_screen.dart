@@ -11,6 +11,7 @@ import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_
 import 'package:pi_alarm_clock_mobile/features/board/presentation/view_groups.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/segment_timing_dialog.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/expandable_preview.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
@@ -560,7 +561,8 @@ class _CompositionSection extends StatelessWidget {
 /// so opening the builder does not fire every panel at once. A view
 /// with no preview URL, or one whose render fails to load, degrades
 /// to a neutral placeholder — the tile keeps its name and actions
-/// and the view stays composable.
+/// and the view stays composable. A loaded preview expands
+/// full-screen on tap; a placeholder does not expand.
 class _ViewPreview extends StatefulWidget {
   const _ViewPreview({
     required this.url,
@@ -588,6 +590,12 @@ class _ViewPreviewState extends State<_ViewPreview> {
   /// loaded.
   bool _fetchStarted = false;
 
+  /// Whether the render finished loading and whether it failed —
+  /// only a loaded preview expands on tap; a failing one keeps its
+  /// placeholder and stays inert.
+  bool _loaded = false;
+  bool _failed = false;
+
   @override
   Widget build(BuildContext context) {
     final url = widget.url;
@@ -608,17 +616,48 @@ class _ViewPreviewState extends State<_ViewPreview> {
   Widget _previewImage(String url) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: Image.network(
-        url,
-        width: widget.width,
-        height: widget.height,
-        fit: BoxFit.cover,
-        // A render the media server cannot serve — an unconfigured
-        // upstream, for example — leaves the neutral placeholder
-        // instead of an error.
-        errorBuilder: (context, error, stackTrace) => _placeholder(context),
+      child: GestureDetector(
+        onTap: _loaded && !_failed
+            ? () => showExpandablePreview(context, url: url)
+            : null,
+        child: Image.network(
+          url,
+          width: widget.width,
+          height: widget.height,
+          fit: BoxFit.cover,
+          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+            if (frame != null) _markLoaded();
+            return child;
+          },
+          // A render the media server cannot serve — an unconfigured
+          // upstream, for example — leaves the neutral placeholder
+          // instead of an error.
+          errorBuilder: (context, error, stackTrace) {
+            _markFailed();
+            return _placeholder(context);
+          },
+        ),
       ),
     );
+  }
+
+  /// Records a finished load after the frame, so the tile rebuilds
+  /// with its tap-to-expand enabled; the image callbacks run during
+  /// build, so the state change waits for the frame to end.
+  void _markLoaded() {
+    if (_loaded) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _loaded = true);
+    });
+  }
+
+  /// Records a failed load the same way, so the tile rebuilds with
+  /// its tap-to-expand disabled.
+  void _markFailed() {
+    if (_failed) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _failed = true);
+    });
   }
 
   Widget _placeholder(BuildContext context) {

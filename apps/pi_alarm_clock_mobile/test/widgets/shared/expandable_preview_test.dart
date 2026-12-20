@@ -13,7 +13,7 @@ Future<void> _openPreview(WidgetTester tester) async {
             child: TextButton(
               onPressed: () => showExpandablePreview(
                 context,
-                originalUrl: 'http://10.0.0.2:9000/media/door24.png',
+                url: 'http://10.0.0.2:9000/media/door24.png',
               ),
               child: const Text('Open preview'),
             ),

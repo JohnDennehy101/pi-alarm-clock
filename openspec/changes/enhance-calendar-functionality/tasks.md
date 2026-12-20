@@ -441,7 +441,7 @@
       two preview requests within the TTL render once and serve
       the stored bytes, a request after the TTL re-renders, and
       two calendars' preview requests are cached apart
-- [ ] 8.9 Expand preset builder previews full-screen: the shared
+- [x] 8.9 Expand preset builder previews full-screen: the shared
       expandable preview widget (task 3.1) is generalized from
       media items to any image URL, and both the offered view tiles
       and the composed segment previews in the preset builder

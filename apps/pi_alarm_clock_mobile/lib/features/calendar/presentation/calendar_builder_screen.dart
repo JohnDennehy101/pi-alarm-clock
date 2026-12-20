@@ -536,7 +536,7 @@ class _MediaThumbnail extends StatelessWidget {
     final theme = Theme.of(context);
 
     return GestureDetector(
-      onTap: () => showExpandablePreview(context, originalUrl: item.url),
+      onTap: () => showExpandablePreview(context, url: item.url),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: ColoredBox(
