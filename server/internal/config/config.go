@@ -13,6 +13,7 @@ type Config struct {
 	HTTPPort          int
 	MediaPort         int
 	DataDir           string
+	ServerHostname    string
 	SonosEnabled      bool
 	HueAPIKey         string
 	ChromecastEnabled bool
@@ -67,10 +68,21 @@ func Load() (*Config, error) {
 		dataDir = "data"
 	}
 
+	// SERVER_HOSTNAME is the hostname clients use to reach the server (the
+	// mDNS-advertised name); it becomes a SAN on the TLS certificate. The
+	// deploy script sets it to the Pi's hostname — inside Docker the
+	// container's own hostname is the container ID, so the fallback below
+	// only applies to native runs.
+	serverHostname := strings.TrimSpace(os.Getenv("SERVER_HOSTNAME"))
+	if serverHostname == "" {
+		serverHostname, _ = os.Hostname()
+	}
+
 	return &Config{
 		HTTPPort:          port,
 		MediaPort:         mediaPort,
 		DataDir:           dataDir,
+		ServerHostname:    serverHostname,
 		SonosEnabled:      sonosEnabled,
 		HueAPIKey:         os.Getenv("HUE_API_KEY"),
 		ChromecastEnabled: chromecastEnabled,

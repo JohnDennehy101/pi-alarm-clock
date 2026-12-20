@@ -128,7 +128,7 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 		return nil, fmt.Errorf("opening device store: %w", err)
 	}
 
-	certFile, keyFile, fingerprint, err := auth.EnsureServerCert(cfg.DataDir)
+	certFile, keyFile, fingerprint, err := auth.EnsureServerCert(cfg.DataDir, cfg.ServerHostname)
 	if err != nil {
 		return nil, fmt.Errorf("preparing TLS certificate: %w", err)
 	}

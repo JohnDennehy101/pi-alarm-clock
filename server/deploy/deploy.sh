@@ -79,6 +79,18 @@ else
     echo "==> No server/media/images/advent_calendar found; skipping advent images"
 fi
 
+# The phone app connects to the Pi by its mDNS-advertised hostname, and the
+# TLS certificate must carry that hostname as a SAN. Inside the container
+# os.Hostname() is the container ID, so the Pi's hostname is injected here
+# as SERVER_HOSTNAME; the compose env_file passes it through to the API.
+# Runs after the .env copy above so a fresh scp'd .env still gets the line,
+# and always rewrites it so a renamed Pi does not leave a stale SAN.
+echo "==> Setting SERVER_HOSTNAME on $PI_SSH"
+PI_HOSTNAME=$(ssh "${SSH_OPTS[@]}" "$PI_SSH" hostname)
+ssh "${SSH_OPTS[@]}" "$PI_SSH" "touch ~/$PI_DIR/.env \
+    && sed -i '/^SERVER_HOSTNAME=/d' ~/$PI_DIR/.env \
+    && echo 'SERVER_HOSTNAME=$PI_HOSTNAME' >> ~/$PI_DIR/.env"
+
 echo "==> Loading image and restarting container"
 ssh "${SSH_OPTS[@]}" "$PI_SSH" "cd ~/$PI_DIR \
     && docker load -i pi-alarm-api.tar \
