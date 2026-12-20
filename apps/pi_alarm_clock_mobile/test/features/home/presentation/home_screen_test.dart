@@ -255,6 +255,29 @@ void main() {
     expect(nextAlarmY, lessThan(statusY));
   });
 
+  testWidgets('content sits inside a SafeArea below the system bars', (
+    tester,
+  ) async {
+    await _pumpHome(tester);
+
+    // The whole dashboard renders inside one SafeArea, matching the
+    // alarms tab, so a status bar or display cutout pushes the content
+    // down instead of overlapping it.
+    final safeArea = find.byType(SafeArea);
+    expect(safeArea, findsOneWidget);
+    expect(
+      find.descendant(of: safeArea, matching: find.byType(ClockText)),
+      findsOneWidget,
+    );
+
+    final clockY = tester.getTopLeft(find.byType(ClockText)).dy;
+
+    tester.view.padding = FakeViewPadding(top: 24);
+    await tester.pump();
+
+    expect(tester.getTopLeft(find.byType(ClockText)).dy, clockY + 24);
+  });
+
   testWidgets('the device status shows a tile for every service', (
     tester,
   ) async {

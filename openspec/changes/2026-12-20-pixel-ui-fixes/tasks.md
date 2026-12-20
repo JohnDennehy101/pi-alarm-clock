@@ -8,7 +8,7 @@
 
 ## 2. Safe-area layout on the home and services tabs
 
-- [ ] 2.1 Wrap `HomeScreen`'s content in `SafeArea`, matching the `AlarmsScreen` pattern, so the clock dashboard and firing-alarm panel sit below the status bar and cutout; verify with `flutter test test/` (widget test asserting the SafeArea wraps the content) and `flutter analyze`
+- [x] 2.1 Wrap `HomeScreen`'s content in `SafeArea`, matching the `AlarmsScreen` pattern, so the clock dashboard and firing-alarm panel sit below the status bar and cutout; verify with `flutter test test/` (widget test asserting the SafeArea wraps the content) and `flutter analyze`
 - [ ] 2.2 Wrap `ServicesScreen`'s content in `SafeArea` the same way; verify with `flutter test test/` and `flutter analyze`
 - [ ] 2.3 Run the full suite — `flutter test`, `flutter analyze`, `dart format --output=none --set-exit-if-changed .` — and `flutter build apk --debug` as a smoke build; all must pass
 

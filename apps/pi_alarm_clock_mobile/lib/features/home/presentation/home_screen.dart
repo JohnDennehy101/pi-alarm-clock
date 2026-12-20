@@ -22,98 +22,102 @@ class HomeScreen extends StatelessWidget {
 
     final nextAlarm = _findNextAlarm(alarmController.alarms, DateTime.now());
 
-    return RefreshIndicator(
-      onRefresh: () async {
-        await Future.wait([homeController.load(), alarmController.load()]);
-      },
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // While an alarm fires, the panel renders above the
-            // dashboard: everything stays visible and usable beneath
-            // it until every service the alarm controls has stopped.
-            if (homeController.isAlarmFiring)
-              FiringAlarmPanel(
-                onStop: homeController.stopFiringAlarm,
-                stopTargets: homeController.alarmStopTargets,
-                onStopTarget: homeController.stopAlarmService,
-                isTargetStopping: homeController.isStoppingAlarmService,
-                isTargetStopped: homeController.isAlarmServiceStopped,
-                targetError: homeController.alarmServiceError,
-                alarmName: homeController.firingAlarm?.name,
-                alarmTime: homeController.firingAlarm?.time,
-                isStopping: homeController.isStopping,
-                stopErrors: homeController.stopErrors,
-              ),
-            // The clock is the title: the largest element on the
-            // screen, with the settings action kept out of its way.
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 4, 0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: ClockText(
-                      style: theme.textTheme.displayLarge?.copyWith(
-                        fontWeight: FontWeight.w300,
+    return Scaffold(
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: () async {
+            await Future.wait([homeController.load(), alarmController.load()]);
+          },
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // While an alarm fires, the panel renders above the
+                // dashboard: everything stays visible and usable beneath
+                // it until every service the alarm controls has stopped.
+                if (homeController.isAlarmFiring)
+                  FiringAlarmPanel(
+                    onStop: homeController.stopFiringAlarm,
+                    stopTargets: homeController.alarmStopTargets,
+                    onStopTarget: homeController.stopAlarmService,
+                    isTargetStopping: homeController.isStoppingAlarmService,
+                    isTargetStopped: homeController.isAlarmServiceStopped,
+                    targetError: homeController.alarmServiceError,
+                    alarmName: homeController.firingAlarm?.name,
+                    alarmTime: homeController.firingAlarm?.time,
+                    isStopping: homeController.isStopping,
+                    stopErrors: homeController.stopErrors,
+                  ),
+                // The clock is the title: the largest element on the
+                // screen, with the settings action kept out of its way.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 4, 0),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: ClockText(
+                          style: theme.textTheme.displayLarge?.copyWith(
+                            fontWeight: FontWeight.w300,
+                          ),
+                        ),
                       ),
-                    ),
+                      const SettingsAction(),
+                    ],
                   ),
-                  const SettingsAction(),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-              child: Text(
-                MaterialLocalizations.of(context)
-                    .formatFullDate(DateTime.now()),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
                 ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  NextAlarmCard(
-                    onTap: () => context.go('/alarms'),
-                    time: nextAlarm?.alarm.time,
-                    dayLabel: nextAlarm?.dayLabel,
-                    scheduleLabel: nextAlarm?.scheduleLabel,
-                  ),
-                  const SizedBox(height: 24),
-                  DeviceStatusSection(
-                    isLoading: homeController.isLoading,
-                    healthStatus: homeController.healthStatus,
-                    sonosResponse: homeController.sonosResponse,
-                    hueStatus: homeController.hueStatus,
-                    kasaStatus: homeController.kasaStatus,
-                    chromecastResponse: homeController.chromecastResponse,
-                    healthError: homeController.healthError,
-                    sonosError: homeController.sonosError,
-                    hueError: homeController.hueError,
-                    kasaError: homeController.kasaError,
-                    chromecastError: homeController.chromecastError,
-                    onRetryError: homeController.load,
-                    onDismissError: homeController.dismissDeviceStatusError,
-                    // A tile with a matching service section opens
-                    // it on the Manage tab; the Raspberry Pi tile
-                    // has no section and opens the sub-view as is.
-                    onTileTap: (sectionId) => context.go(
-                      sectionId == null
-                          ? '/manage/services'
-                          : '/manage/services?expand=$sectionId',
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                  child: Text(
+                    MaterialLocalizations.of(context)
+                        .formatFullDate(DateTime.now()),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                ],
-              ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      NextAlarmCard(
+                        onTap: () => context.go('/alarms'),
+                        time: nextAlarm?.alarm.time,
+                        dayLabel: nextAlarm?.dayLabel,
+                        scheduleLabel: nextAlarm?.scheduleLabel,
+                      ),
+                      const SizedBox(height: 24),
+                      DeviceStatusSection(
+                        isLoading: homeController.isLoading,
+                        healthStatus: homeController.healthStatus,
+                        sonosResponse: homeController.sonosResponse,
+                        hueStatus: homeController.hueStatus,
+                        kasaStatus: homeController.kasaStatus,
+                        chromecastResponse: homeController.chromecastResponse,
+                        healthError: homeController.healthError,
+                        sonosError: homeController.sonosError,
+                        hueError: homeController.hueError,
+                        kasaError: homeController.kasaError,
+                        chromecastError: homeController.chromecastError,
+                        onRetryError: homeController.load,
+                        onDismissError: homeController.dismissDeviceStatusError,
+                        // A tile with a matching service section opens
+                        // it on the Manage tab; the Raspberry Pi tile
+                        // has no section and opens the sub-view as is.
+                        onTileTap: (sectionId) => context.go(
+                          sectionId == null
+                              ? '/manage/services'
+                              : '/manage/services?expand=$sectionId',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
