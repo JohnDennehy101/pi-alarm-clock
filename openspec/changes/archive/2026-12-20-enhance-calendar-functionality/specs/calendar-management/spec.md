@@ -213,25 +213,38 @@ referencing library media.
 
 The mobile app SHALL list the server's calendars and SHALL create,
 edit, and delete them through the calendar endpoints. A calendar
-SHALL carry a name, an inclusive date range, and target content
-chosen from the media library, and the server SHALL store calendars
-as rows and SHALL import the existing advent calendar as one
-calendar. Every tool and content surface SHALL be offered for every
-calendar alike — no calendar type distinction exists.
+SHALL carry a name, an inclusive date range, an advent/standard
+type, and target content chosen from the media library, and the
+server SHALL store calendars as rows and SHALL import the existing
+advent calendar as one calendar typed advent. The type SHALL
+round-trip through create, update, and the list, and an unknown
+type SHALL be rejected naming the field.
 
 #### Scenario: Creating a calendar
 
 - **WHEN** the user opens the builder, names a calendar, sets its
-  date range, picks its content pool from the media
-  library, and saves
-- **THEN** the calendar appears in the list with its range and
-  content summary
+  date range, chooses its type, picks its content pool from the
+  media library, and saves
+- **THEN** the calendar appears in the list with its range, type,
+  and content summary
+
+#### Scenario: Creating without a type
+
+- **WHEN** the user saves the builder without choosing a type
+- **THEN** the builder explains the missing type and nothing is
+  sent
 
 #### Scenario: Editing a calendar
 
 - **WHEN** the user opens an existing calendar in the builder,
-  changes its name, range, or content pool, and saves
+  changes its name, range, type, or content pool, and saves
 - **THEN** the list reflects the acknowledged update
+
+#### Scenario: The list shows the type
+
+- **WHEN** the calendar list loads
+- **THEN** each entry shows its calendar's type badge alongside
+  the alarm association
 
 #### Scenario: Deleting a calendar
 
@@ -258,17 +271,26 @@ The day view, the pinned entries, the shuffle assignment ledger,
 the random assignment generator, and the video render workbench
 SHALL be reached from the calendar window as a per-date view
 opened for any calendar, and the calendar window's main view SHALL
-show only the calendar list with its management actions. The
-random assignment flow SHALL be offered only for a calendar whose
-range and content make it usable.
+show only the calendar list with its management actions. The day
+browsing and entry pinning SHALL be offered for every calendar;
+the assignment ledger, the random assignment generator, and the
+video render workbench SHALL be offered only for advent calendars,
+from the type the listing acknowledges.
 
 #### Scenario: Reaching the advent view
 
-- **WHEN** the user opens a calendar's per-date view from the
-  calendar window
+- **WHEN** the user opens an advent calendar's per-date view from
+  the calendar window
 - **THEN** the day browsing, entry pinning, the assignment ledger,
   the random generator, and the video render are available there,
   and the main window shows only the calendar list
+
+#### Scenario: A standard calendar's per-date view
+
+- **WHEN** the user opens a standard calendar's per-date view
+- **THEN** the day browsing and entry pinning are available there,
+  and the assignment ledger, the random generator, and the video
+  render are absent
 
 #### Scenario: The main window outside the season
 

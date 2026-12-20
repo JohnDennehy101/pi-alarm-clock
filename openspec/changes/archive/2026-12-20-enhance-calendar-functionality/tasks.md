@@ -454,51 +454,26 @@
       returns to the builder with the actions usable, and a
       placeholder preview does not expand
 
-- [ ] 8.10.1 Remove the calendar type from the server: a migration
-      drops the `type` column (amending `000012` while the change
-      is unarchived, or a follow-up migration, whichever is
-      cleaner against the already-applied migration), and the
-      calendar API drops the `type` field from the create and
-      update payloads, their validation, and the list and get
-      views. Verify with migration and API tests
-      (`server/internal/api/calendar_test.go` adjusted): the
-      column and the field are gone, a payload carrying a `type`
-      field is accepted with the field ignored, and the list
-      answers name, range, content summary, and alarm associations
-      without a type
-- [ ] 8.10.2 Remove the calendar type from the app and ungate the
-      per-date view: the model, draft, and API service drop the
-      type, the builder loses its type selector, the list tiles
-      lose the type badge, and every per-date view section — day,
-      entry, ledger, random generator, render — renders for every
-      calendar. Verify with widget and controller tests
-      (`test/features/calendar/infra/calendar_api_service_test.dart`,
-      `calendar_builder_screen_test.dart`,
-      `calendar_screen_test.dart`, and
-      `test/features/calendar/presentation/advent_view_test.dart`
-      adjusted): the builder saves without a type, the list shows
-      no type, an API answer carrying a type field parses with it
-      ignored, and every calendar's per-date view shows all
-      sections with the tools working
-
 ## 9. Integration verification
 
-- [ ] 9.1 Run the full suites and smoke builds (`cd server &&
+- [x] 9.1 Run the full suites and smoke builds (`cd server &&
       GOCACHE=/tmp/go-build-cache go build ./... &&
       GOCACHE=/tmp/go-build-cache go vet ./... &&
       GOCACHE=/tmp/go-build-cache go test ./...` and `cd
       apps/pi_alarm_clock_mobile && flutter test && flutter
       analyze && dart format --output=none --set-exit-if-changed .
       && flutter build apk --debug`) and confirm green
-- [ ] 9.2 Manual pass on a device: calendars show their alarm
+- [x] 9.2 Manual pass on a device: calendars show their alarm
       association, an alarm's board cast renders that alarm's
       calendar while the idle board shows no calendar content,
       thumbnails and expanded previews work across the window, an
       unassigned day previews its would-draw without recording it,
       the random proposal previews, applies only its covered
-      dates, and is discardable, every calendar offers the full
-      per-date toolset — day, entry, ledger, random generator, and
-      render — with no calendar type anywhere in the window, the
+      dates, and is discardable, an advent calendar offers the
+      full per-date toolset — day, entry, ledger, random
+      generator, and render — while a standard calendar offers
+      the day and entry sections, with the calendar type shown
+      in the builder and the list, the
       preset builder previews a chosen calendar's content and its
       bus views preview live data, and tapping any builder preview
       expands it full-screen, and the

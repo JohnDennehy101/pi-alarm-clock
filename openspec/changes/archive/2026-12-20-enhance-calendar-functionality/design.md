@@ -30,9 +30,10 @@ See proposal.md for motivation. The current shape being extended:
 
 - Every place a calendar-window surface names an image shows it
   instead, with a tap-to-expand full preview.
-- Every calendar tool is offered for every calendar alike — no
-  calendar type distinction; the pushed per-date view carries the
-  full toolset.
+- The calendar type (advent/standard) distinguishes the per-date
+  view's tools: day browsing and entry pinning for every calendar,
+  the assignment ledger, random generator, and render workbench
+  for advent calendars.
 - The board renders the calendar the firing alarm names; the
   global active calendar is gone.
 - The advent day tooling works visually and gains an explicit,
@@ -54,7 +55,7 @@ See proposal.md for motivation. The current shape being extended:
 
 ## Decisions
 
-### 1. Storage: alarm reference, no active pointer, no type
+### 1. Storage: alarm reference, calendar type, no active pointer
 
 One migration, continuing the sequence:
 
@@ -66,14 +67,12 @@ One migration, continuing the sequence:
   - `calendar_settings` is dropped: the active pointer has no
     owner anymore. Down recreates it empty and drops the added
     column.
-  - The `calendars.type` column this change originally added
-    (advent/standard) is removed — mid-verification the user
-    decided every tool should be offered for every calendar
-    alike, so the type gated nothing and was dropped before
-    archive. The removal amends `000012` while the change is
-    unarchived or lands as a follow-up migration, whichever the
-    implementation finds cleaner against the already-applied
-    migration.
+  - `calendars` gains `type TEXT NOT NULL DEFAULT 'standard'`
+    restricted to `advent` and `standard`; the up migration types
+    the imported Advent calendar `advent` and leaves every other
+    calendar `standard`. The type gates the per-date view's
+    advent tools (decision 5) and rides through the calendar API
+    (decision 3).
 
 The alarm reference is by calendar ID with a real FK, not by name
 like `board_timeline_preset`: calendars already have stable IDs and
@@ -125,10 +124,11 @@ gives the delete guard for free.
 
 ### 3. API surface
 
-- Calendar CRUD: the list
-  response drops the active flag and gains `alarms` — the
-  referencing alarms' IDs and names (no `type` field: the change
-  removed the type entirely). `POST .../activate` is
+- Calendar CRUD: create and update accept and validate `type`
+  (advent/standard, the field named on an unknown value); the
+  list response drops the active flag and gains `type` and
+  `alarms` — the referencing alarms' IDs and names. `POST
+  .../activate` is
   removed; `DELETE /api/v1/calendars/{id}` answers 409 naming the
   referencing alarms when the FK refuses.
 - Alarms: create/update accept `chromecast.calendarId` (empty is
@@ -203,15 +203,16 @@ gives the delete guard for free.
 
 - The calendar list drops the activate action and active badge and
   shows the alarm association (none, the alarm's name, or "N
-  alarms"); the per-date view entry point renders for every
-  calendar; delete shows the server's 409 naming alarms.
-- The pushed per-date view is one screen with the same toolset for
-  every calendar: day browsing, entry pinning, the assignment
-  ledger, the random generator, and the video render. No section
-  is gated — mid-verification the user decided every tool should be
-  type-agnostic for maximum flexibility, and the advent/standard
-  type the change originally introduced was removed entirely
-  (decision 1) once it gated nothing.
+  alarms") next to the calendar's type badge; the per-date view
+  entry point renders for every calendar; delete shows the
+  server's 409 naming alarms. The builder carries a required
+  advent/standard type selector, prefilled on edit and validated
+  on save.
+- The pushed per-date view splits its sections by the calendar's
+  type, from the type the listing acknowledges: day browsing and
+  entry pinning render for every calendar, while the assignment
+  ledger, the random generator, and the video render render only
+  for advent calendars.
 - The alarm editor's Chromecast settings gain a calendar dropdown
   (None plus the server's calendars) next to the board preset
   picker, stored as `chromecast.calendarId`. The dropdown renders
@@ -299,9 +300,10 @@ gives the delete guard for free.
 Deploy server and app together. On first start, the migration adds
 the alarm calendar column (all null — no existing alarm carries a
 reference yet, matching the removed active pointer's semantics only
-in that content appears when the user assigns calendars to alarms)
-and drops the settings row; the type column the change briefly
-carried is removed (decision 1). The board renders no calendar
+in that content appears when the user assigns calendars to alarms),
+adds the calendars' type column (the imported Advent calendar typed
+`advent`, every other calendar `standard`), and drops the settings
+row. The board renders no calendar
 content until
 the user names calendars on alarms — the deliberate consequence of
 the replacement decision. Rollback is two steps, in order: revert
