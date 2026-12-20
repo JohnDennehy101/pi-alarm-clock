@@ -16,7 +16,7 @@
 
 - [x] 3.1 Add `flutter_launcher_icons` as a dev dependency with config for Android and iOS pointing at the prepared sources — `image_path: assets/icon/alarm-clock-full.png`, `adaptive_icon_foreground: assets/icon/alarm-clock-adaptive-foreground.png`, `adaptive_icon_background: "#456B85"`; verify `flutter pub get` succeeds
 - [x] 3.2 Run the icon generation and review the generated Android mipmaps and iOS AppIcon set; verify the generation command exits 0 and the stock Flutter icon files are replaced
-- [ ] 3.3 Set the display name to "Pi Alarm Clock": Android `android:label` in `AndroidManifest.xml` and iOS `CFBundleDisplayName` in `Info.plist`; verify by reading both files back
+- [x] 3.3 Set the display name to "Pi Alarm Clock": Android `android:label` in `AndroidManifest.xml` and iOS `CFBundleDisplayName` in `Info.plist`; verify by reading both files back
 - [ ] 3.4 Brand the launch screens: add a centered icon item to Android `res/drawable/launch_background.xml` (and `drawable-v21`) and replace the iOS LaunchImage PNGs with versions derived from `assets/icon/alarm-clock-full.png` on a matching background; verify the XML parses and the PNGs are valid images
 - [ ] 3.5 Run `flutter analyze`, `flutter test`, `dart format --output=none --set-exit-if-changed .`, and `flutter build apk --debug`; all must pass, and install the debug APK on the Pixel to confirm the icon, label, launch screen, and safe-area layout
 
