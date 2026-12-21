@@ -18,7 +18,7 @@
 
 ## 4. Configurable haptics
 
-- [ ] 4.1 Add a device-local haptics preference store: device-level master switch plus per-alarm override and start-delay offset keyed by alarm ID; verify with `flutter test test/` covering defaults, persistence round-trip, and missing-alarm lookups
+- [x] 4.1 Add a device-local haptics preference store: device-level master switch plus per-alarm override and start-delay offset keyed by alarm ID; verify with `flutter test test/` covering defaults, persistence round-trip, and missing-alarm lookups
 - [ ] 4.2 Add the haptics section to the settings window (master switch) and route every existing haptic call site (stop tap, alarm toggles, saves) through the master setting; verify with `flutter test test/` (master off silences a stop-tap haptic, master on keeps it) and `flutter analyze`
 - [ ] 4.3 Add the per-alarm haptics section to the alarm editor (on/off override plus start-delay offset in minutes, mirroring the existing offset field patterns); verify with `flutter test test/` and `flutter analyze`
 - [ ] 4.4 Dispatch the firing haptic from the home controller's firing-transition observation, gated by the master and the alarm's override, delayed by the alarm's offset; verify with `flutter test test/` covering enabled, master-off, override-off, and delayed dispatch, and `flutter analyze`
