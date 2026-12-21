@@ -13,6 +13,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_con
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
@@ -26,6 +27,8 @@ import 'package:pi_alarm_clock_mobile/features/settings/application/paired_devic
 import 'package:pi_alarm_clock_mobile/features/settings/domain/interfaces/paired_devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/domain/models/paired_device.dart';
 import 'package:provider/provider.dart';
+
+import '../../helpers/fake_haptics_preferences_store.dart';
 
 /// Tests for the Manage tab shell over the app's real route table:
 /// the shell's single SafeArea insets the sub-view switch and every
@@ -142,8 +145,13 @@ Future<void> _pumpManageTab(WidgetTester tester) async {
     MultiProvider(
       providers: [
         ChangeNotifierProvider(
-          create: (_) =>
-              HomeController(homeApi, alarmApi, servicesApi, _FakeDevicesApi()),
+          create: (_) => HomeController(
+            homeApi,
+            alarmApi,
+            servicesApi,
+            _FakeDevicesApi(),
+            hapticsController: HapticsController(FakeHapticsPreferencesStore()),
+          ),
         ),
         ChangeNotifierProvider(
           create: (_) => AlarmController(AlarmRepository(api: alarmApi)),

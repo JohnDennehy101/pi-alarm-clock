@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
@@ -44,6 +46,8 @@ class HomeController extends ChangeNotifier {
     this._alarmApi,
     this._servicesApi,
     this._devicesApi, {
+    required this._hapticsController,
+    this._firingHaptic = HapticFeedback.heavyImpact,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
     _firingTick = Timer.periodic(_firingEvaluationInterval, (_) => _tick());
@@ -53,6 +57,16 @@ class HomeController extends ChangeNotifier {
   final AlarmApi _alarmApi;
   final ServicesApi _servicesApi;
   final DevicesApi _devicesApi;
+
+  /// The device's haptics state: the master switch gates the firing
+  /// haptic, and the firing alarm's own override and start delay come
+  /// from its per-alarm entry.
+  final HapticsController _hapticsController;
+
+  /// The haptic fired when an alarm starts firing. Injectable so a
+  /// test counts dispatches without the platform channel.
+  final VoidCallback _firingHaptic;
+
   final DateTime Function() _clock;
 
   Timer? _firingTick;
@@ -455,12 +469,39 @@ class HomeController extends ChangeNotifier {
       break;
     }
 
-    // A newly firing alarm names its Kasa plugs on the stop rows, so
-    // resolve their display names from the discovered plug list.
+    // A newly firing alarm fires its haptic and names its Kasa plugs
+    // on the stop rows, so resolve their display names from the
+    // discovered plug list.
     final firing = _firingAlarm;
-    if (firing != null && !identical(previous, firing) && firing.kasa.enabled) {
-      _pendingAliasRefresh = _refreshKasaPlugAliases();
+    if (firing != null && !identical(previous, firing)) {
+      _dispatchFiringHaptic(firing);
+      if (firing.kasa.enabled) {
+        _pendingAliasRefresh = _refreshKasaPlugAliases();
+      }
     }
+  }
+
+  /// Fires the newly firing alarm's haptic, gated by the device's
+  /// master switch and the alarm's own override, delayed by the
+  /// alarm's start-delay offset. The override read is async, so the
+  /// dispatch starts without awaiting, like the alias refresh; a
+  /// dispose before the read or the delay elapses cancels it. The
+  /// master switch is read when the haptic fires, so turning it off
+  /// during the delay silences the haptic.
+  Future<void> _dispatchFiringHaptic(Alarm alarm) async {
+    final haptics = await _hapticsController.hapticsForAlarm(alarm.id);
+    if (_disposed || !haptics.enabled) return;
+
+    final delay = Duration(minutes: haptics.startDelayMinutes);
+    if (delay == Duration.zero) {
+      _hapticsController.feedback(_firingHaptic);
+      return;
+    }
+
+    Timer(delay, () {
+      if (_disposed) return;
+      _hapticsController.feedback(_firingHaptic);
+    });
   }
 
   /// Resolves the discovered Kasa plugs' display names by plug id for

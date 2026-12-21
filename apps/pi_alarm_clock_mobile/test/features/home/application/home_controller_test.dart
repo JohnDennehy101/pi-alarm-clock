@@ -5,6 +5,8 @@ import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plug.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/domain/models/alarm_haptics.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
@@ -19,6 +21,8 @@ import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_switch_response.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_status.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/service_message_response.dart';
+
+import '../../../helpers/fake_haptics_preferences_store.dart';
 
 /// Fake [HomeApi] returning healthy statuses; the fire-window tests
 /// only care about the alarm list, but `load()` fetches everything.
@@ -232,10 +236,43 @@ _controller(List<Alarm> alarms, {required DateTime Function() now}) {
       api,
       _FakeServicesApi(),
       devices,
+      hapticsController: HapticsController(FakeHapticsPreferencesStore()),
       clock: now,
     ),
     api: api,
     devices: devices,
+  );
+}
+
+/// A controller over one alarm at a fixed now, with a haptics store
+/// the caller seeds and a callback standing in for the firing haptic
+/// so a test counts dispatches. Construct inside a fakeAsync zone
+/// when timers matter; the caller loads the controller.
+({
+  HomeController controller,
+  FakeHapticsPreferencesStore hapticsStore,
+  HapticsController haptics,
+})
+_hapticController(
+  Alarm alarm,
+  DateTime now, {
+  required void Function() firingHaptic,
+}) {
+  final hapticsStore = FakeHapticsPreferencesStore();
+  final haptics = HapticsController(hapticsStore);
+
+  return (
+    controller: HomeController(
+      _FakeHomeApi(),
+      _FakeAlarmApi()..alarms = [alarm],
+      _FakeServicesApi(),
+      _FakeDevicesApi(),
+      hapticsController: haptics,
+      firingHaptic: firingHaptic,
+      clock: () => now,
+    ),
+    hapticsStore: hapticsStore,
+    haptics: haptics,
   );
 }
 
@@ -377,6 +414,7 @@ void main() {
         api,
         _FakeServicesApi(),
         _FakeDevicesApi(),
+        hapticsController: HapticsController(FakeHapticsPreferencesStore()),
         clock: () => now,
       );
 
@@ -614,6 +652,7 @@ void main() {
           ..alarms = firing ? [alarm] : [alarm.copyWith(enabled: false)],
         services,
         _FakeDevicesApi(),
+        hapticsController: HapticsController(FakeHapticsPreferencesStore()),
         clock: () => mondayMorning,
       );
 
@@ -748,6 +787,7 @@ void main() {
         _FakeAlarmApi()..alarms = [alarm],
         services,
         _FakeDevicesApi(),
+        hapticsController: HapticsController(FakeHapticsPreferencesStore()),
         clock: () => mondayMorning,
       );
 
@@ -966,6 +1006,7 @@ void main() {
         _FakeAlarmApi()..alarms = [fullAlarm],
         services,
         _FakeDevicesApi(),
+        hapticsController: HapticsController(FakeHapticsPreferencesStore()),
         clock: () => mondayMorning,
       );
 
@@ -985,6 +1026,7 @@ void main() {
         _FakeAlarmApi()..alarms = [fullAlarm],
         services,
         _FakeDevicesApi(),
+        hapticsController: HapticsController(FakeHapticsPreferencesStore()),
         clock: () => mondayMorning,
       );
 
@@ -1002,6 +1044,7 @@ void main() {
         _FakeAlarmApi()..alarms = [fullAlarm],
         services,
         _FakeDevicesApi(),
+        hapticsController: HapticsController(FakeHapticsPreferencesStore()),
         clock: () => mondayMorning,
       );
 
@@ -1023,6 +1066,7 @@ void main() {
         _FakeAlarmApi()..alarms = [fullAlarm],
         services,
         _FakeDevicesApi(),
+        hapticsController: HapticsController(FakeHapticsPreferencesStore()),
         clock: () => mondayMorning,
       );
 
@@ -1043,6 +1087,7 @@ void main() {
           _FakeAlarmApi()..alarms = [fullAlarm],
           services,
           _FakeDevicesApi(),
+          hapticsController: HapticsController(FakeHapticsPreferencesStore()),
           clock: () => mondayMorning,
         );
 
@@ -1100,6 +1145,7 @@ void main() {
         _FakeAlarmApi()..alarms = [fullAlarm],
         _FakeServicesApi(),
         devices,
+        hapticsController: HapticsController(FakeHapticsPreferencesStore()),
         clock: () => mondayMorning,
       );
 
@@ -1131,6 +1177,7 @@ void main() {
           _FakeAlarmApi()..alarms = [fullAlarm],
           _FakeServicesApi(),
           devices,
+          hapticsController: HapticsController(FakeHapticsPreferencesStore()),
           clock: () => mondayMorning,
         );
 
@@ -1150,6 +1197,7 @@ void main() {
         _FakeAlarmApi()..alarms = [fullAlarm],
         _FakeServicesApi(),
         devices,
+        hapticsController: HapticsController(FakeHapticsPreferencesStore()),
         clock: () => mondayMorning,
       );
 
@@ -1168,6 +1216,7 @@ void main() {
         _FakeAlarmApi()..alarms = [fullAlarm],
         services,
         devices,
+        hapticsController: HapticsController(FakeHapticsPreferencesStore()),
         clock: () => mondayMorning,
       );
 
@@ -1194,6 +1243,7 @@ void main() {
           _FakeAlarmApi()..alarms = [fullAlarm],
           _FakeServicesApi(),
           devices,
+          hapticsController: HapticsController(FakeHapticsPreferencesStore()),
           clock: () => now,
         );
         controller.load();
@@ -1240,6 +1290,7 @@ void main() {
           _FakeAlarmApi(),
           services,
           _FakeDevicesApi(),
+          hapticsController: HapticsController(FakeHapticsPreferencesStore()),
           clock: () => DateTime(2025, 6, 9, 8, 0),
         );
 
@@ -1251,5 +1302,141 @@ void main() {
         expect(controller.chromecastError, isNotNull);
       },
     );
+  });
+
+  group('HomeController firing haptic', () {
+    // 2025-06-09 is a Monday; an 07:45 alarm's 30-minute fire window
+    // contains 08:00.
+    final firingTime = DateTime(2025, 6, 9, 8, 0);
+
+    test('fires once when the master is on and the alarm override is on', () {
+      fakeAsync((async) {
+        var fired = 0;
+        final loaded = _hapticController(
+          _alarm(time: '07:45'),
+          firingTime,
+          firingHaptic: () => fired++,
+        );
+        loaded.hapticsStore.alarms['alarm-1'] = const AlarmHaptics(
+          enabled: true,
+          startDelayMinutes: 0,
+        );
+
+        loaded.controller.load();
+        async.flushMicrotasks();
+
+        expect(loaded.controller.isAlarmFiring, isTrue);
+        expect(fired, 1);
+
+        // Later ticks re-evaluate the window without re-firing.
+        async.elapse(const Duration(seconds: 15));
+        async.elapse(const Duration(seconds: 15));
+        expect(fired, 1);
+
+        loaded.controller.dispose();
+      });
+    });
+
+    test('stays silent when the master switch is off', () {
+      fakeAsync((async) {
+        var fired = 0;
+        final loaded = _hapticController(
+          _alarm(time: '07:45'),
+          firingTime,
+          firingHaptic: () => fired++,
+        );
+        loaded.hapticsStore
+          ..masterEnabled = false
+          ..alarms['alarm-1'] = const AlarmHaptics(
+            enabled: true,
+            startDelayMinutes: 0,
+          );
+        loaded.haptics.load();
+        async.flushMicrotasks();
+
+        loaded.controller.load();
+        async.flushMicrotasks();
+
+        expect(loaded.controller.isAlarmFiring, isTrue);
+        expect(fired, 0);
+
+        loaded.controller.dispose();
+      });
+    });
+
+    test('stays silent when the alarm override is off', () {
+      fakeAsync((async) {
+        var fired = 0;
+        final loaded = _hapticController(
+          _alarm(time: '07:45'),
+          firingTime,
+          firingHaptic: () => fired++,
+        );
+        loaded.hapticsStore.alarms['alarm-1'] = const AlarmHaptics(
+          enabled: false,
+          startDelayMinutes: 0,
+        );
+
+        loaded.controller.load();
+        async.flushMicrotasks();
+
+        expect(loaded.controller.isAlarmFiring, isTrue);
+        expect(fired, 0);
+
+        loaded.controller.dispose();
+      });
+    });
+
+    test('waits the alarm start delay before firing', () {
+      fakeAsync((async) {
+        var fired = 0;
+        final loaded = _hapticController(
+          _alarm(time: '07:45'),
+          firingTime,
+          firingHaptic: () => fired++,
+        );
+        loaded.hapticsStore.alarms['alarm-1'] = const AlarmHaptics(
+          enabled: true,
+          startDelayMinutes: 5,
+        );
+
+        loaded.controller.load();
+        async.flushMicrotasks();
+
+        expect(loaded.controller.isAlarmFiring, isTrue);
+        expect(fired, 0);
+
+        async.elapse(const Duration(minutes: 4));
+        expect(fired, 0);
+
+        async.elapse(const Duration(minutes: 1));
+        expect(fired, 1);
+
+        loaded.controller.dispose();
+      });
+    });
+
+    test('a dispose during the start delay cancels the haptic', () {
+      fakeAsync((async) {
+        var fired = 0;
+        final loaded = _hapticController(
+          _alarm(time: '07:45'),
+          firingTime,
+          firingHaptic: () => fired++,
+        );
+        loaded.hapticsStore.alarms['alarm-1'] = const AlarmHaptics(
+          enabled: true,
+          startDelayMinutes: 5,
+        );
+
+        loaded.controller.load();
+        async.flushMicrotasks();
+
+        loaded.controller.dispose();
+        async.elapse(const Duration(minutes: 5));
+
+        expect(fired, 0);
+      });
+    });
   });
 }

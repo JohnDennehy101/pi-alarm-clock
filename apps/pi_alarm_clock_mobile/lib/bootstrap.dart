@@ -17,7 +17,7 @@ import 'package:pi_alarm_clock_mobile/features/pairing/pairing_service.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/application/paired_devices_controller.dart';
 
 Widget bootstrap({required HapticsController hapticsController}) {
-  setupDependencies();
+  setupDependencies(hapticsController: hapticsController);
 
   final startupService = resolve<StartupService>();
   final pairingService = resolve<PairingService>();

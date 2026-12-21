@@ -22,6 +22,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/infra/calendar_api_servi
 import 'package:pi_alarm_clock_mobile/features/calendar/infra/media_api_service.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/infra/devices_api_service.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/services/application/services_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/interfaces/services_api.dart';
@@ -40,7 +41,12 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/verify_server_dialog.dart';
 
 final KiwiContainer _container = KiwiContainer();
 
-void setupDependencies() {
+void setupDependencies({required HapticsController hapticsController}) {
+  // The haptics state is created in main.dart (its master switch reads
+  // before the first frame) and registered here so the controllers
+  // that dispatch haptics resolve the same instance the UI reads.
+  _container.registerInstance(hapticsController);
+
   final apiClient = ApiClient()
     ..fingerprintVerifier = (fingerprint, {required identityChanged}) async {
       final context = AppNavigator.context;
@@ -92,6 +98,7 @@ void setupDependencies() {
       c.resolve<AlarmApi>(),
       c.resolve<ServicesApi>(),
       c.resolve<DevicesApi>(),
+      hapticsController: c.resolve<HapticsController>(),
     ),
   );
 

@@ -17,6 +17,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
@@ -28,6 +29,8 @@ import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status_response.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_status.dart';
 import 'package:pi_alarm_clock_mobile/services/device_discovery/discovered_device.dart';
+
+import '../../helpers/fake_haptics_preferences_store.dart';
 
 /// Fake [StartupDeviceDiscovery] that throws [error] when set,
 /// otherwise returns [devices]. Leaving both unset keeps [discover]
@@ -234,6 +237,7 @@ Future<_GateHarness> _pumpGateWithControllers(
             homeAlarmApi,
             servicesApi,
             _FakeDevicesApi(),
+            hapticsController: HapticsController(FakeHapticsPreferencesStore()),
           ),
         ),
         ChangeNotifierProvider(

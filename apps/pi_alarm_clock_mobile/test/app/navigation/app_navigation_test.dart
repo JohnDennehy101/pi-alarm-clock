@@ -172,8 +172,13 @@ Future<_Harness> _pumpNavigationApp(WidgetTester tester) async {
     MultiProvider(
       providers: [
         ChangeNotifierProvider(
-          create: (_) =>
-              HomeController(homeApi, alarmApi, servicesApi, _FakeDevicesApi()),
+          create: (_) => HomeController(
+            homeApi,
+            alarmApi,
+            servicesApi,
+            _FakeDevicesApi(),
+            hapticsController: HapticsController(FakeHapticsPreferencesStore()),
+          ),
         ),
         ChangeNotifierProvider<AlarmController>.value(value: alarmController),
         ChangeNotifierProvider<HapticsController>(

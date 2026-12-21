@@ -173,6 +173,7 @@ Future<_Harness> _pumpHome(
     alarmApi,
     services,
     _FakeDevicesApi(),
+    hapticsController: HapticsController(FakeHapticsPreferencesStore()),
     clock: clock ?? (now == null ? null : () => now),
   )..load();
   final alarmController = AlarmController(AlarmRepository(api: alarmApi))
