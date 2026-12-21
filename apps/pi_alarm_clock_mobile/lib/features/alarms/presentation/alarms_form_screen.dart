@@ -447,7 +447,11 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
 
     await Future.wait([
       controller.loadChromecastDevices(),
-      controller.loadBoardPresets(),
+      // The board window edits presets without invalidating this
+      // app-scoped controller's cache, so the sheet refetches the
+      // list: a cached composition would keep the calendar picker
+      // hidden after a preset gains a calendar view.
+      controller.loadBoardPresets(force: true),
       controller.loadBoardViews(),
     ]);
 

@@ -17,6 +17,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/chromecast_settings_sheet.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/kasa_settings_sheet.dart';
 import 'package:pi_alarm_clock_mobile/features/haptics/domain/models/alarm_haptics.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/interfaces/board_api.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
@@ -69,6 +70,44 @@ class _PresetBoardApi extends StubBoardApi {
       order: [],
       intro: [],
       availableViews: ['board.weather', 'board.bus', 'board.calendar'],
+    ),
+  );
+}
+
+/// Board API serving a different preset list on each call and counting
+/// the calls, so a test can prove the Chromecast sheet refetches the
+/// list when it opens: the first listing's preset renders no calendar
+/// view, the second listing's does.
+class _RefetchingPresetBoardApi extends StubBoardApi {
+  int listPresetsCalls = 0;
+
+  @override
+  Future<BoardPresetListResponse> listPresets() {
+    listPresetsCalls += 1;
+
+    return Future.value(
+      BoardPresetListResponse(
+        presets: [
+          BoardPreset(
+            name: 'Sunrise',
+            order: listPresetsCalls == 1
+                ? ['board.weather']
+                : ['board.weather', 'calendar.reveal'],
+            builtIn: true,
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Future<BoardTimelineResponse> getTimeline() => Future.value(
+    const BoardTimelineResponse(
+      views: {},
+      presets: [],
+      order: [],
+      intro: [],
+      availableViews: ['board.weather', 'calendar.reveal'],
     ),
   );
 }
@@ -347,6 +386,7 @@ Future<AlarmEditorController> _pumpRoutedForm(
   AlarmEditorController? editor,
   String? alarmId,
   FakeHapticsPreferencesStore? hapticsStore,
+  BoardApi? boardApi,
 }) async {
   final alarmController = AlarmController(AlarmRepository(api: api));
 
@@ -373,7 +413,10 @@ Future<AlarmEditorController> _pumpRoutedForm(
       providers: [
         ChangeNotifierProvider<AlarmController>.value(value: alarmController),
         ChangeNotifierProvider<DeviceOptionsController>.value(
-          value: DeviceOptionsController(_FakeDevicesApi(), _PresetBoardApi()),
+          value: DeviceOptionsController(
+            _FakeDevicesApi(),
+            boardApi ?? _PresetBoardApi(),
+          ),
         ),
         Provider<CalendarApi>.value(value: StubCalendarApi()),
         ChangeNotifierProvider<HapticsController>(
@@ -505,6 +548,44 @@ void main() {
       'Sunrise',
     );
     expect(find.text('Board timeline'), findsNothing);
+  });
+
+  testWidgets('reopening the Chromecast sheet refetches the preset list', (
+    tester,
+  ) async {
+    final boardApi = _RefetchingPresetBoardApi();
+    final api = _RecordingAlarmApi();
+    final editor =
+        AlarmEditorController(AlarmController(AlarmRepository(api: api)))
+          ..setName('Wake up')
+          ..setSonosGroup('group-1')
+          ..setRadioStation('radio-uri', 'Radio')
+          ..toggleDay('monday')
+          ..setChromecastEnabled(true)
+          ..setChromecastBoardTimelinePreset('Sunrise');
+
+    await _pumpRoutedForm(tester, api: api, editor: editor, boardApi: boardApi);
+    await _scrollToDeviceSection(tester);
+
+    // The first listing's preset renders no calendar view, so the
+    // calendar picker stays hidden.
+    await tester.tap(find.text('Chromecast'));
+    await tester.pumpAndSettle();
+
+    expect(boardApi.listPresetsCalls, 1);
+    expect(find.text('Board calendar'), findsNothing);
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    // The preset gained a calendar view between opens (edited from the
+    // board window); reopening refetches the list instead of reusing
+    // the app-scoped controller's cache, so the picker appears.
+    await tester.tap(find.text('Chromecast'));
+    await tester.pumpAndSettle();
+
+    expect(boardApi.listPresetsCalls, 2);
+    expect(find.text('Board calendar'), findsOneWidget);
   });
 
   testWidgets('a composed custom order saves as the alarm timeline', (
