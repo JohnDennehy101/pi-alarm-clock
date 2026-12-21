@@ -720,7 +720,9 @@ func (s *ChromecastService) prewarmBoardVideos(ctx context.Context,
 // startFestiveLighting glows the theme's Hue lights while the calendar
 // ceremony (the board intro) plays, in the colour picked for that day. The
 // board session context ends when the session does, so an early end still
-// restores the lights.
+// restores the lights. The ceremony takes ownership of the lights through
+// the Hue service's arbiter, so a wake-up ramp writing the same lights
+// pauses until the ceremony ends and then resumes.
 func (s *ChromecastService) startFestiveLighting(
 	ctx context.Context,
 	start time.Time,

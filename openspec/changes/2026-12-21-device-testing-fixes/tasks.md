@@ -35,7 +35,7 @@
 
 ## 7. Server: wake-up ramp integrity against festive lighting
 
-- [ ] 7.1 Pass the firing alarm's Hue light IDs through to the board cast's festive lighting start and exclude them from the festive set, so festive snapshot-restore cannot overwrite the ramp's final state; verify with `GOCACHE=/tmp/go-build-cache go test ./internal/app/` covering the exclusion and a regression test for the ramp-then-restore interleaving
+- [x] 7.1 Pass the firing alarm's Hue light IDs through to the board cast's festive lighting start and exclude them from the festive set, so festive snapshot-restore cannot overwrite the ramp's final state; verify with `GOCACHE=/tmp/go-build-cache go test ./internal/app/` covering the exclusion and a regression test for the ramp-then-restore interleaving
 - [ ] 7.2 Run `GOCACHE=/tmp/go-build-cache go build ./...`, `go vet ./...`, the full `go test ./...`, and `gofmt -l` on touched files from `server/`; all must pass
 
 ## 8. Server: board cast receiver stability
