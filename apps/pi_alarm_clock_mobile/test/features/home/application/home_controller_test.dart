@@ -3,6 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_device.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_devices_response.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_light.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_lights_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plug.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
 import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
@@ -12,6 +16,8 @@ import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.d
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_group.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_groups_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_status.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/interfaces/services_api.dart';
@@ -145,11 +151,47 @@ class _FakeDevicesApi implements DevicesApi {
   Object? getKasaPlugsError;
   int getKasaPlugsCalls = 0;
 
+  SonosGroupsResponse sonosGroupsResponse = const SonosGroupsResponse(
+    groups: [],
+  );
+  Object? getSonosGroupsError;
+  int getSonosGroupsCalls = 0;
+
+  HueLightsResponse hueLightsResponse = const HueLightsResponse(lights: []);
+  Object? getHueLightsError;
+  int getHueLightsCalls = 0;
+
+  ChromecastDevicesResponse chromecastDevicesResponse =
+      const ChromecastDevicesResponse(devices: []);
+  Object? getChromecastDevicesError;
+  int getChromecastDevicesCalls = 0;
+
   @override
   Future<KasaPlugsResponse> getKasaPlugs() async {
     getKasaPlugsCalls++;
     if (getKasaPlugsError != null) throw getKasaPlugsError!;
     return plugsResponse;
+  }
+
+  @override
+  Future<SonosGroupsResponse> getSonosGroups() async {
+    getSonosGroupsCalls++;
+    if (getSonosGroupsError != null) throw getSonosGroupsError!;
+    return sonosGroupsResponse;
+  }
+
+  @override
+  Future<HueLightsResponse> getHueLights() async {
+    getHueLightsCalls++;
+    if (getHueLightsError != null) throw getHueLightsError!;
+    return hueLightsResponse;
+  }
+
+  @override
+  Future<ChromecastDevicesResponse> getChromecastDevices() async {
+    getChromecastDevicesCalls++;
+    if (getChromecastDevicesError != null) throw getChromecastDevicesError!;
+    return chromecastDevicesResponse;
   }
 
   @override
@@ -1436,6 +1478,210 @@ void main() {
         async.elapse(const Duration(minutes: 5));
 
         expect(fired, 0);
+      });
+    });
+  });
+
+  group('HomeController target names', () {
+    // 2025-06-09 is a Monday; fullAlarm's 07:45 fire opens a window
+    // that contains 08:00. fullAlarm targets Sonos group-1, Hue
+    // light-1, Kasa plug-1/plug-2 and Chromecast cast-1.
+    final mondayMorning = DateTime(2025, 6, 9, 8, 0);
+
+    const sonosGroups = SonosGroupsResponse(
+      groups: [
+        SonosGroup(
+          id: 'group-1',
+          coordinatorId: 'speaker-1',
+          members: [
+            SonosGroupMember(speakerId: 'speaker-1', name: 'Kitchen'),
+            SonosGroupMember(speakerId: 'speaker-2', name: 'Patio'),
+          ],
+        ),
+      ],
+    );
+
+    const hueLights = HueLightsResponse(
+      lights: [
+        HueLight(id: 'light-1', name: 'Hallway', isOn: false),
+        HueLight(id: 'light-2', name: 'Landing', isOn: true),
+      ],
+    );
+
+    const chromecastDevices = ChromecastDevicesResponse(
+      devices: [
+        ChromecastDevice(
+          id: 'cast-1',
+          name: 'Living room',
+          ip: '192.168.1.60',
+          port: 8009,
+        ),
+      ],
+    );
+
+    HomeController controllerWithDevices(
+      _FakeDevicesApi devices, {
+      List<Alarm> alarms = const [fullAlarm],
+    }) {
+      return HomeController(
+        _FakeHomeApi(),
+        _FakeAlarmApi()..alarms = alarms,
+        _FakeServicesApi(),
+        devices,
+        hapticsController: HapticsController(FakeHapticsPreferencesStore()),
+        clock: () => mondayMorning,
+      );
+    }
+
+    test('resolves the firing alarm target names from the listings', () async {
+      final devices = _FakeDevicesApi()
+        ..sonosGroupsResponse = sonosGroups
+        ..hueLightsResponse = hueLights
+        ..chromecastDevicesResponse = chromecastDevices;
+
+      final controller = controllerWithDevices(devices);
+      await controller.load();
+
+      expect(controller.sonosTargetName('group-1'), 'Kitchen + Patio');
+      expect(controller.sonosTargetName('speaker-1'), 'Kitchen');
+      expect(controller.hueLightName('light-1'), 'Hallway');
+      expect(controller.chromecastDeviceName('cast-1'), 'Living room');
+
+      expect(devices.getSonosGroupsCalls, 1);
+      expect(devices.getHueLightsCalls, 1);
+      expect(devices.getChromecastDevicesCalls, 1);
+
+      controller.dispose();
+    });
+
+    test('resolves a speaker target by its member name', () async {
+      final devices = _FakeDevicesApi()..sonosGroupsResponse = sonosGroups;
+      final controller = controllerWithDevices(
+        devices,
+        alarms: [
+          _alarm(
+            time: '07:45',
+            sonos: const SonosSettings(
+              enabled: true,
+              target: SonosTarget(type: 'speaker', id: 'speaker-2'),
+              source: AudioSource(type: 'radio', name: 'BBC'),
+              volume: 40,
+              gradualVolume: false,
+              volumeDuration: 10,
+            ),
+          ),
+        ],
+      );
+      await controller.load();
+
+      expect(controller.sonosTargetName('speaker-2'), 'Patio');
+
+      controller.dispose();
+    });
+
+    test('a target missing from the listing stays unresolved', () async {
+      final devices = _FakeDevicesApi()
+        ..hueLightsResponse = hueLights
+        ..chromecastDevicesResponse = chromecastDevices;
+
+      final controller = controllerWithDevices(devices);
+      await controller.load();
+
+      expect(controller.sonosTargetName('group-1'), isNull);
+      expect(controller.hueLightName('light-1'), 'Hallway');
+
+      controller.dispose();
+    });
+
+    test(
+      'a failed Sonos groups fetch leaves the target name unresolved',
+      () async {
+        final devices = _FakeDevicesApi()
+          ..getSonosGroupsError = Exception('lan unreachable')
+          ..hueLightsResponse = hueLights
+          ..chromecastDevicesResponse = chromecastDevices;
+
+        final controller = controllerWithDevices(devices);
+        await controller.load();
+
+        expect(controller.sonosTargetName('group-1'), isNull);
+        // The other listings still resolve.
+        expect(controller.hueLightName('light-1'), 'Hallway');
+        expect(controller.chromecastDeviceName('cast-1'), 'Living room');
+
+        controller.dispose();
+      },
+    );
+
+    test(
+      'a failed Hue lights fetch leaves the light names unresolved',
+      () async {
+        final devices = _FakeDevicesApi()
+          ..sonosGroupsResponse = sonosGroups
+          ..getHueLightsError = Exception('lan unreachable')
+          ..chromecastDevicesResponse = chromecastDevices;
+
+        final controller = controllerWithDevices(devices);
+        await controller.load();
+
+        expect(controller.hueLightName('light-1'), isNull);
+        expect(controller.sonosTargetName('group-1'), 'Kitchen + Patio');
+
+        controller.dispose();
+      },
+    );
+
+    test(
+      'a failed Chromecast devices fetch leaves the device name unresolved',
+      () async {
+        final devices = _FakeDevicesApi()
+          ..sonosGroupsResponse = sonosGroups
+          ..hueLightsResponse = hueLights
+          ..getChromecastDevicesError = Exception('lan unreachable');
+
+        final controller = controllerWithDevices(devices);
+        await controller.load();
+
+        expect(controller.chromecastDeviceName('cast-1'), isNull);
+        expect(controller.sonosTargetName('group-1'), 'Kitchen + Patio');
+
+        controller.dispose();
+      },
+    );
+
+    test('a failed refresh keeps the previously resolved names', () {
+      fakeAsync((async) {
+        final devices = _FakeDevicesApi()
+          ..sonosGroupsResponse = sonosGroups
+          ..hueLightsResponse = hueLights
+          ..chromecastDevicesResponse = chromecastDevices;
+
+        final controller = controllerWithDevices(devices);
+        controller.load();
+        async.flushMicrotasks();
+
+        expect(controller.sonosTargetName('group-1'), 'Kitchen + Patio');
+
+        // A later firing transition whose listings all fail keeps the
+        // names the first refresh resolved.
+        devices
+          ..getSonosGroupsError = Exception('lan unreachable')
+          ..getHueLightsError = Exception('lan unreachable')
+          ..getChromecastDevicesError = Exception('lan unreachable');
+
+        controller.replaceAlarms(const []);
+        async.flushMicrotasks();
+        expect(controller.isAlarmFiring, isFalse);
+
+        controller.replaceAlarms(const [fullAlarm]);
+        async.flushMicrotasks();
+
+        expect(controller.isAlarmFiring, isTrue);
+        expect(controller.sonosTargetName('group-1'), 'Kitchen + Patio');
+        expect(controller.hueLightName('light-1'), 'Hallway');
+        expect(controller.chromecastDeviceName('cast-1'), 'Living room');
+
+        controller.dispose();
       });
     });
   });

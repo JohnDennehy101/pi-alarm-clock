@@ -6,12 +6,15 @@ import 'package:flutter/services.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_devices_response.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_lights_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
 import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_groups_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/interfaces/services_api.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/chromecast_status_response.dart';
@@ -84,11 +87,26 @@ class HomeController extends ChangeNotifier {
   /// plug absent from the map renders the generic label.
   Map<String, String> _kasaPlugAliases = {};
 
-  /// The alias fetch started by the latest firing transition. [load]
-  /// awaits it so a load that opens a fire window settles with the
-  /// names resolved; the tick and alarm pushes start it without
+  /// Sonos target display names by target id — group ids and member
+  /// speaker ids — resolved when an alarm starts firing. A target
+  /// absent from the map renders the generic label.
+  Map<String, String> _sonosTargetNames = {};
+
+  /// Hue light display names by light id, resolved when an alarm
+  /// starts firing. A light absent from the map renders the generic
+  /// label.
+  Map<String, String> _hueLightNames = {};
+
+  /// Chromecast display names by device id, resolved when an alarm
+  /// starts firing. A device absent from the map renders the generic
+  /// label.
+  Map<String, String> _chromecastDeviceNames = {};
+
+  /// The target-name fetch started by the latest firing transition.
+  /// [load] awaits it so a load that opens a fire window settles with
+  /// the names resolved; the tick and alarm pushes start it without
   /// awaiting.
-  Future<void>? _pendingAliasRefresh;
+  Future<void>? _pendingNameRefresh;
 
   /// Set in [dispose] so an in-flight alias fetch cannot notify after
   /// the controller is gone.
@@ -189,6 +207,20 @@ class HomeController extends ChangeNotifier {
   Object? alarmServiceError(AlarmStopTarget target) =>
       _stopTargetErrors[target.key];
 
+  /// The resolved display name of a Sonos group or speaker target, or
+  /// null when the listing has not resolved it — the stop rows render
+  /// the generic label then.
+  String? sonosTargetName(String targetId) => _sonosTargetNames[targetId];
+
+  /// The resolved display name of a Hue light, or null when the
+  /// listing has not resolved it.
+  String? hueLightName(String lightId) => _hueLightNames[lightId];
+
+  /// The resolved display name of a Chromecast device, or null when
+  /// the listing has not resolved it.
+  String? chromecastDeviceName(String deviceId) =>
+      _chromecastDeviceNames[deviceId];
+
   Future<void> load() async {
     if (_isLoading) return;
 
@@ -218,10 +250,10 @@ class HomeController extends ChangeNotifier {
 
     _updateFiringAlarm();
 
-    final pendingRefresh = _pendingAliasRefresh;
+    final pendingRefresh = _pendingNameRefresh;
     if (pendingRefresh != null) {
       await pendingRefresh;
-      _pendingAliasRefresh = null;
+      _pendingNameRefresh = null;
     }
 
     _isLoading = false;
@@ -469,16 +501,99 @@ class HomeController extends ChangeNotifier {
       break;
     }
 
-    // A newly firing alarm fires its haptic and names its Kasa plugs
-    // on the stop rows, so resolve their display names from the
-    // discovered plug list.
+    // A newly firing alarm fires its haptic and names its targets on
+    // the stop rows, so resolve their display names from the
+    // discovered device listings.
     final firing = _firingAlarm;
     if (firing != null && !identical(previous, firing)) {
       _dispatchFiringHaptic(firing);
-      if (firing.kasa.enabled) {
-        _pendingAliasRefresh = _refreshKasaPlugAliases();
-      }
+      _pendingNameRefresh = _refreshTargetNames(firing);
     }
+  }
+
+  /// Resolves the firing alarm's target display names — Sonos group
+  /// or speaker, Hue lights, Kasa plugs, Chromecast device — from the
+  /// discovered device listings, each only for the services the alarm
+  /// has enabled. Cosmetic only: a failed listing keeps the previous
+  /// names, and an unresolved id renders the generic label on the
+  /// stop rows.
+  Future<void> _refreshTargetNames(Alarm alarm) async {
+    await Future.wait([
+      if (alarm.sonos.enabled) _refreshSonosTargetNames(),
+      if (alarm.hue.enabled) _refreshHueLightNames(),
+      if (alarm.kasa.enabled) _refreshKasaPlugAliases(),
+      if (alarm.chromecast.enabled) _refreshChromecastDeviceNames(),
+    ]);
+  }
+
+  /// Resolves the discovered Sonos groups' and their member speakers'
+  /// display names by target id, so the stop rows name the alarm's
+  /// Sonos target the way the alarm form does. Cosmetic only: a
+  /// failed fetch keeps the previous names or the generic label.
+  Future<void> _refreshSonosTargetNames() async {
+    final SonosGroupsResponse response;
+    try {
+      response = await _devicesApi.getSonosGroups();
+    } on Object {
+      // Cosmetic only: keep the previous names or the generic label.
+      return;
+    }
+
+    if (_disposed) return;
+
+    final names = <String, String>{
+      for (final group in response.groups) group.id: group.name,
+      for (final group in response.groups)
+        for (final member in group.members) member.speakerId: member.name,
+    };
+    if (mapEquals(_sonosTargetNames, names)) return;
+
+    _sonosTargetNames = names;
+    notifyListeners();
+  }
+
+  /// Resolves the discovered Hue lights' display names by light id.
+  /// Cosmetic only: a failed fetch keeps the previous names or the
+  /// generic label.
+  Future<void> _refreshHueLightNames() async {
+    final HueLightsResponse response;
+    try {
+      response = await _devicesApi.getHueLights();
+    } on Object {
+      // Cosmetic only: keep the previous names or the generic label.
+      return;
+    }
+
+    if (_disposed) return;
+
+    final names = {for (final light in response.lights) light.id: light.name};
+    if (mapEquals(_hueLightNames, names)) return;
+
+    _hueLightNames = names;
+    notifyListeners();
+  }
+
+  /// Resolves the discovered Chromecast devices' display names by
+  /// device id. Cosmetic only: a failed fetch keeps the previous
+  /// names or the generic label.
+  Future<void> _refreshChromecastDeviceNames() async {
+    final ChromecastDevicesResponse response;
+    try {
+      response = await _devicesApi.getChromecastDevices();
+    } on Object {
+      // Cosmetic only: keep the previous names or the generic label.
+      return;
+    }
+
+    if (_disposed) return;
+
+    final names = {
+      for (final device in response.devices) device.id: device.name,
+    };
+    if (mapEquals(_chromecastDeviceNames, names)) return;
+
+    _chromecastDeviceNames = names;
+    notifyListeners();
   }
 
   /// Fires the newly firing alarm's haptic, gated by the device's
