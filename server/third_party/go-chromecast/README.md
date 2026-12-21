@@ -47,6 +47,14 @@ were dropped, along with tests, mocks and testdata.
    pointer dereference - killing the caller's goroutine instead of
    surfacing the original connect error. A nil conn now closes cleanly.
 
+6. **`application/application.go` — `QueueLoadURL` slideshow-queue
+   load.** Added in 32e5b19 but unlisted here until now. Loads a URL as
+   a single-item repeating queue (`REPEAT_ALL`) so the media session
+   reports PLAYING: the Default Media Receiver parks plain image LOADs
+   in a PAUSED session and the device's backdrop timer arms. Wired into
+   the board cast through `internal/chromecast.Client.LoadImage` so the
+   receiver holds the board for the whole display window.
+
 ## Applying upstream updates
 
 If a new version is ever published: diff

@@ -36,17 +36,17 @@
 ## 7. Server: wake-up ramp integrity against festive lighting
 
 - [x] 7.1 Pass the firing alarm's Hue light IDs through to the board cast's festive lighting start and exclude them from the festive set, so festive snapshot-restore cannot overwrite the ramp's final state; verify with `GOCACHE=/tmp/go-build-cache go test ./internal/app/` covering the exclusion and a regression test for the ramp-then-restore interleaving
-- [ ] 7.2 Run `GOCACHE=/tmp/go-build-cache go build ./...`, `go vet ./...`, the full `go test ./...`, and `gofmt -l` on touched files from `server/`; all must pass
+- [x] 7.2 Run `GOCACHE=/tmp/go-build-cache go build ./...`, `go vet ./...`, the full `go test ./...`, and `gofmt -l` on touched files from `server/`; all must pass
 
 ## 8. Server: board cast receiver stability
 
-- [ ] 8.1 Diagnose why the receiver app exits before the ~10-minute preventive restart (the 2026-12-21 logs show it already on backdrop at each restart); record the cause in the change's design notes or a comment at the fix site
-- [ ] 8.2 Implement the fix in `internal/app/chromecast.go` (not the vendored library) so the board holds the receiver for the whole display window and resumes within a bounded time if the app exits; verify with `GOCACHE=/tmp/go-build-cache go test ./internal/app/` covering the resume behavior
-- [ ] 8.3 Run `GOCACHE=/tmp/go-build-cache go build ./...`, `go vet ./...`, the full `go test ./...`, and `gofmt -l` on touched files from `server/`; all must pass
+- [x] 8.1 Diagnose why the receiver app exits before the ~10-minute preventive restart (the 2026-12-21 logs show it already on backdrop at each restart); record the cause in the change's design notes or a comment at the fix site
+- [x] 8.2 Implement the fix in `internal/app/chromecast.go` (not the vendored library) so the board holds the receiver for the whole display window and resumes within a bounded time if the app exits; verify with `GOCACHE=/tmp/go-build-cache go test ./internal/app/` covering the resume behavior
+- [x] 8.3 Run `GOCACHE=/tmp/go-build-cache go build ./...`, `go vet ./...`, the full `go test ./...`, and `gofmt -l` on touched files from `server/`; all must pass
 
 ## 9. Integration and on-device verification
 
-- [ ] 9.1 From `apps/pi_alarm_clock_mobile/`: `flutter analyze`, `flutter test`, `dart format --output=none --set-exit-if-changed .`, and `flutter build apk --debug`; all must pass
+- [x] 9.1 From `apps/pi_alarm_clock_mobile/`: `flutter analyze`, `flutter test`, `dart format --output=none --set-exit-if-changed .`, and `flutter build apk --debug`; all must pass
 - [ ] 9.2 Install the debug APK on the Pixel and confirm: Manage shell and settings content clear the cutout, the render controls stack at phone width, the preset preview steps with labels and the test cast reaches the Chromecast, the haptics settings behave per the spec scenarios, the stop window shows exactly the firing alarm's configured targets by name, and Pick image works from the advent set-entry dialog
 - [ ] 9.3 Redeploy the server via `server/deploy/deploy.sh` and confirm on the next firing: the Hue ramp reaches its target brightness, the board holds the receiver for the window, and the alarm's other services still start when one fails
 

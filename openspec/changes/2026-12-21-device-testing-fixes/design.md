@@ -153,15 +153,49 @@ lights it still owns) — rejected, still races any other writer;
 sequencing festive after the ramp — rejected, changes the ceremony's
 timing contract.
 
-### Receiver stability: diagnose first, then fix in app/chromecast.go
+### Receiver stability: diagnosis (2026-12-21 logs), then fix in app/chromecast.go
 
-The logs show the receiver app already dead at each ~10-minute
-preventive restart, so the fixed-interval refresh does not preempt the
-backdrop. First task is diagnosis (why the app exits early — frames
-slots park image loads in PAUSED sessions), then a fix in
-`internal/app/chromecast.go` (for example state-driven refresh instead
-of a fixed interval), verified on the device. The vendored library is
-not modified.
+**Diagnosis — the premise is not supported by the logs.** The task
+assumed the receiver app exits before the ~9-minute preventive restart
+("already on backdrop at each restart"). The 2026-12-21 firing logs
+(board session 07:01, 75-minute window) show otherwise:
+
+- Every frame load in the window was acknowledged. `loadAndWait`
+  (10s timeout) validates each load, so an app that had exited would
+  fail the next load within one refresh cycle with a logged
+  `refreshing board failed` plus a mid-period reconnect/relaunch.
+  None appear in 75 minutes.
+- At the first three restarts (07:12:25, 07:21:25, 07:31:25) the
+  newly-connected client's connect-time status — fetched by
+  `Application.Start` → `Update` and relayed to the event watcher —
+  still showed the Default Media Receiver running, 11m12s, 8m40s and
+  9m39s after its launch. The `backdrop`/`closed` lines at those
+  timestamps are the restart's own `Stop()` taking effect, not
+  evidence of a prior exit.
+- At the later restarts those lines are absent, which fits a
+  sub-second race between the `Stop()` taking effect and the new
+  connection's status fetch. A fixed idle-timeout model requiring
+  prior death contradicts the first three restarts (an app alive at
+  9m39s post-launch cannot be followed by one dead at 9m40s under a
+  fixed timeout), so prior death is not the parsimonious reading.
+
+**What the logs do show:** every preventive restart blanks the board
+to backdrop for the relaunch duration — 20-21s at the first three
+restarts, 4-6s at the later ones (~80s across the window) — because
+`Stop()` kills a healthy app and the render + LAUNCH round-trip runs
+before the next frame displays. The restart timer also decouples from
+the actual app launch: the 07:03:00 video load reset `lastLaunched`,
+so the first restart came 11m12s after launch.
+
+**Implication for the fix:** keep the media session actively playing
+so the device's backdrop timer never arms (the vendored `QueueLoadURL`
+slideshow-queue load, added in 32e5b19 but never wired into
+`Client.LoadImage`, reports PLAYING), drop the blind fixed-interval
+kill, and resume within a bounded time if the app does exit. Residual
+ambiguity — brief deaths inside the blind window before the later
+restarts cannot be excluded from logs alone — is settled by on-device
+observation in the verification task; the fix direction is the same
+under either reading. The vendored library is not modified.
 
 ## Risks / Trade-offs
 

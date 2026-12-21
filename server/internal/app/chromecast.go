@@ -22,7 +22,6 @@ const (
 	chromecastDefaultDisplayDurationMinutes = 60
 	loadRetries                             = 2
 	loadRetryDelay                          = 5 * time.Second
-	castSessionRefreshInterval              = 9 * time.Minute
 )
 
 type ChromecastStatus struct {
@@ -48,6 +47,11 @@ type ChromecastService struct {
 	hue           *HueService
 	festiveLights func(time.Time) ([]string, int, bool)
 
+	// resumeBoardSession reconnects and reloads a frame after a load
+	// failure, relaunching the receiver app on the fresh connection.
+	// Defaults to connectBoardRetry (bounded retries); tests replace it.
+	resumeBoardSession func(ctx context.Context, deviceID, imageURL string) (boardSessionClient, error)
+
 	clipCast clipCast
 }
 
@@ -65,6 +69,12 @@ func NewChromecastService(persistPath string) *ChromecastService {
 
 	// The production backend casts through this same service.
 	s.clipCast = serviceClipCast{service: s}
+	s.resumeBoardSession = func(
+		ctx context.Context,
+		deviceID, imageURL string,
+	) (boardSessionClient, error) {
+		return s.connectBoardRetry(ctx, deviceID, imageURL)
+	}
 
 	return s
 }
@@ -474,9 +484,20 @@ func boardIntroDuration(settings alarm.ChromecastSettings) *time.Duration {
 	return &seconds
 }
 
+// boardSessionClient is the cast-client behaviour the board session loop
+// drives. *chromecast.Client satisfies it in production; tests inject a
+// fake to cover the resume path without a device, mirroring the clipCast
+// injection.
+type boardSessionClient interface {
+	LoadImage(ctx context.Context, uri string) error
+	LoadVideo(ctx context.Context, uri string) error
+	Stop() error
+	Close() error
+}
+
 func (s *ChromecastService) refreshBoardCast(
 	ctx context.Context,
-	client *chromecast.Client,
+	client boardSessionClient,
 	deviceID string,
 	start time.Time,
 	windowMinutes int,
@@ -500,10 +521,6 @@ func (s *ChromecastService) refreshBoardCast(
 	)
 
 	now := time.Now()
-	// The receiver app launched with this session's connection, not at the
-	// session start - a recast of an old start must not count that age
-	// against it or the refresh restart fires immediately.
-	lastLaunched := now
 
 	s.prewarmBoardVideos(ctx, start, timeline, calendarID)
 	s.startFestiveLighting(ctx, start, timeline)
@@ -532,41 +549,12 @@ func (s *ChromecastService) refreshBoardCast(
 		slot := timeline.At(start, now)
 
 		// Video slots cast one clip and play it until the step boundary.
-		// Active playback also keeps the receiver away from its backdrop,
-		// so the periodic receiver restart only applies to frames slots.
-		if slot.Kind == StepKindVideo {
-			if s.loadBoardVideo(ctx, client, start, now, timeline, calendarID) {
-				lastLaunched = now
-
-				continue
-			}
-		} else if now.Sub(lastLaunched) >= castSessionRefreshInterval {
-			// A Chromecast returns the screen to its backdrop after roughly
-			// 10 minutes of a cast session whose media never actively plays
-			// - and the Default Media Receiver parks image loads in a
-			// PAUSED session that ignores PLAY. Restarting the receiver app
-			// just before that threshold resets the device timer: stop the
-			// app, reconnect and let the next load re-launch it.
-			log.Printf(
-				"Chromecast: board session %s: cast session age %s, restarting receiver app",
-				start.Format("15:04"),
-				now.Sub(lastLaunched).Round(time.Second),
-			)
-
-			if err := client.Stop(); err != nil {
-				log.Printf("Chromecast: stopping receiver app for refresh failed: %v", err)
-			}
-
-			client.Close()
-
-			reconnected, restartErr := s.connectBoard(ctx, deviceID)
-			if restartErr != nil {
-				log.Printf("Chromecast: reconnecting for session refresh failed: %v", restartErr)
-				continue
-			}
-
-			client = reconnected
-			lastLaunched = now
+		// Frame loads go out as repeating queue items (Client.LoadImage),
+		// so the media session reports PLAYING between refreshes and the
+		// receiver holds the board without periodic app restarts.
+		if slot.Kind == StepKindVideo &&
+			s.loadBoardVideo(ctx, client, start, now, timeline, calendarID) {
+			continue
 		}
 
 		imageURL, err := s.boardURL(ctx, start, now, stopNumber, timeline, calendarID)
@@ -576,21 +564,22 @@ func (s *ChromecastService) refreshBoardCast(
 		}
 
 		if err := client.LoadImage(ctx, castURL(imageURL)); err != nil {
-			log.Printf("Chromecast: refreshing board failed: %v", err)
+			// The receiver app exited or the load otherwise failed.
+			// Resume within a bounded time: reconnecting with retries
+			// relaunches the app on the fresh connection and reloads
+			// the frame; if that is exhausted the next boundary tries
+			// again.
+			log.Printf("Chromecast: refreshing board failed: %v; resuming session", err)
 
 			client.Close()
 
-			reconnected, reconnectErr := s.connectBoard(ctx, deviceID)
-			if reconnectErr != nil {
-				log.Printf("Chromecast: reconnecting failed: %v", reconnectErr)
+			reconnected, resumeErr := s.resumeBoardSession(ctx, deviceID, imageURL)
+			if resumeErr != nil {
+				log.Printf("Chromecast: resuming board session failed: %v", resumeErr)
 				continue
 			}
 
 			client = reconnected
-
-			if err := client.LoadImage(ctx, castURL(imageURL)); err != nil {
-				log.Printf("Chromecast: loading board after reconnect failed: %v", err)
-			}
 		}
 	}
 
@@ -613,7 +602,7 @@ func (s *ChromecastService) refreshBoardCast(
 // its current step instead of replaying the opening clip.
 func (s *ChromecastService) playInitialBoardVideo(
 	ctx context.Context,
-	client *chromecast.Client,
+	client boardSessionClient,
 	start time.Time,
 	timeline *Timeline,
 	calendarID string,
@@ -658,7 +647,7 @@ func (s *ChromecastService) playInitialBoardVideo(
 // frames pipeline, so the board never goes blank mid-sequence.
 func (s *ChromecastService) loadBoardVideo(
 	ctx context.Context,
-	client *chromecast.Client,
+	client boardSessionClient,
 	start time.Time,
 	now time.Time,
 	timeline *Timeline,
