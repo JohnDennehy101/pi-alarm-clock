@@ -14,6 +14,12 @@ const _panelOptions = <(String, String)>[
   ('calendar.countdown', 'Countdown'),
 ];
 
+/// The section width below which the panel, date, and render
+/// controls stack vertically instead of sharing one row: a phone in
+/// portrait (~412dp) stacks, while a tablet or desktop width keeps
+/// the row.
+const _stackBelowWidth = 600.0;
+
 /// The render workbench: the panel and date pickers with the render
 /// trigger, the generating indicator while the polled status is not
 /// resolved, and — only on a ready status — the in-app player for
@@ -84,46 +90,61 @@ class VideoRenderSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // The panel, date, and render trigger share one row; the
-          // date field carries a floating label so its box matches
-          // the panel dropdown's height and the three align.
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: DropdownButtonHideUnderline(
-                  child: InputDecorator(
-                    decoration: const InputDecoration(labelText: 'Panel'),
-                    child: DropdownButton<String>(
-                      value: panel ?? _panelOptions.first.$1,
-                      isExpanded: true,
-                      items: [
-                        for (final option in _panelOptions)
-                          DropdownMenuItem(
-                            value: option.$1,
-                            child: Text(option.$2),
-                          ),
-                      ],
-                      onChanged: onPanelChanged,
-                    ),
+          // Below [_stackBelowWidth] the panel, date, and render
+          // trigger stack vertically; at or above it they share one
+          // row, the date field's floating label matching the panel
+          // dropdown's height so the three align.
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final panelControl = DropdownButtonHideUnderline(
+                child: InputDecorator(
+                  decoration: const InputDecoration(labelText: 'Panel'),
+                  child: DropdownButton<String>(
+                    value: panel ?? _panelOptions.first.$1,
+                    isExpanded: true,
+                    items: [
+                      for (final option in _panelOptions)
+                        DropdownMenuItem(
+                          value: option.$1,
+                          child: Text(option.$2),
+                        ),
+                    ],
+                    onChanged: onPanelChanged,
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: DateField(
-                  date: date == null ? null : DateTime.parse(date!),
-                  onPicked: (picked) =>
-                      onDateChanged(formatCalendarDate(picked)),
-                  labelText: 'Render date',
-                ),
-              ),
-              const SizedBox(width: 12),
-              FilledButton(
+              );
+              final dateControl = DateField(
+                date: date == null ? null : DateTime.parse(date!),
+                onPicked: (picked) => onDateChanged(formatCalendarDate(picked)),
+                labelText: 'Render date',
+              );
+              final renderControl = FilledButton(
                 onPressed: onRender,
                 child: const Text('Render video'),
-              ),
-            ],
+              );
+              if (constraints.maxWidth < _stackBelowWidth) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    panelControl,
+                    const SizedBox(height: 12),
+                    dateControl,
+                    const SizedBox(height: 12),
+                    renderControl,
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: panelControl),
+                  const SizedBox(width: 12),
+                  Expanded(child: dateControl),
+                  const SizedBox(width: 12),
+                  renderControl,
+                ],
+              );
+            },
           ),
           const SizedBox(height: 12),
           if (error != null)

@@ -7,7 +7,7 @@
 
 ## 2. Responsive video render controls
 
-- [ ] 2.1 Rework `video_render_section.dart`'s control row with a `LayoutBuilder`: below a named width breakpoint the panel, date, and render controls stack vertically, at or above it the existing row is kept; verify with `flutter test test/` (widget tests at narrow and wide widths) and `flutter analyze`
+- [x] 2.1 Rework `video_render_section.dart`'s control row with a `LayoutBuilder`: below a named width breakpoint the panel, date, and render controls stack vertically, at or above it the existing row is kept; verify with `flutter test test/` (widget tests at narrow and wide widths) and `flutter analyze`
 
 ## 3. Preset usage counting and preset preview
 
