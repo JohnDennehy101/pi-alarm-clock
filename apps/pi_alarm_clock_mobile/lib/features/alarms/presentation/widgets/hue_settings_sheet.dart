@@ -7,6 +7,7 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import '../../application/alarm_editor_controller.dart';
 import '../../application/device_options_controller.dart';
 import 'device_settings_sheet_shell.dart';
+import 'minutes_options_field.dart';
 
 class HueSettingsSheet extends StatelessWidget {
   const HueSettingsSheet({super.key});
@@ -129,23 +130,11 @@ class HueSettingsSheet extends StatelessWidget {
           ),
 
           if (editor.gradualBrightness)
-            DropdownButtonFormField<int>(
-              initialValue: editor.brightnessDuration,
-              decoration: const InputDecoration(
-                labelText: 'Brightness increase duration',
-                border: OutlineInputBorder(),
-              ),
-              items: [1, 2, 5, 10, 15, 30].map((duration) {
-                return DropdownMenuItem<int>(
-                  value: duration,
-                  child: Text('$duration minutes'),
-                );
-              }).toList(),
-              onChanged: (value) {
-                if (value != null) {
-                  editor.setBrightnessDuration(value);
-                }
-              },
+            MinutesOptionsField(
+              label: 'Brightness increase duration (minutes)',
+              options: const [1, 2, 5, 10, 15, 30],
+              value: editor.brightnessDuration,
+              onChanged: editor.setBrightnessDuration,
             ),
         ],
       ],

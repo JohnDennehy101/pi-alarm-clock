@@ -25,6 +25,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calend
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_device.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_devices_response.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_light.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_lights_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/radio_stations_response.dart';
@@ -228,7 +229,8 @@ class _FakeDevicesApi implements DevicesApi {
       Future.value(_chromecastDevices);
 
   @override
-  Future<HueLightsResponse> getHueLights() => throw UnimplementedError();
+  Future<HueLightsResponse> getHueLights() =>
+      Future.value(const HueLightsResponse(lights: [_hueLight]));
 
   @override
   Future<RadioStationsResponse> getSonosRadioStations(String groupId) =>
@@ -244,6 +246,8 @@ const _group = SonosGroup(
   coordinatorId: 'speaker-1',
   members: [SonosGroupMember(speakerId: 'speaker-1', name: 'Kitchen')],
 );
+
+const _hueLight = HueLight(id: 'light-1', name: 'Bedroom', isOn: false);
 
 /// The Sonos summary the device section shows for the current editor
 /// state.
@@ -846,6 +850,126 @@ void main() {
 
     expect(find.text('Sonos speaker group'), findsOneWidget);
     expect(_sonosSummary(tester), 'Not configured');
+  });
+
+  testWidgets('a stored out-of-options volume duration stays editable', (
+    tester,
+  ) async {
+    final editor =
+        AlarmEditorController(
+            AlarmController(
+              AlarmRepository(api: _FakeAlarmApi(HttpException('unused'))),
+            ),
+          )
+          ..setName('Wake up')
+          ..toggleDay('monday')
+          ..setGradualVolume(true)
+          // A stored duration no offered option matches.
+          ..setVolumeDuration(4);
+
+    await _pumpFormWithEditor(tester, editor);
+    await _scrollToDeviceSection(tester);
+
+    await tester.tap(find.text('Sonos'));
+    await tester.pumpAndSettle();
+
+    // The out-of-options value renders in the editable custom mode
+    // instead of tripping the dropdown's exact-one-item assertion.
+    final field = find.widgetWithText(
+      TextFormField,
+      'Volume increase duration (minutes)',
+    );
+    expect(field, findsOneWidget);
+    expect(tester.widget<TextFormField>(field).initialValue, '4');
+    expect(editor.volumeDuration, 4);
+  });
+
+  testWidgets('picking a volume duration option updates the editor', (
+    tester,
+  ) async {
+    final editor =
+        AlarmEditorController(
+            AlarmController(
+              AlarmRepository(api: _FakeAlarmApi(HttpException('unused'))),
+            ),
+          )
+          ..setName('Wake up')
+          ..toggleDay('monday')
+          ..setGradualVolume(true)
+          ..setVolumeDuration(5);
+
+    await _pumpFormWithEditor(tester, editor);
+    await _scrollToDeviceSection(tester);
+
+    await tester.tap(find.text('Sonos'));
+    await tester.pumpAndSettle();
+
+    await _openDropdown(tester, 'Volume increase duration (minutes)');
+    await tester.tap(find.text('10').last);
+    await tester.pumpAndSettle();
+
+    expect(editor.volumeDuration, 10);
+  });
+
+  testWidgets('a stored out-of-options brightness duration stays editable', (
+    tester,
+  ) async {
+    final editor =
+        AlarmEditorController(
+            AlarmController(
+              AlarmRepository(api: _FakeAlarmApi(HttpException('unused'))),
+            ),
+          )
+          ..setName('Wake up')
+          ..toggleDay('monday')
+          ..setHueEnabled(true)
+          ..setGradualBrightness(true)
+          // A stored duration no offered option matches.
+          ..setBrightnessDuration(4);
+
+    await _pumpFormWithEditor(tester, editor);
+    await _scrollToDeviceSection(tester);
+
+    await tester.tap(find.text('Philips Hue'));
+    await tester.pumpAndSettle();
+
+    // The out-of-options value renders in the editable custom mode
+    // instead of tripping the dropdown's exact-one-item assertion.
+    final field = find.widgetWithText(
+      TextFormField,
+      'Brightness increase duration (minutes)',
+    );
+    expect(field, findsOneWidget);
+    expect(tester.widget<TextFormField>(field).initialValue, '4');
+    expect(editor.brightnessDuration, 4);
+  });
+
+  testWidgets('picking a brightness duration option updates the editor', (
+    tester,
+  ) async {
+    final editor =
+        AlarmEditorController(
+            AlarmController(
+              AlarmRepository(api: _FakeAlarmApi(HttpException('unused'))),
+            ),
+          )
+          ..setName('Wake up')
+          ..toggleDay('monday')
+          ..setHueEnabled(true)
+          ..setGradualBrightness(true)
+          ..setBrightnessDuration(5);
+
+    await _pumpFormWithEditor(tester, editor);
+    await _scrollToDeviceSection(tester);
+
+    await tester.tap(find.text('Philips Hue'));
+    await tester.pumpAndSettle();
+
+    await _openDropdown(tester, 'Brightness increase duration (minutes)');
+    await tester.tap(find.text('10').last);
+    await tester.pumpAndSettle();
+
+    expect(editor.brightnessDuration, 10);
   });
 
   testWidgets('an editor seeded with Sonos disabled opens the sheet off', (
