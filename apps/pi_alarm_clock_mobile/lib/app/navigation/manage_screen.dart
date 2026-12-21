@@ -12,31 +12,38 @@ class ManageScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-          child: SegmentedButton<int>(
-            key: const ValueKey<String>('manage-subview-switch'),
-            segments: const [
-              ButtonSegment<int>(value: 0, label: Text('Services')),
-              ButtonSegment<int>(value: 1, label: Text('Board')),
-              ButtonSegment<int>(value: 2, label: Text('Calendar')),
-            ],
-            selected: {nestedShell.currentIndex},
-            showSelectedIcon: false,
-            onSelectionChanged: (selection) {
-              final index = selection.first;
-              nestedShell.goBranch(
-                index,
-                initialLocation: index == nestedShell.currentIndex,
-              );
-            },
+    // One SafeArea owns the system inset for the whole Manage tab: the
+    // sub-view switch and every sub-view sit below the status bar and
+    // display cutout. The sub-views carry no inset of their own (the
+    // services screen's own SafeArea was removed when this wrap was
+    // added), so no content double-pads.
+    return SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            child: SegmentedButton<int>(
+              key: const ValueKey<String>('manage-subview-switch'),
+              segments: const [
+                ButtonSegment<int>(value: 0, label: Text('Services')),
+                ButtonSegment<int>(value: 1, label: Text('Board')),
+                ButtonSegment<int>(value: 2, label: Text('Calendar')),
+              ],
+              selected: {nestedShell.currentIndex},
+              showSelectedIcon: false,
+              onSelectionChanged: (selection) {
+                final index = selection.first;
+                nestedShell.goBranch(
+                  index,
+                  initialLocation: index == nestedShell.currentIndex,
+                );
+              },
+            ),
           ),
-        ),
-        const SizedBox(height: 4),
-        Expanded(child: nestedShell),
-      ],
+          const SizedBox(height: 4),
+          Expanded(child: nestedShell),
+        ],
+      ),
     );
   }
 }

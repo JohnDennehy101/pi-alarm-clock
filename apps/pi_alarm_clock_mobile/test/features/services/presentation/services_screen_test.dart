@@ -542,27 +542,25 @@ void main() {
     expect(find.text('2 radio stations'), findsOneWidget);
   });
 
-  testWidgets('content sits inside a SafeArea below the system bars', (
-    tester,
-  ) async {
-    await _pumpScreen(tester, _FakeServicesApi());
+  testWidgets(
+    'the screen carries no inset of its own; the Manage shell owns it',
+    (tester) async {
+      await _pumpScreen(tester, _FakeServicesApi());
 
-    // Same wrap as the home and alarms tabs: a status bar or display
-    // cutout pushes the sections down instead of overlapping them.
-    final safeArea = find.byType(SafeArea);
-    expect(safeArea, findsOneWidget);
-    expect(
-      find.descendant(of: safeArea, matching: find.text('Services')),
-      findsOneWidget,
-    );
+      // ServicesScreen renders inside ManageScreen's single SafeArea in
+      // the app (asserted in test/app/navigation/manage_screen_test.dart),
+      // so pumped on its own it applies no inset: system padding leaves
+      // the header where it is. If a screen-level SafeArea were ever
+      // re-added, this test and the shell's single-inset test would both
+      // fail.
+      final headerY = tester.getTopLeft(find.text('Services')).dy;
 
-    final headerY = tester.getTopLeft(find.text('Services')).dy;
+      tester.view.padding = FakeViewPadding(top: 24);
+      await tester.pump();
 
-    tester.view.padding = FakeViewPadding(top: 24);
-    await tester.pump();
-
-    expect(tester.getTopLeft(find.text('Services')).dy, headerY + 24);
-  });
+      expect(tester.getTopLeft(find.text('Services')).dy, headerY);
+    },
+  );
 
   testWidgets('sections are collapsed by default and show only their status', (
     tester,
