@@ -427,9 +427,9 @@ void main() {
       await tester.tap(find.text('Stop individual services'));
       await tester.pump();
 
-      // Six targets: audio, the Sonos group, Hue, two Kasa plugs, and
-      // the Chromecast board.
-      expect(find.text('Stop'), findsNWidgets(6));
+      // Five targets: the Sonos group (with the audio backstop folded
+      // into its call), Hue, two Kasa plugs, and the Chromecast board.
+      expect(find.text('Stop'), findsNWidgets(5));
 
       await tapRowStop(tester, 'Chromecast');
 
@@ -438,7 +438,7 @@ void main() {
       expect(find.text('Stopped'), findsOneWidget);
 
       // The other rows keep their stop actions available.
-      expect(find.text('Stop'), findsNWidgets(5));
+      expect(find.text('Stop'), findsNWidgets(4));
     });
 
     testWidgets('a partial stop keeps the panel up and the dashboard up', (
@@ -448,9 +448,12 @@ void main() {
 
       await tester.tap(find.text('Stop individual services'));
       await tester.pump();
-      await tapRowStop(tester, 'Audio');
+      await tapRowStop(tester, 'Sonos');
 
+      // The Sonos row's call folds the audio backstop in with the
+      // group stop.
       expect(harness.servicesApi.stopAudioCalls, 1);
+      expect(harness.servicesApi.stoppedGroupIds, ['group-1']);
       expect(harness.servicesApi.turnHueOffCalls, 0);
 
       // The panel stays up with the dashboard still beneath it.

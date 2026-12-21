@@ -3,30 +3,33 @@
 /// own call.
 enum AlarmStopService { audio, sonos, hue, kasa, chromecast }
 
-/// One stoppable service of a firing alarm. [key] identifies the
+/// One stoppable target of a firing alarm — one row per configured
+/// target, named as the alarm settings name it. [key] identifies the
 /// target so the controller can track each one's in-flight and
 /// outcome state independently.
 class AlarmStopTarget {
-  const AlarmStopTarget(this.service, {this.plugId, this.plugAlias});
+  const AlarmStopTarget(this.service, {this.plugId, this.name});
 
   final AlarmStopService service;
 
-  /// Set only for Kasa targets.
+  /// Set only for Kasa targets, which stop per plug.
   final String? plugId;
 
-  /// The plug's display name, set only for Kasa targets when it was
-  /// resolved from the discovered plug list; null leaves the label
-  /// generic. Display only — the target's identity stays [plugId], so
-  /// a renamed plug keeps its in-flight and outcome state.
-  final String? plugAlias;
+  /// The target's display name, resolved from the discovered device
+  /// listings when the alarm started firing; null leaves the label
+  /// generic. Display only — the target's identity stays [key], so a
+  /// renamed device keeps its in-flight and outcome state.
+  final String? name;
 
   String get key => plugId == null ? service.name : '${service.name}:$plugId';
 
-  String get label => switch (service) {
-    AlarmStopService.audio => 'Audio',
-    AlarmStopService.sonos => 'Sonos',
-    AlarmStopService.hue => 'Hue lights',
-    AlarmStopService.kasa => plugAlias ?? 'Kasa plug',
-    AlarmStopService.chromecast => 'Chromecast',
-  };
+  String get label =>
+      name ??
+      switch (service) {
+        AlarmStopService.audio => 'Audio',
+        AlarmStopService.sonos => 'Sonos',
+        AlarmStopService.hue => 'Hue lights',
+        AlarmStopService.kasa => 'Kasa plug',
+        AlarmStopService.chromecast => 'Chromecast',
+      };
 }

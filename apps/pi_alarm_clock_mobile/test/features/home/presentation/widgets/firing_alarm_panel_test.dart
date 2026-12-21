@@ -109,12 +109,12 @@ void main() {
   const plug1 = AlarmStopTarget(
     AlarmStopService.kasa,
     plugId: 'plug-1',
-    plugAlias: 'Christmas lights',
+    name: 'Christmas lights',
   );
   const plug2 = AlarmStopTarget(
     AlarmStopService.kasa,
     plugId: 'plug-2',
-    plugAlias: 'Tree lights',
+    name: 'Tree lights',
   );
   const chromecast = AlarmStopTarget(AlarmStopService.chromecast);
 

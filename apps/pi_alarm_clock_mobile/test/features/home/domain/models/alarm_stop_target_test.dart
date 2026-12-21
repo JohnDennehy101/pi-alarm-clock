@@ -7,7 +7,7 @@ void main() {
       const target = AlarmStopTarget(
         AlarmStopService.kasa,
         plugId: 'plug-1',
-        plugAlias: 'Christmas lights',
+        name: 'Christmas lights',
       );
 
       expect(target.label, 'Christmas lights');
@@ -37,7 +37,7 @@ void main() {
       const target = AlarmStopTarget(
         AlarmStopService.kasa,
         plugId: 'plug-1',
-        plugAlias: 'Christmas lights',
+        name: 'Christmas lights',
       );
 
       expect(target.key, 'kasa:plug-1');

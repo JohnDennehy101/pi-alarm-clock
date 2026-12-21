@@ -867,8 +867,9 @@ void main() {
     test('stop targets cover exactly the services the alarm enables', () async {
       final loaded = await loadForStop(fullAlarm);
 
+      // The audio backstop folds into the Sonos row's call, so no
+      // separate audio row shows for a Sonos-configured alarm.
       expect(loaded.controller.alarmStopTargets.map((t) => t.key), [
-        'audio',
         'sonos',
         'hue',
         'kasa:plug-1',
@@ -877,31 +878,34 @@ void main() {
       ]);
     });
 
-    test('a minimal alarm stops audio and its Sonos group only', () async {
-      final loaded = await loadForStop(_alarm(time: '07:45'));
+    test(
+      'a minimal alarm folds the audio backstop into its Sonos row',
+      () async {
+        final loaded = await loadForStop(_alarm(time: '07:45'));
 
-      expect(loaded.controller.alarmStopTargets.map((t) => t.key), [
-        'audio',
-        'sonos',
-      ]);
-    });
+        expect(loaded.controller.alarmStopTargets.map((t) => t.key), ['sonos']);
+      },
+    );
 
-    test('a speaker-target alarm gets no Sonos row', () async {
-      final alarm = _alarm(
-        time: '07:45',
-        sonos: const SonosSettings(
-          enabled: true,
-          target: SonosTarget(type: 'speaker', id: 'R:2'),
-          source: AudioSource(type: 'radio', name: 'BBC'),
-          volume: 40,
-          gradualVolume: false,
-          volumeDuration: 10,
-        ),
-      );
-      final loaded = await loadForStop(alarm);
+    test(
+      'a speaker-target alarm gets a Sonos row carrying the backstop',
+      () async {
+        final alarm = _alarm(
+          time: '07:45',
+          sonos: const SonosSettings(
+            enabled: true,
+            target: SonosTarget(type: 'speaker', id: 'R:2'),
+            source: AudioSource(type: 'radio', name: 'BBC'),
+            volume: 40,
+            gradualVolume: false,
+            volumeDuration: 10,
+          ),
+        );
+        final loaded = await loadForStop(alarm);
 
-      expect(loaded.controller.alarmStopTargets.map((t) => t.key), ['audio']);
-    });
+        expect(loaded.controller.alarmStopTargets.map((t) => t.key), ['sonos']);
+      },
+    );
 
     test('no alarm firing means no stop targets', () async {
       final loaded = await loadForStop(fullAlarm.copyWith(enabled: false));
@@ -910,24 +914,249 @@ void main() {
       expect(loaded.controller.alarmStopTargets, isEmpty);
     });
 
-    test('stopping one service dispatches only that service', () async {
+    const sonosDisabled = SonosSettings(
+      enabled: false,
+      target: SonosTarget(type: '', id: ''),
+      source: AudioSource(type: ''),
+      volume: 15,
+      gradualVolume: false,
+      volumeDuration: 2,
+    );
+
+    const hueEnabled = HueSettings(
+      enabled: true,
+      lightIds: ['light-1'],
+      startBrightness: 10,
+      brightness: 80,
+      gradualBrightness: false,
+      brightnessDuration: 10,
+    );
+
+    const kasaEnabled = KasaSettings(enabled: true, plugIds: ['plug-1']);
+
+    const castEnabled = ChromecastSettings(
+      enabled: true,
+      deviceId: 'cast-1',
+      displayOffsetMinutes: 0,
+      displayDurationMinutes: 30,
+      boardTimeline: '',
+      boardIntro: '',
+    );
+
+    test('a Sonos-disabled alarm keeps the audio row', () async {
+      final loaded = await loadForStop(
+        _alarm(time: '07:45', sonos: sonosDisabled),
+      );
+
+      expect(loaded.controller.alarmStopTargets.map((t) => t.key), ['audio']);
+    });
+
+    test('unconfigured services get no row', () async {
+      final hueOnly = await loadForStop(
+        _alarm(time: '07:45', sonos: sonosDisabled, hue: hueEnabled),
+      );
+      expect(hueOnly.controller.alarmStopTargets.map((t) => t.key), [
+        'audio',
+        'hue',
+      ]);
+
+      final kasaOnly = await loadForStop(
+        _alarm(time: '07:45', sonos: sonosDisabled, kasa: kasaEnabled),
+      );
+      expect(kasaOnly.controller.alarmStopTargets.map((t) => t.key), [
+        'audio',
+        'kasa:plug-1',
+      ]);
+
+      final castOnly = await loadForStop(
+        _alarm(time: '07:45', sonos: sonosDisabled, chromecast: castEnabled),
+      );
+      expect(castOnly.controller.alarmStopTargets.map((t) => t.key), [
+        'audio',
+        'chromecast',
+      ]);
+    });
+
+    test('rows are named as the alarm settings name them', () async {
+      final devices = _FakeDevicesApi()
+        ..sonosGroupsResponse = const SonosGroupsResponse(
+          groups: [
+            SonosGroup(
+              id: 'group-1',
+              coordinatorId: 'speaker-1',
+              members: [
+                SonosGroupMember(speakerId: 'speaker-1', name: 'Kitchen'),
+                SonosGroupMember(speakerId: 'speaker-2', name: 'Patio'),
+              ],
+            ),
+          ],
+        )
+        ..hueLightsResponse = const HueLightsResponse(
+          lights: [HueLight(id: 'light-1', name: 'Hallway', isOn: false)],
+        )
+        ..plugsResponse = const KasaPlugsResponse(
+          plugs: [
+            KasaPlug(
+              id: 'plug-1',
+              alias: 'Christmas lights',
+              model: 'HS110',
+              ip: '192.168.1.10',
+              isOn: true,
+            ),
+            KasaPlug(
+              id: 'plug-2',
+              alias: 'Tree lights',
+              model: 'HS110',
+              ip: '192.168.1.11',
+              isOn: false,
+            ),
+          ],
+        )
+        ..chromecastDevicesResponse = const ChromecastDevicesResponse(
+          devices: [
+            ChromecastDevice(
+              id: 'cast-1',
+              name: 'Living room',
+              ip: '192.168.1.60',
+              port: 8009,
+            ),
+          ],
+        );
+
+      final controller = HomeController(
+        _FakeHomeApi(),
+        _FakeAlarmApi()..alarms = [fullAlarm],
+        _FakeServicesApi(),
+        devices,
+        hapticsController: HapticsController(FakeHapticsPreferencesStore()),
+        clock: () => mondayMorning,
+      );
+      await controller.load();
+
+      expect(controller.alarmStopTargets.map((t) => t.label), [
+        'Kitchen + Patio',
+        'Hallway',
+        'Christmas lights',
+        'Tree lights',
+        'Living room',
+      ]);
+
+      controller.dispose();
+    });
+
+    test('the Hue row names every configured light', () async {
+      final devices = _FakeDevicesApi()
+        ..hueLightsResponse = const HueLightsResponse(
+          lights: [
+            HueLight(id: 'light-1', name: 'Hallway', isOn: false),
+            HueLight(id: 'light-2', name: 'Landing', isOn: true),
+          ],
+        );
+
+      final controller = HomeController(
+        _FakeHomeApi(),
+        _FakeAlarmApi()
+          ..alarms = [
+            _alarm(
+              time: '07:45',
+              sonos: sonosDisabled,
+              hue: const HueSettings(
+                enabled: true,
+                lightIds: ['light-1', 'light-2'],
+                startBrightness: 10,
+                brightness: 80,
+                gradualBrightness: false,
+                brightnessDuration: 10,
+              ),
+            ),
+          ],
+        _FakeServicesApi(),
+        devices,
+        hapticsController: HapticsController(FakeHapticsPreferencesStore()),
+        clock: () => mondayMorning,
+      );
+      await controller.load();
+
+      final hue = controller.alarmStopTargets.firstWhere(
+        (t) => t.service == AlarmStopService.hue,
+      );
+      expect(hue.label, 'Hallway + Landing');
+
+      controller.dispose();
+    });
+
+    test('unresolved names keep the generic labels', () async {
+      // The default fake listings are empty, so no name resolves.
+      final loaded = await loadForStop(fullAlarm);
+
+      expect(loaded.controller.alarmStopTargets.map((t) => t.label), [
+        'Sonos',
+        'Hue lights',
+        'Kasa plug',
+        'Kasa plug',
+        'Chromecast',
+      ]);
+    });
+
+    test('stop-all calls exactly the shown rows calls', () async {
+      final services = _FakeServicesApi();
+      final controller = HomeController(
+        _FakeHomeApi(),
+        _FakeAlarmApi()
+          ..alarms = [
+            _alarm(
+              time: '07:45',
+              sonos: sonosDisabled,
+              hue: hueEnabled,
+              kasa: kasaEnabled,
+            ),
+          ],
+        services,
+        _FakeDevicesApi(),
+        hapticsController: HapticsController(FakeHapticsPreferencesStore()),
+        clock: () => mondayMorning,
+      );
+      await controller.load();
+
+      expect(controller.alarmStopTargets.map((t) => t.key), [
+        'audio',
+        'hue',
+        'kasa:plug-1',
+      ]);
+
+      await controller.stopFiringAlarm();
+
+      // Exactly the rows' calls: the audio backstop, the Hue off, and
+      // the one plug — no group stop for the disabled Sonos, no
+      // Chromecast call for the unconfigured board.
+      expect(services.stopAudioCalls, 1);
+      expect(services.stoppedGroupIds, isEmpty);
+      expect(services.turnHueOffCalls, 1);
+      expect(services.stoppedPlugIds, ['plug-1']);
+      expect(services.stoppedChromecastDeviceIds, isEmpty);
+
+      controller.dispose();
+    });
+
+    test('stopping the Sonos row dispatches its folded calls only', () async {
       final loaded = await loadForStop(fullAlarm);
       final controller = loaded.controller;
       final services = loaded.services;
 
-      final audio = controller.alarmStopTargets.firstWhere(
-        (t) => t.service == AlarmStopService.audio,
+      final sonos = controller.alarmStopTargets.firstWhere(
+        (t) => t.service == AlarmStopService.sonos,
       );
-      await controller.stopAlarmService(audio);
+      await controller.stopAlarmService(sonos);
 
+      // The row's call folds the audio backstop in with the group stop.
       expect(services.stopAudioCalls, 1);
-      expect(services.stoppedGroupIds, isEmpty);
+      expect(services.stoppedGroupIds, ['group-1']);
       expect(services.turnHueOffCalls, 0);
       expect(services.stoppedPlugIds, isEmpty);
       expect(services.stoppedChromecastDeviceIds, isEmpty);
 
-      expect(controller.isAlarmServiceStopped(audio), isTrue);
-      expect(controller.alarmServiceError(audio), isNull);
+      expect(controller.isAlarmServiceStopped(sonos), isTrue);
+      expect(controller.alarmServiceError(sonos), isNull);
     });
 
     test('a per-plug stop dispatches only that plug', () async {
@@ -958,17 +1187,17 @@ void main() {
         final hue = controller.alarmStopTargets.firstWhere(
           (t) => t.service == AlarmStopService.hue,
         );
-        final audio = controller.alarmStopTargets.firstWhere(
-          (t) => t.service == AlarmStopService.audio,
+        final sonos = controller.alarmStopTargets.firstWhere(
+          (t) => t.service == AlarmStopService.sonos,
         );
 
         await controller.stopAlarmService(hue);
-        await controller.stopAlarmService(audio);
+        await controller.stopAlarmService(sonos);
 
         expect(controller.alarmServiceError(hue), same(failure));
         expect(controller.isAlarmServiceStopped(hue), isFalse);
-        expect(controller.alarmServiceError(audio), isNull);
-        expect(controller.isAlarmServiceStopped(audio), isTrue);
+        expect(controller.alarmServiceError(sonos), isNull);
+        expect(controller.isAlarmServiceStopped(sonos), isTrue);
 
         // The others' stop actions remain available and still work.
         final plug = controller.alarmStopTargets.firstWhere(

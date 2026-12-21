@@ -284,11 +284,12 @@ class HomeController extends ChangeNotifier {
     super.dispose();
   }
 
-  /// Stop everything the firing alarm controls: the server audio
-  /// service, the alarm's Sonos group, Hue lights, the alarm's
-  /// selected Kasa plugs, and the Chromecast board. The calls run
-  /// concurrently and each failure is collected into [stopErrors]
-  /// without aborting the others.
+  /// Stop everything the firing alarm controls, one call per shown
+  /// row: the Sonos target with the audio backstop folded in (or the
+  /// audio backstop alone when no Sonos target is configured), the
+  /// Hue lights, the alarm's selected Kasa plugs, and the Chromecast
+  /// board. The calls run concurrently and each failure is collected
+  /// into [stopErrors] without aborting the others.
   Future<void> stopFiringAlarm() async {
     final alarm = _firingAlarm;
     if (alarm == null || _isStopping) return;
@@ -361,26 +362,57 @@ class HomeController extends ChangeNotifier {
     return '${alarm.id}|${start.toIso8601String()}';
   }
 
-  /// The services [alarm] controls that the stop control acts on. The
-  /// Sonos row exists only for group targets: speakers have no stop
-  /// endpoint and rely on the audio backstop.
-  List<AlarmStopTarget> _stopTargetsFor(Alarm alarm) => [
-    // Audio stop is the backstop: it covers alarms with no Sonos
-    // group, which play through the server's audio service.
-    const AlarmStopTarget(AlarmStopService.audio),
-    if (alarm.sonos.target.type == 'group')
-      const AlarmStopTarget(AlarmStopService.sonos),
-    if (alarm.hue.enabled) const AlarmStopTarget(AlarmStopService.hue),
-    if (alarm.kasa.enabled)
-      for (final plugId in alarm.kasa.plugIds)
+  /// The targets [alarm] controls that the stop control acts on: one
+  /// row per configured target, named as the alarm settings name it,
+  /// and no row for unconfigured services. The audio backstop folds
+  /// into the Sonos row's call when the alarm has a Sonos target;
+  /// without one, the audio row carries it alone.
+  List<AlarmStopTarget> _stopTargetsFor(Alarm alarm) {
+    final sonosTarget = alarm.sonos.target;
+    final sonosConfigured = alarm.sonos.enabled && sonosTarget.id.isNotEmpty;
+
+    return [
+      if (sonosConfigured)
         AlarmStopTarget(
-          AlarmStopService.kasa,
-          plugId: plugId,
-          plugAlias: _kasaPlugAliases[plugId],
+          AlarmStopService.sonos,
+          name: _sonosTargetNames[sonosTarget.id],
+        )
+      else
+        const AlarmStopTarget(AlarmStopService.audio),
+      if (alarm.hue.enabled)
+        AlarmStopTarget(
+          AlarmStopService.hue,
+          name: _hueRowName(alarm.hue.lightIds),
         ),
-    if (alarm.chromecast.enabled)
-      const AlarmStopTarget(AlarmStopService.chromecast),
-  ];
+      if (alarm.kasa.enabled)
+        for (final plugId in alarm.kasa.plugIds)
+          AlarmStopTarget(
+            AlarmStopService.kasa,
+            plugId: plugId,
+            name: _kasaPlugAliases[plugId],
+          ),
+      if (alarm.chromecast.enabled)
+        AlarmStopTarget(
+          AlarmStopService.chromecast,
+          name: _chromecastDeviceNames[alarm.chromecast.deviceId],
+        ),
+    ];
+  }
+
+  /// The Hue row's display name: the configured lights' resolved
+  /// names joined, or null — leaving the generic label — when any
+  /// light is unresolved.
+  String? _hueRowName(List<String> lightIds) {
+    if (lightIds.isEmpty) return null;
+
+    final names = <String>[];
+    for (final lightId in lightIds) {
+      final name = _hueLightNames[lightId];
+      if (name == null) return null;
+      names.add(name);
+    }
+    return names.join(' + ');
+  }
 
   /// Runs one target's stop call, records its outcome, and appends a
   /// label-and-error entry to [errors] when it fails.
@@ -397,7 +429,15 @@ class HomeController extends ChangeNotifier {
         case AlarmStopService.audio:
           await _servicesApi.stopAudio();
         case AlarmStopService.sonos:
-          await _servicesApi.stopSonosGroup(alarm.sonos.target.id);
+          // The audio backstop folds into the Sonos row's call: the
+          // server's audio service may be playing alongside the
+          // target. Speaker targets have no stop endpoint, so their
+          // row carries the backstop alone.
+          await Future.wait([
+            if (alarm.sonos.target.type == 'group')
+              _servicesApi.stopSonosGroup(alarm.sonos.target.id),
+            _servicesApi.stopAudio(),
+          ]);
         case AlarmStopService.hue:
           await _servicesApi.turnHueOff();
         case AlarmStopService.kasa:
