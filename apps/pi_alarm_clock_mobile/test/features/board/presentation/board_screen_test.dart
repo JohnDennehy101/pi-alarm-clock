@@ -14,11 +14,14 @@ import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_segment.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
+import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_view_settings.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/board_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/presets_section.dart';
 import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:provider/provider.dart';
+
+import '../../../helpers/mock_network_images.dart';
 
 const _presetMorning = BoardPreset(
   name: 'Morning',
@@ -36,13 +39,16 @@ const _presetEvening = BoardPreset(
 BoardTimelineResponse _timeline({
   List<BoardPreset>? presets,
   List<String>? order,
+  Map<String, BoardViewSettings>? views,
+  Map<String, String>? viewPreviews,
 }) {
   return BoardTimelineResponse(
-    views: const {},
+    views: views ?? const {},
     presets: presets ?? const [_presetMorning, _presetEvening],
     order: order ?? const ['weather', 'clock', 'news'],
     intro: const [],
     availableViews: const ['weather', 'clock', 'news'],
+    viewPreviews: viewPreviews ?? const {},
   );
 }
 
@@ -417,14 +423,21 @@ void main() {
     expect(find.text('Evening'), findsOneWidget);
   });
 
-  testWidgets('built-ins offer no actions, never edit or delete', (
+  testWidgets('built-ins offer the preview only, never edit or delete', (
     tester,
   ) async {
     await _pumpScreen(tester, _FakeBoardApi());
 
-    // Morning is the built-in: its tile carries no actions at all.
-    // The non-built-in Evening offers edit and delete, so the only
-    // Edit and Delete on the screen belong to it.
+    // Morning is the built-in: its tile offers the preview and no
+    // edit or delete. The non-built-in Evening offers all three, so
+    // the only Edit and Delete on the screen belong to it.
+    expect(
+      find.descendant(
+        of: _presetTile('Morning'),
+        matching: find.text('Preview'),
+      ),
+      findsOneWidget,
+    );
     expect(
       find.descendant(of: _presetTile('Morning'), matching: find.text('Edit')),
       findsNothing,
@@ -437,11 +450,88 @@ void main() {
       findsNothing,
     );
     expect(
+      find.descendant(
+        of: _presetTile('Evening'),
+        matching: find.text('Preview'),
+      ),
+      findsOneWidget,
+    );
+    expect(
       find.descendant(of: _presetTile('Evening'), matching: find.text('Edit')),
       findsOneWidget,
     );
+    expect(find.text('Preview'), findsNWidgets(2));
     expect(find.text('Edit'), findsOneWidget);
     expect(find.text('Delete'), findsOneWidget);
+  });
+
+  testWidgets('the preview action opens the step-through preview', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi()
+      ..timelineResponse = _timeline(
+        views: const {
+          'news': BoardViewSettings(
+            durationSeconds: 120,
+            refreshSeconds: 600,
+            kind: 'news',
+          ),
+          'clock': BoardViewSettings(
+            durationSeconds: 60,
+            refreshSeconds: 60,
+            kind: 'clock',
+          ),
+        },
+        viewPreviews: const {
+          'news': 'http://board.local:8080/display/board.png?panel=news',
+          'clock': 'http://board.local:8080/display/board.png?panel=clock',
+        },
+      );
+
+    await withMockNetworkImages(() async {
+      await _pumpScreen(tester, api);
+
+      await _tapPresetAction(tester, 'Evening', 'Preview');
+
+      // The dialog titles the preset and opens on its first step,
+      // labeled with the catalog's default timing.
+      final dialog = find.byType(AlertDialog);
+      expect(dialog, findsOneWidget);
+      expect(
+        find.descendant(of: dialog, matching: find.text('Evening')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialog, matching: find.text('Step 1 of 2')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialog, matching: find.text('News')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialog, matching: find.text('2m every 10m')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.descendant(of: dialog, matching: find.text('Next')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: dialog, matching: find.text('Step 2 of 2')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialog, matching: find.text('Clock')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialog, matching: find.text('1m every 1m')),
+        findsOneWidget,
+      );
+    });
   });
 
   testWidgets('the window offers a create-preset action', (tester) async {

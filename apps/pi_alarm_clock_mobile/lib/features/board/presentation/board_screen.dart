@@ -6,6 +6,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controll
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/board/application/board_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
+import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/preset_preview.dart';
 import 'package:pi_alarm_clock_mobile/features/board/presentation/widgets/presets_section.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/confirm_destructive.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
@@ -91,6 +92,12 @@ class _BoardScreenState extends State<BoardScreen> {
                   : PresetsSection(
                       presets: timeline.presets,
                       usageByPreset: _presetUsage(timeline.presets, alarms),
+                      onPreview: (preset) => showPresetPreview(
+                        context,
+                        preset: preset,
+                        viewPreviews: timeline.viewPreviews,
+                        views: timeline.views,
+                      ),
                       onEdit: (name) => _openBuilder(presetName: name),
                       onDelete: (name) => _confirmDeletePreset(name),
                     ),

@@ -13,7 +13,7 @@
 
 - [x] 3.1 Extend `_presetUsage` in `board_screen.dart` to also count alarms whose `chromecast.boardIntro` names the preset; verify with `flutter test test/` covering timeline-only, intro-only, both, and neither
 - [x] 3.2 Remove the preset row tap-to-apply wiring and the active-preset indicator from the board window's preset list (keep edit, delete, and the API method for the preview's test cast); verify with `flutter test test/` (updated board window and navigation tests) and `flutter analyze`
-- [ ] 3.3 Add the per-preset preview: a step-through view showing each segment's live-rendered view (reusing the timeline response's preview URLs) with its duration/refresh label (segment override or the view's default timing) and a step position indicator, navigable previous/next; verify with `flutter test test/` (widget tests for stepping, labels, and default-timing fallback) and `flutter analyze`
+- [x] 3.3 Add the per-preset preview: a step-through view showing each segment's live-rendered view (reusing the timeline response's preview URLs) with its duration/refresh label (segment override or the view's default timing) and a step position indicator, navigable previous/next; verify with `flutter test test/` (widget tests for stepping, labels, and default-timing fallback) and `flutter analyze`
 - [ ] 3.4 Add the preview's explicit test-cast action reusing `setTimelinePresetOrder` so the idle board casts the preset to the paired Chromecast; verify with `flutter test test/` (hand-written fake asserting the order call fires only from the explicit action) and `flutter analyze`
 
 ## 4. Configurable haptics

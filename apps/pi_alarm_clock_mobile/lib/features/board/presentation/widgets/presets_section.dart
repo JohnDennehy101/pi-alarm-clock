@@ -5,16 +5,17 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/section_card.dart';
 
 /// The preset list: each tile shows the preset's name, composition,
-/// and alarm usage, with edit and delete actions; delete is guarded
-/// by the server's reference constraint. Built-in presets ship with
-/// the server and offer no actions. The list is manage-only — tapping
-/// a row applies nothing to the live board and no preset is
-/// identified as active.
+/// and alarm usage, with a preview action plus edit and delete;
+/// delete is guarded by the server's reference constraint. Built-in
+/// presets ship with the server and offer the preview only. The list
+/// is manage-only — tapping a row applies nothing to the live board
+/// and no preset is identified as active.
 class PresetsSection extends StatelessWidget {
   const PresetsSection({
     super.key,
     required this.presets,
     required this.usageByPreset,
+    required this.onPreview,
     required this.onEdit,
     required this.onDelete,
   });
@@ -24,6 +25,7 @@ class PresetsSection extends StatelessWidget {
   /// Alarm names referencing each preset, keyed by preset name.
   final Map<String, List<String>> usageByPreset;
 
+  final ValueChanged<BoardPreset> onPreview;
   final ValueChanged<String> onEdit;
   final ValueChanged<String> onDelete;
 
@@ -47,6 +49,7 @@ class PresetsSection extends StatelessWidget {
             PresetTile(
               preset: preset,
               usedBy: usageByPreset[preset.name] ?? const [],
+              onPreview: onPreview,
               onEdit: onEdit,
               onDelete: onDelete,
             ),
@@ -57,14 +60,16 @@ class PresetsSection extends StatelessWidget {
 }
 
 /// One preset's tile: its name, the composition it saves, its alarm
-/// usage, and — for presets that are not built in — the edit and
-/// delete actions. The tile carries no tap action: the list never
-/// applies a preset to the live board.
+/// usage, and its actions — the step-through preview for every
+/// preset, plus edit and delete for presets that are not built in.
+/// The tile carries no tap action: the list never applies a preset
+/// to the live board.
 class PresetTile extends StatelessWidget {
   const PresetTile({
     super.key,
     required this.preset,
     required this.usedBy,
+    required this.onPreview,
     required this.onEdit,
     required this.onDelete,
   });
@@ -74,6 +79,7 @@ class PresetTile extends StatelessWidget {
   /// Alarm names referencing this preset; empty means unused.
   final List<String> usedBy;
 
+  final ValueChanged<BoardPreset> onPreview;
   final ValueChanged<String> onEdit;
   final ValueChanged<String> onDelete;
 
@@ -116,15 +122,20 @@ class PresetTile extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          // Built-ins cannot be edited, so they offer no actions;
-          // the server refuses deleting a referenced preset, so the
-          // app offers the action only where the delete can land.
-          if (!preset.builtIn)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
+          // Every preset offers the step-through preview; built-ins
+          // cannot be edited, so they offer nothing else, and the
+          // server refuses deleting a referenced preset, so the app
+          // offers the action only where the delete can land.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton(
+                  onPressed: () => onPreview(preset),
+                  child: const Text('Preview'),
+                ),
+                if (!preset.builtIn) ...[
                   TextButton(
                     onPressed: () => onEdit(preset.name),
                     child: const Text('Edit'),
@@ -135,8 +146,9 @@ class PresetTile extends StatelessWidget {
                       child: const Text('Delete'),
                     ),
                 ],
-              ),
+              ],
             ),
+          ),
         ],
       ),
     );

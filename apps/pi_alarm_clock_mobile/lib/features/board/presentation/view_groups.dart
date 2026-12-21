@@ -41,3 +41,55 @@ String displayNameForView(String view) {
   if (name.isEmpty) return view;
   return name[0].toUpperCase() + name.substring(1);
 }
+
+/// The view-name aliases that render the same board panel, keyed by
+/// the canonical name the server's timing settings use. Presets may
+/// store any alias — built-ins store canonical names ("bus.schedule"),
+/// the builder composes offered names ("bus", "schedule") — while the
+/// timeline response keys preview URLs by offered names and timing
+/// settings by canonical names, so a stored segment name matches
+/// neither map directly. Mirrors the server's panelForViewName table.
+const _panelAliases = <String, List<String>>{
+  'weather': ['weather'],
+  'bus.schedule': [
+    ..._busAliases,
+    'timetable',
+    'bus.schedule',
+    'bus.timetable',
+  ],
+  'bus.map': ['map', 'bus.map'],
+  'bus.progress': ['progress', 'bus.progress', 'track', 'bus.track'],
+  'calendar.grid': ['calendar', 'calendar.grid', 'grid'],
+  'calendar.countdown': ['calendar.countdown', 'countdown'],
+  'calendar.reveal': ['calendar.reveal', 'reveal'],
+  'calendar.content': ['calendar.content', 'content'],
+};
+
+/// The canonical name of the panel [view] renders; unknown names
+/// keep themselves.
+String canonicalViewName(String view) {
+  final lowered = view.toLowerCase().trim();
+
+  for (final entry in _panelAliases.entries) {
+    if (entry.value.contains(lowered)) return entry.key;
+  }
+
+  return view;
+}
+
+/// Every name the server may key [view]'s panel under, most specific
+/// first: the stored name itself, its canonical name, then the
+/// panel's remaining aliases. Lookups of preview URLs and timing
+/// settings try each in turn so any stored alias resolves.
+List<String> viewNameCandidates(String view) {
+  final canonical = canonicalViewName(view);
+  final candidates = <String>[view];
+
+  if (canonical != view) candidates.add(canonical);
+
+  for (final alias in _panelAliases[canonical] ?? const <String>[]) {
+    if (!candidates.contains(alias)) candidates.add(alias);
+  }
+
+  return candidates;
+}
