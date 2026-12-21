@@ -154,6 +154,56 @@ void main() {
     expect(find.text('Chromecast'), findsOneWidget);
   });
 
+  testWidgets('the expanded rows render the resolved target names', (
+    tester,
+  ) async {
+    const namedTargets = [
+      AlarmStopTarget(AlarmStopService.sonos, name: 'Kitchen + Patio'),
+      AlarmStopTarget(AlarmStopService.hue, name: 'Hallway + Landing'),
+      AlarmStopTarget(
+        AlarmStopService.kasa,
+        plugId: 'plug-1',
+        name: 'Christmas lights',
+      ),
+      AlarmStopTarget(AlarmStopService.chromecast, name: 'Living room'),
+    ];
+
+    await _pumpHarness(tester, stopTargets: namedTargets);
+    await tester.tap(find.text('Stop individual services'));
+    await tester.pump();
+
+    expect(find.text('Kitchen + Patio'), findsOneWidget);
+    expect(find.text('Hallway + Landing'), findsOneWidget);
+    expect(find.text('Christmas lights'), findsOneWidget);
+    expect(find.text('Living room'), findsOneWidget);
+
+    // Once names resolve, the generic service labels stay out.
+    expect(find.text('Sonos'), findsNothing);
+    expect(find.text('Hue lights'), findsNothing);
+    expect(find.text('Chromecast'), findsNothing);
+  });
+
+  testWidgets('a named row still dispatches its own target', (tester) async {
+    const namedTargets = [
+      AlarmStopTarget(AlarmStopService.sonos, name: 'Kitchen + Patio'),
+      AlarmStopTarget(AlarmStopService.hue, name: 'Hallway + Landing'),
+      AlarmStopTarget(AlarmStopService.chromecast, name: 'Living room'),
+    ];
+
+    final dispatched = <AlarmStopTarget>[];
+    await _pumpHarness(
+      tester,
+      stopTargets: namedTargets,
+      onDispatch: dispatched.add,
+    );
+    await tester.tap(find.text('Stop individual services'));
+    await tester.pump();
+    await tapRowStop(tester, 'Kitchen + Patio');
+
+    expect(dispatched, [namedTargets.first]);
+    expect(find.text('Stopped'), findsOneWidget);
+  });
+
   testWidgets('rows reflect which services the alarm actually enabled', (
     tester,
   ) async {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
@@ -5,12 +7,19 @@ import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_ap
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_device.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/chromecast_devices_response.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_light.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/hue_lights_response.dart';
+import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plug.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
 import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/hue_status.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_group.dart';
+import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_groups_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_status.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/home_screen.dart';
@@ -106,12 +115,55 @@ class _FakeServicesApi implements ServicesApi {
       throw UnimplementedError(invocation.memberName.toString());
 }
 
-/// Fake [DevicesApi] serving an empty Kasa plug list; every other
-/// endpoint is unimplemented.
+/// Fake [DevicesApi] with seedable device listings; unset listings
+/// serve empty lists and each can fail independently, so a test
+/// decides which target names resolve.
 class _FakeDevicesApi implements DevicesApi {
+  KasaPlugsResponse plugsResponse = const KasaPlugsResponse(plugs: []);
+  Object? getKasaPlugsError;
+
+  SonosGroupsResponse sonosGroupsResponse = const SonosGroupsResponse(
+    groups: [],
+  );
+  Object? getSonosGroupsError;
+
+  /// When set, the groups listing answers only once the completer
+  /// completes, so a test can hold the name resolution back past the
+  /// panel's first frame.
+  Completer<SonosGroupsResponse>? sonosGroupsPending;
+
+  HueLightsResponse hueLightsResponse = const HueLightsResponse(lights: []);
+  Object? getHueLightsError;
+
+  ChromecastDevicesResponse chromecastDevicesResponse =
+      const ChromecastDevicesResponse(devices: []);
+  Object? getChromecastDevicesError;
+
   @override
-  Future<KasaPlugsResponse> getKasaPlugs() async =>
-      const KasaPlugsResponse(plugs: []);
+  Future<KasaPlugsResponse> getKasaPlugs() async {
+    if (getKasaPlugsError != null) throw getKasaPlugsError!;
+    return plugsResponse;
+  }
+
+  @override
+  Future<SonosGroupsResponse> getSonosGroups() async {
+    if (getSonosGroupsError != null) throw getSonosGroupsError!;
+    final pending = sonosGroupsPending;
+    if (pending != null) return pending.future;
+    return sonosGroupsResponse;
+  }
+
+  @override
+  Future<HueLightsResponse> getHueLights() async {
+    if (getHueLightsError != null) throw getHueLightsError!;
+    return hueLightsResponse;
+  }
+
+  @override
+  Future<ChromecastDevicesResponse> getChromecastDevices() async {
+    if (getChromecastDevicesError != null) throw getChromecastDevicesError!;
+    return chromecastDevicesResponse;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -143,12 +195,14 @@ class _Harness {
     required this.alarmApi,
     required this.servicesApi,
     required this.alarmController,
+    required this.homeController,
   });
 
   final _FakeHomeApi homeApi;
   final _FakeAlarmApi alarmApi;
   final _FakeServicesApi servicesApi;
   final AlarmController alarmController;
+  final HomeController homeController;
 }
 
 /// A tall viewport so the whole home dashboard renders without
@@ -159,6 +213,7 @@ Future<_Harness> _pumpHome(
   DateTime? now,
   DateTime Function()? clock,
   _FakeServicesApi? servicesApi,
+  _FakeDevicesApi? devicesApi,
 }) async {
   tester.view.physicalSize = const Size(1000, 2200);
   tester.view.devicePixelRatio = 1.0;
@@ -172,7 +227,7 @@ Future<_Harness> _pumpHome(
     homeApi,
     alarmApi,
     services,
-    _FakeDevicesApi(),
+    devicesApi ?? _FakeDevicesApi(),
     hapticsController: HapticsController(FakeHapticsPreferencesStore()),
     clock: clock ?? (now == null ? null : () => now),
   )..load();
@@ -200,6 +255,7 @@ Future<_Harness> _pumpHome(
     alarmApi: alarmApi,
     servicesApi: services,
     alarmController: alarmController,
+    homeController: homeController,
   );
 }
 
@@ -459,6 +515,226 @@ void main() {
       // The panel stays up with the dashboard still beneath it.
       expect(find.byType(FiringAlarmPanel), findsOneWidget);
       expect(find.byType(ClockText), findsOneWidget);
+    });
+
+    testWidgets('the expanded rows name the configured targets', (
+      tester,
+    ) async {
+      final devices = _FakeDevicesApi()
+        ..sonosGroupsResponse = const SonosGroupsResponse(
+          groups: [
+            SonosGroup(
+              id: 'group-1',
+              coordinatorId: 'speaker-1',
+              members: [
+                SonosGroupMember(speakerId: 'speaker-1', name: 'Kitchen'),
+                SonosGroupMember(speakerId: 'speaker-2', name: 'Patio'),
+              ],
+            ),
+          ],
+        )
+        ..hueLightsResponse = const HueLightsResponse(
+          lights: [HueLight(id: 'light-1', name: 'Hallway', isOn: false)],
+        )
+        ..plugsResponse = const KasaPlugsResponse(
+          plugs: [
+            KasaPlug(
+              id: 'plug-1',
+              alias: 'Christmas lights',
+              model: 'HS110',
+              ip: '192.168.1.10',
+              isOn: true,
+            ),
+            KasaPlug(
+              id: 'plug-2',
+              alias: 'Tree lights',
+              model: 'HS110',
+              ip: '192.168.1.11',
+              isOn: false,
+            ),
+          ],
+        )
+        ..chromecastDevicesResponse = const ChromecastDevicesResponse(
+          devices: [
+            ChromecastDevice(
+              id: 'cast-1',
+              name: 'Living room',
+              ip: '192.168.1.60',
+              port: 8009,
+            ),
+          ],
+        );
+
+      await _pumpHome(
+        tester,
+        alarms: [_firingAlarm()],
+        now: DateTime(2025, 6, 9, 8, 0),
+        devicesApi: devices,
+      );
+
+      await tester.tap(find.text('Stop individual services'));
+      await tester.pump();
+
+      final panel = find.byType(FiringAlarmPanel);
+      expect(
+        find.descendant(of: panel, matching: find.text('Kitchen + Patio')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Hallway')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Christmas lights')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Tree lights')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Living room')),
+        findsOneWidget,
+      );
+
+      // The resolved names replace the generic service labels, and the
+      // folded audio backstop shows no row of its own.
+      expect(
+        find.descendant(of: panel, matching: find.text('Sonos')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Hue lights')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Chromecast')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Audio')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('an unresolvable name falls back to a generic row that '
+        'still stops', (tester) async {
+      final devices = _FakeDevicesApi()
+        ..getSonosGroupsError = Exception('lan unreachable')
+        ..getHueLightsError = Exception('lan unreachable')
+        ..getChromecastDevicesError = Exception('lan unreachable');
+
+      final harness = await _pumpHome(
+        tester,
+        alarms: [_firingAlarm()],
+        now: DateTime(2025, 6, 9, 8, 0),
+        devicesApi: devices,
+      );
+
+      await tester.tap(find.text('Stop individual services'));
+      await tester.pump();
+
+      final panel = find.byType(FiringAlarmPanel);
+      expect(
+        find.descendant(of: panel, matching: find.text('Sonos')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Hue lights')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Chromecast')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Kasa plug')),
+        findsNWidgets(2),
+      );
+
+      // The generic row's stop call still works: the Sonos row folds
+      // the group stop and the audio backstop.
+      final sonosRow = find.ancestor(
+        of: find.descendant(of: panel, matching: find.text('Sonos')),
+        matching: find.byType(Row),
+      );
+      await tester.tap(
+        find.descendant(
+          of: sonosRow,
+          matching: find.widgetWithText(TextButton, 'Stop'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(harness.servicesApi.stopAudioCalls, 1);
+      expect(harness.servicesApi.stoppedGroupIds, ['group-1']);
+    });
+
+    testWidgets('rows update to the resolved names when the listings '
+        'arrive after the panel appears', (tester) async {
+      final sonosPending = Completer<SonosGroupsResponse>();
+      final devices = _FakeDevicesApi()
+        ..sonosGroupsPending = sonosPending
+        ..hueLightsResponse = const HueLightsResponse(
+          lights: [HueLight(id: 'light-1', name: 'Hallway', isOn: false)],
+        );
+
+      final harness = await _pumpHome(
+        tester,
+        alarms: const [],
+        now: DateTime(2025, 6, 9, 8, 0),
+        devicesApi: devices,
+      );
+      expect(find.byType(FiringAlarmPanel), findsNothing);
+
+      // The alarm starts firing between loads: the panel appears at
+      // once while the Sonos groups listing is still in flight.
+      harness.homeController.replaceAlarms([_firingAlarm()]);
+      await tester.pump();
+
+      final panel = find.byType(FiringAlarmPanel);
+      expect(panel, findsOneWidget);
+
+      await tester.tap(find.text('Stop individual services'));
+      await tester.pump();
+
+      // The in-flight listing leaves the Sonos row generic; the Hue
+      // listing already answered, so its row is named.
+      expect(
+        find.descendant(of: panel, matching: find.text('Sonos')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Hallway')),
+        findsOneWidget,
+      );
+
+      // The listing arrives: the row updates to the resolved name.
+      sonosPending.complete(
+        const SonosGroupsResponse(
+          groups: [
+            SonosGroup(
+              id: 'group-1',
+              coordinatorId: 'speaker-1',
+              members: [
+                SonosGroupMember(speakerId: 'speaker-1', name: 'Kitchen'),
+                SonosGroupMember(speakerId: 'speaker-2', name: 'Patio'),
+              ],
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.descendant(of: panel, matching: find.text('Kitchen + Patio')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Sonos')),
+        findsNothing,
+      );
     });
   });
 

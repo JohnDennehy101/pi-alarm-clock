@@ -27,7 +27,7 @@
 
 - [x] 5.1 Resolve the firing alarm's target names in the home controller when an alarm starts firing — Sonos speaker/group names, Chromecast device name, Hue light names — mirroring the existing Kasa alias refresh pattern, with generic-label fallbacks when a listing fails; verify with `flutter test test/` covering resolution success and failure fallbacks
 - [x] 5.2 Rebuild `_stopTargetsFor` to emit one row per configured target named as the alarm settings name it (Sonos target by name with the audio backstop folded into its call, one row per Kasa plug, Chromecast device by name, one Hue row naming the configured lights) and no row for unconfigured services; verify with `flutter test test/` covering group target, speaker target, Sonos disabled, each unconfigured service, and stop-all calling exactly the shown rows' calls
-- [ ] 5.3 Update the firing panel and stop-target labels to render the resolved names; verify with `flutter test test/` (widget tests for the expanded rows) and `flutter analyze`
+- [x] 5.3 Update the firing panel and stop-target labels to render the resolved names; verify with `flutter test test/` (widget tests for the expanded rows) and `flutter analyze`
 
 ## 6. Advent set-entry image picker fix
 
