@@ -105,9 +105,10 @@ class _BoardScreenState extends State<BoardScreen> {
   }
 
   /// The alarms referencing each preset: an alarm uses a preset when
-  /// its Chromecast settings are enabled and its stored preset
-  /// reference names it, so custom orders never attribute to a
-  /// preset.
+  /// its Chromecast settings are enabled and either its stored
+  /// timeline preset or its board intro names it, so custom orders
+  /// never attribute to a preset. An alarm naming the same preset
+  /// through both references is counted once.
   Map<String, List<String>> _presetUsage(
     List<BoardPreset> presets,
     List<Alarm> alarms,
@@ -117,7 +118,8 @@ class _BoardScreenState extends State<BoardScreen> {
         preset.name: [
           for (final alarm in alarms)
             if (alarm.chromecast.enabled &&
-                alarm.chromecast.boardTimelinePreset == preset.name)
+                (alarm.chromecast.boardTimelinePreset == preset.name ||
+                    alarm.chromecast.boardIntro == preset.name))
               alarm.name,
         ],
     };

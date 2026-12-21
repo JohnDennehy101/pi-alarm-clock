@@ -123,6 +123,7 @@ Alarm _alarm({
   required String name,
   bool chromecastEnabled = false,
   String? boardTimelinePreset,
+  String boardIntro = '',
 }) {
   return Alarm(
     id: id,
@@ -153,7 +154,7 @@ Alarm _alarm({
       displayOffsetMinutes: 0,
       displayDurationMinutes: 0,
       boardTimeline: '',
-      boardIntro: '',
+      boardIntro: boardIntro,
       boardTimelinePreset: boardTimelinePreset,
     ),
   );
@@ -572,6 +573,71 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('usage counts timeline and intro preset references', (
+    tester,
+  ) async {
+    final alarms = _alarmController(
+      _FakeAlarmApi([
+        // Timeline reference only.
+        _alarm(
+          id: 'alarm-1',
+          name: 'Timeline only',
+          chromecastEnabled: true,
+          boardTimelinePreset: 'Morning',
+        ),
+        // Intro reference only.
+        _alarm(
+          id: 'alarm-2',
+          name: 'Intro only',
+          chromecastEnabled: true,
+          boardIntro: 'Evening',
+        ),
+        // Both references name the same preset; counted once.
+        _alarm(
+          id: 'alarm-3',
+          name: 'Both',
+          chromecastEnabled: true,
+          boardTimelinePreset: 'Morning',
+          boardIntro: 'Morning',
+        ),
+        // Neither reference names a stored preset.
+        _alarm(
+          id: 'alarm-4',
+          name: 'Neither',
+          chromecastEnabled: true,
+          boardTimelinePreset: 'morning-commute',
+          boardIntro: 'advent-intro',
+        ),
+        // A disabled Chromecast never references a preset, whatever
+        // its stored intro names.
+        _alarm(
+          id: 'alarm-5',
+          name: 'Disabled',
+          chromecastEnabled: false,
+          boardIntro: 'Morning',
+        ),
+      ]),
+    );
+    await _pumpScreen(tester, _FakeBoardApi(), alarmController: alarms);
+
+    expect(
+      find.descendant(
+        of: _presetTile('Morning'),
+        matching: find.text('Used by Timeline only, Both'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _presetTile('Evening'),
+        matching: find.text('Used by Intro only'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Neither'), findsNothing);
+    expect(find.textContaining('Disabled'), findsNothing);
   });
 
   testWidgets(
