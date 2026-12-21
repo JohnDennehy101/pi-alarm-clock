@@ -11,14 +11,16 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/expandable_preview.dart';
 /// timing it plays with — duration and refresh, each from the
 /// segment's stored override or the view's catalog default — plus a
 /// step position indicator, navigable previous and next. The preview
-/// only watches the composition; casting it to the Chromecast is a
-/// separate explicit action.
+/// only watches the composition; casting it to the paired Chromecast
+/// happens solely through the explicit test-cast action
+/// ([onTestCast]), never as a side effect of browsing.
 class PresetPreview extends StatefulWidget {
   const PresetPreview({
     super.key,
     required this.preset,
     required this.viewPreviews,
     required this.views,
+    this.onTestCast,
   });
 
   /// The preset whose composition steps through.
@@ -32,6 +34,11 @@ class PresetPreview extends StatefulWidget {
   /// step without a timing override labels itself with its view's
   /// entry here.
   final Map<String, BoardViewSettings> views;
+
+  /// The explicit test-cast action: casts the preset to the paired
+  /// Chromecast so it can be watched cycling between alarms. Null
+  /// hides the action — browsing the preview never casts on its own.
+  final VoidCallback? onTestCast;
 
   @override
   State<PresetPreview> createState() => _PresetPreviewState();
@@ -106,6 +113,16 @@ class _PresetPreviewState extends State<PresetPreview> {
             ),
           ],
         ),
+        if (widget.onTestCast != null) ...[
+          const SizedBox(height: 12),
+          // The one deliberate cast affordance: browsing the preview
+          // never casts, only this button does.
+          FilledButton.icon(
+            onPressed: widget.onTestCast,
+            icon: const Icon(Icons.cast),
+            label: const Text('Test on Chromecast'),
+          ),
+        ],
       ],
     );
   }
@@ -198,11 +215,15 @@ const _previewWidth = 480.0;
 
 /// Shows [PresetPreview] for [preset] in a dialog titled with the
 /// preset's name; the call completes once the preview is dismissed.
+/// [onTestCast] fires from the preview's explicit test-cast action,
+/// which dismisses the dialog first so the outcome — a confirmation
+/// or an inline error — shows on the screen behind it.
 Future<void> showPresetPreview(
   BuildContext context, {
   required BoardPreset preset,
   required Map<String, String> viewPreviews,
   required Map<String, BoardViewSettings> views,
+  VoidCallback? onTestCast,
 }) {
   return showDialog<void>(
     context: context,
@@ -214,6 +235,12 @@ Future<void> showPresetPreview(
           preset: preset,
           viewPreviews: viewPreviews,
           views: views,
+          onTestCast: onTestCast == null
+              ? null
+              : () {
+                  Navigator.of(dialogContext).pop();
+                  onTestCast();
+                },
         ),
       ),
     ),

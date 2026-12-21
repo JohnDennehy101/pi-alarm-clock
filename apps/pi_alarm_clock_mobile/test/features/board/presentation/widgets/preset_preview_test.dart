@@ -45,6 +45,7 @@ Future<void> _pumpPreview(
   BoardPreset preset = _preset,
   Map<String, BoardViewSettings> views = _views,
   Map<String, String> viewPreviews = _previews,
+  VoidCallback? onTestCast,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -56,6 +57,7 @@ Future<void> _pumpPreview(
               preset: preset,
               viewPreviews: viewPreviews,
               views: views,
+              onTestCast: onTestCast,
             ),
           ),
         ),
@@ -295,6 +297,38 @@ void main() {
       expect(find.text('Weather'), findsOneWidget);
       expect(find.text('1m every 5m'), findsOneWidget);
     }, failUrls: {_previews['weather']!});
+  });
+
+  testWidgets('the test-cast action fires only from its explicit button', (
+    tester,
+  ) async {
+    var casts = 0;
+
+    await withMockNetworkImages(() async {
+      await _pumpPreview(tester, onTestCast: () => casts++);
+
+      // Browsing the preview — opening it and stepping through —
+      // casts nothing.
+      expect(casts, 0);
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Previous'));
+      await tester.pumpAndSettle();
+      expect(casts, 0);
+
+      await tester.tap(find.text('Test on Chromecast'));
+      await tester.pumpAndSettle();
+
+      expect(casts, 1);
+    });
+  });
+
+  testWidgets('no test-cast action shows without a callback', (tester) async {
+    await withMockNetworkImages(() async {
+      await _pumpPreview(tester);
+
+      expect(find.text('Test on Chromecast'), findsNothing);
+    });
   });
 
   testWidgets('an empty preset shows a note instead of steps', (tester) async {

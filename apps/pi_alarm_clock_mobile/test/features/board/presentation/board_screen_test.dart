@@ -64,16 +64,21 @@ class _FakeBoardApi implements BoardApi {
   /// loading state.
   Completer<void>? hold;
 
+  /// The timeline the fake answers a test cast with.
+  BoardTimelineResponse presetOrderResponse = _timeline();
+
+  Object? presetOrderError;
   Object? deletePresetError;
 
   int getTimelineCalls = 0;
 
-  /// Counts order calls so a test can assert a preset row tap
-  /// dispatches none; the screen never applies a preset, so the
-  /// call itself would be a bug and fails loudly.
+  /// Counts order calls so a test can assert the order fires only
+  /// from the preview's explicit test-cast action, never from
+  /// browsing the list or the preview.
   int presetOrderCalls = 0;
   int deletePresetCalls = 0;
 
+  String? lastPresetOrderName;
   String? lastDeleteName;
 
   @override
@@ -86,7 +91,9 @@ class _FakeBoardApi implements BoardApi {
   @override
   Future<BoardTimelineResponse> setTimelinePresetOrder(String presetName) {
     presetOrderCalls++;
-    throw UnimplementedError();
+    lastPresetOrderName = presetName;
+    if (presetOrderError != null) return Future.error(presetOrderError!);
+    return Future.value(presetOrderResponse);
   }
 
   @override
@@ -533,6 +540,69 @@ void main() {
       );
     });
   });
+
+  testWidgets('the preview test cast fires only from the explicit action', (
+    tester,
+  ) async {
+    final api = _FakeBoardApi();
+
+    await withMockNetworkImages(() async {
+      await _pumpScreen(tester, api);
+      await _tapPresetAction(tester, 'Evening', 'Preview');
+
+      // Browsing the preview — opening it and stepping through —
+      // dispatches no order call.
+      expect(api.presetOrderCalls, 0);
+      final dialog = find.byType(AlertDialog);
+      await tester.tap(
+        find.descendant(of: dialog, matching: find.text('Next')),
+      );
+      await tester.pumpAndSettle();
+      expect(api.presetOrderCalls, 0);
+
+      await tester.tap(
+        find.descendant(of: dialog, matching: find.text('Test on Chromecast')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(api.presetOrderCalls, 1);
+      expect(api.lastPresetOrderName, 'Evening');
+
+      // The dialog closes so the acknowledged outcome shows on the
+      // board screen behind it.
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Casting Evening to the Chromecast'), findsOneWidget);
+    });
+  });
+
+  testWidgets(
+    'a failing test cast shows the inline error on the board screen',
+    (tester) async {
+      final api = _FakeBoardApi()
+        ..presetOrderError = const HttpException(
+          'API request failed (500): server rejected the order',
+        );
+
+      await withMockNetworkImages(() async {
+        await _pumpScreen(tester, api);
+        await _tapPresetAction(tester, 'Evening', 'Preview');
+
+        await tester.tap(find.text('Test on Chromecast'));
+        await tester.pumpAndSettle();
+
+        expect(api.presetOrderCalls, 1);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(
+          find.text('The alarm clock server returned an error.'),
+          findsOneWidget,
+        );
+
+        // The screen still renders the preset list.
+        expect(find.text('Morning'), findsOneWidget);
+        expect(find.text('Evening'), findsOneWidget);
+      });
+    },
+  );
 
   testWidgets('the window offers a create-preset action', (tester) async {
     await _pumpScreen(tester, _FakeBoardApi());

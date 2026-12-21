@@ -15,6 +15,12 @@ class _FakeBoardApi implements BoardApi {
   /// server's acknowledged state after a mutation.
   BoardTimelineResponse timeline;
 
+  /// What the preset-order endpoint answers with.
+  BoardTimelineResponse presetOrderResponse = _timeline;
+
+  /// When set, the preset-order endpoint fails with it.
+  Object? presetOrderError;
+
   /// What create and update preset answer with.
   BoardPreset presetResponse = const BoardPreset(
     name: 'holiday',
@@ -27,6 +33,7 @@ class _FakeBoardApi implements BoardApi {
 
   int timelineCalls = 0;
 
+  String? lastPresetOrderName;
   String? lastCreateName;
   List<BoardPresetSegment>? lastCreateSegments;
   String? lastUpdateName;
@@ -39,8 +46,11 @@ class _FakeBoardApi implements BoardApi {
   }
 
   @override
-  Future<BoardTimelineResponse> setTimelinePresetOrder(String presetName) =>
-      throw UnimplementedError();
+  Future<BoardTimelineResponse> setTimelinePresetOrder(String presetName) {
+    lastPresetOrderName = presetName;
+    if (presetOrderError != null) return Future.error(presetOrderError!);
+    return Future.value(presetOrderResponse);
+  }
 
   @override
   Future<BoardPresetListResponse> listPresets() {
@@ -180,6 +190,35 @@ void main() {
     await controller.load();
 
     expect(notifications, 2);
+  });
+
+  test(
+    'castPreset sets the order and adopts the acknowledged timeline',
+    () async {
+      final api = _FakeBoardApi()..presetOrderResponse = _presetTimeline;
+      final controller = BoardController(api);
+
+      final acknowledged = await controller.castPreset('holiday');
+
+      expect(acknowledged, isTrue);
+      expect(api.lastPresetOrderName, 'holiday');
+      expect(controller.timeline, same(_presetTimeline));
+      expect(controller.actionError, isNull);
+    },
+  );
+
+  test('a failed cast keeps the last timeline and records its error', () async {
+    final api = _FakeBoardApi()
+      ..presetOrderError = const HttpException('server rejected the order');
+    final controller = BoardController(api);
+    await controller.load();
+    final before = controller.timeline;
+
+    final acknowledged = await controller.castPreset('holiday');
+
+    expect(acknowledged, isFalse);
+    expect(controller.timeline, same(before));
+    expect(controller.actionError, isNotNull);
   });
 
   test('createPreset posts the segments and adopts the acknowledged '

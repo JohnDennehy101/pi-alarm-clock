@@ -21,8 +21,8 @@ class BoardController extends ChangeNotifier {
   /// can map it to a friendly sentence.
   Object? _error;
 
-  /// The last error from a preset edit, shown inline on the board
-  /// screen.
+  /// The last error from a timeline or preset edit — a test cast or
+  /// a preset change — shown inline on the board screen.
   Object? _actionError;
 
   BoardTimelineResponse? get timeline => _timeline;
@@ -38,7 +38,7 @@ class BoardController extends ChangeNotifier {
   /// The last load error, if any.
   Object? get error => _error;
 
-  /// The last error from a preset edit, if any.
+  /// The last error from a timeline or preset edit, if any.
   Object? get actionError => _actionError;
 
   /// Clears the last load error, dismissing its inline error line.
@@ -76,6 +76,14 @@ class BoardController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Cast a named preset to the idle board: sets the timeline order
+  /// to the preset, so the paired Chromecast starts cycling it.
+  /// Fires only from the preview's explicit test-cast action.
+  /// Returns true when the server acknowledged the order.
+  Future<bool> castPreset(String presetName) {
+    return _runTimelineEdit(() => _boardApi.setTimelinePresetOrder(presetName));
+  }
+
   /// Create a preset from an ordered segment list. Returns true when
   /// the server acknowledged the create.
   Future<bool> createPreset(String name, List<BoardPresetSegment> segments) {
@@ -92,6 +100,25 @@ class BoardController extends ChangeNotifier {
   /// delete.
   Future<bool> deletePreset(String name) {
     return _runPresetChange(() => _boardApi.deletePreset(name));
+  }
+
+  /// Runs a timeline mutation and adopts the acknowledged timeline
+  /// it answers with. Returns true when the server acknowledged it.
+  Future<bool> _runTimelineEdit(
+    Future<BoardTimelineResponse> Function() edit,
+  ) async {
+    var acknowledged = true;
+
+    try {
+      _timeline = await edit();
+      _actionError = null;
+    } catch (error) {
+      _actionError = error;
+      acknowledged = false;
+    }
+
+    notifyListeners();
+    return acknowledged;
   }
 
   /// Runs a preset mutation and reloads the timeline so the preset

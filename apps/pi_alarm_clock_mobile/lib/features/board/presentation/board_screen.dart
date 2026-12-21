@@ -97,6 +97,7 @@ class _BoardScreenState extends State<BoardScreen> {
                         preset: preset,
                         viewPreviews: timeline.viewPreviews,
                         views: timeline.views,
+                        onTestCast: () => _testCast(preset),
                       ),
                       onEdit: (name) => _openBuilder(presetName: name),
                       onDelete: (name) => _confirmDeletePreset(name),
@@ -140,6 +141,17 @@ class _BoardScreenState extends State<BoardScreen> {
 
     if (await controller.deletePreset(name) && mounted) {
       showSuccessSnack(context, 'Preset deleted');
+    }
+  }
+
+  /// Casts [preset] to the idle board through the preview's explicit
+  /// test action; the acknowledged order confirms by a transient
+  /// message, and a refusal lands as the controller's inline error.
+  Future<void> _testCast(BoardPreset preset) async {
+    final controller = context.read<BoardController>();
+
+    if (await controller.castPreset(preset.name) && mounted) {
+      showSuccessSnack(context, 'Casting ${preset.name} to the Chromecast');
     }
   }
 
