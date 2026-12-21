@@ -36,7 +36,6 @@ const _presetEvening = BoardPreset(
 BoardTimelineResponse _timeline({
   List<BoardPreset>? presets,
   List<String>? order,
-  String activePreset = '',
 }) {
   return BoardTimelineResponse(
     views: const {},
@@ -44,7 +43,6 @@ BoardTimelineResponse _timeline({
     order: order ?? const ['weather', 'clock', 'news'],
     intro: const [],
     availableViews: const ['weather', 'clock', 'news'],
-    activePreset: activePreset,
   );
 }
 
@@ -60,18 +58,16 @@ class _FakeBoardApi implements BoardApi {
   /// loading state.
   Completer<void>? hold;
 
-  /// The timeline the fake answers a preset activation with; tests
-  /// replace it to model the server tracking the activated preset.
-  BoardTimelineResponse presetOrderResponse = _timeline();
-
-  Object? presetOrderError;
   Object? deletePresetError;
 
   int getTimelineCalls = 0;
+
+  /// Counts order calls so a test can assert a preset row tap
+  /// dispatches none; the screen never applies a preset, so the
+  /// call itself would be a bug and fails loudly.
   int presetOrderCalls = 0;
   int deletePresetCalls = 0;
 
-  String? lastPresetOrderName;
   String? lastDeleteName;
 
   @override
@@ -84,9 +80,7 @@ class _FakeBoardApi implements BoardApi {
   @override
   Future<BoardTimelineResponse> setTimelinePresetOrder(String presetName) {
     presetOrderCalls++;
-    lastPresetOrderName = presetName;
-    if (presetOrderError != null) return Future.error(presetOrderError!);
-    return Future.value(presetOrderResponse);
+    throw UnimplementedError();
   }
 
   @override
@@ -334,71 +328,26 @@ void main() {
     expect(find.text('Board'), findsOneWidget);
   });
 
-  testWidgets('tapping a preset activates it', (tester) async {
-    final api = _FakeBoardApi();
-    await _pumpScreen(tester, api);
+  testWidgets(
+    'tapping a preset row applies nothing and shows no active preset',
+    (tester) async {
+      final api = _FakeBoardApi();
+      await _pumpScreen(tester, api);
 
-    await tester.tap(find.text('Morning'));
-    await tester.pumpAndSettle();
+      // A tap on a preset row dispatches no order call: the list is
+      // manage-only, so browsing it never touches the live board.
+      await tester.tap(find.text('Morning'));
+      await tester.pumpAndSettle();
 
-    expect(api.presetOrderCalls, 1);
-    expect(api.lastPresetOrderName, 'Morning');
+      expect(api.presetOrderCalls, 0);
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+      expect(find.text('Preset activated'), findsNothing);
 
-    // The acknowledged activation is confirmed by a transient message.
-    expect(find.text('Preset activated'), findsOneWidget);
-  });
-
-  testWidgets('the active indicator follows the acknowledged response', (
-    tester,
-  ) async {
-    final api = _FakeBoardApi()
-      ..presetOrderResponse = _timeline(activePreset: 'Evening');
-    await _pumpScreen(tester, api);
-
-    // No preset is active before an activation is acknowledged.
-    expect(find.byIcon(Icons.check_circle), findsNothing);
-
-    // The tile activates on a tap anywhere on it, not on an action
-    // label.
-    await tester.tap(find.text('Evening'));
-    await tester.pumpAndSettle();
-
-    expect(api.presetOrderCalls, 1);
-    expect(api.lastPresetOrderName, 'Evening');
-
-    // The indicator lands on the preset the server acknowledged as
-    // active, not the tapped one blindly.
-    expect(
-      find.descendant(
-        of: _presetTile('Evening'),
-        matching: find.byIcon(Icons.check_circle),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: _presetTile('Morning'),
-        matching: find.byIcon(Icons.check_circle),
-      ),
-      findsNothing,
-    );
-  });
-
-  testWidgets('an activated preset is identified as active on reload', (
-    tester,
-  ) async {
-    final api = _FakeBoardApi()
-      ..timelineResponse = _timeline(activePreset: 'Morning');
-    await _pumpScreen(tester, api);
-
-    expect(
-      find.descendant(
-        of: _presetTile('Morning'),
-        matching: find.byIcon(Icons.check_circle),
-      ),
-      findsOneWidget,
-    );
-  });
+      // The list still renders untouched.
+      expect(find.text('Morning'), findsOneWidget);
+      expect(find.text('Evening'), findsOneWidget);
+    },
+  );
 
   testWidgets('an in-use preset offers no delete', (tester) async {
     final alarms = _alarmController(
@@ -468,7 +417,7 @@ void main() {
     expect(find.text('Evening'), findsOneWidget);
   });
 
-  testWidgets('built-ins offer activation only, never edit or delete', (
+  testWidgets('built-ins offer no actions, never edit or delete', (
     tester,
   ) async {
     await _pumpScreen(tester, _FakeBoardApi());
@@ -639,30 +588,6 @@ void main() {
     expect(find.textContaining('Neither'), findsNothing);
     expect(find.textContaining('Disabled'), findsNothing);
   });
-
-  testWidgets(
-    'a failing activation shows an inline error without breaking the screen',
-    (tester) async {
-      final api = _FakeBoardApi()
-        ..presetOrderError = const HttpException(
-          'API request failed (500): server rejected the activation',
-        );
-      await _pumpScreen(tester, api);
-
-      await tester.tap(find.text('Morning'));
-      await tester.pumpAndSettle();
-
-      expect(api.presetOrderCalls, 1);
-      expect(
-        find.text('The alarm clock server returned an error.'),
-        findsOneWidget,
-      );
-
-      // The screen still renders the last acknowledged presets.
-      expect(find.text('Morning'), findsOneWidget);
-      expect(find.text('Evening'), findsOneWidget);
-    },
-  );
 
   testWidgets(
     'a failing preset delete shows an inline error without breaking the screen',

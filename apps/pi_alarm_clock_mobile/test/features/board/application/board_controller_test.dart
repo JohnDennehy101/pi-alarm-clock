@@ -15,9 +15,6 @@ class _FakeBoardApi implements BoardApi {
   /// server's acknowledged state after a mutation.
   BoardTimelineResponse timeline;
 
-  /// What the preset-order endpoint answers with.
-  BoardTimelineResponse presetOrderResponse = _timeline;
-
   /// What create and update preset answer with.
   BoardPreset presetResponse = const BoardPreset(
     name: 'holiday',
@@ -30,7 +27,6 @@ class _FakeBoardApi implements BoardApi {
 
   int timelineCalls = 0;
 
-  String? lastPresetOrderName;
   String? lastCreateName;
   List<BoardPresetSegment>? lastCreateSegments;
   String? lastUpdateName;
@@ -43,10 +39,8 @@ class _FakeBoardApi implements BoardApi {
   }
 
   @override
-  Future<BoardTimelineResponse> setTimelinePresetOrder(String presetName) {
-    lastPresetOrderName = presetName;
-    return Future.value(presetOrderResponse);
-  }
+  Future<BoardTimelineResponse> setTimelinePresetOrder(String presetName) =>
+      throw UnimplementedError();
 
   @override
   Future<BoardPresetListResponse> listPresets() {
@@ -108,8 +102,8 @@ const _previewTimeline = BoardTimelineResponse(
   },
 );
 
-/// The timeline the server acknowledges after a preset is applied or
-/// created: the preset list carries the preset and the server names
+/// The timeline the server acknowledges after a preset is created or
+/// updated: the preset list carries the preset and the server names
 /// it as active.
 const _presetTimeline = BoardTimelineResponse(
   views: {},
@@ -186,18 +180,6 @@ void main() {
     await controller.load();
 
     expect(notifications, 2);
-  });
-
-  test('applyPreset adopts the acknowledged timeline', () async {
-    final api = _FakeBoardApi()..presetOrderResponse = _presetTimeline;
-    final controller = BoardController(api);
-
-    final acknowledged = await controller.applyPreset('holiday');
-
-    expect(acknowledged, isTrue);
-    expect(api.lastPresetOrderName, 'holiday');
-    expect(controller.timeline, same(_presetTimeline));
-    expect(controller.actionError, isNull);
   });
 
   test('createPreset posts the segments and adopts the acknowledged '

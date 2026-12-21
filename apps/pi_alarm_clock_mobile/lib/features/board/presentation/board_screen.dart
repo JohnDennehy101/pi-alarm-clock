@@ -16,11 +16,10 @@ import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/success_snack.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
-/// The board screen: the preset list with tap-to-activate, a
-/// per-preset edit action opening the builder route, and a guarded
-/// per-preset delete. Edits are acknowledge-based — each one
-/// dispatches through the controller and the screen renders whatever
-/// the server acknowledged.
+/// The board screen: the manage-only preset list, a per-preset edit
+/// action opening the builder route, and a guarded per-preset delete.
+/// Edits are acknowledge-based — each one dispatches through the
+/// controller and the screen renders whatever the server acknowledged.
 class BoardScreen extends StatefulWidget {
   const BoardScreen({super.key});
 
@@ -92,8 +91,6 @@ class _BoardScreenState extends State<BoardScreen> {
                   : PresetsSection(
                       presets: timeline.presets,
                       usageByPreset: _presetUsage(timeline.presets, alarms),
-                      activePreset: timeline.activePreset,
-                      onActivate: _activatePreset,
                       onEdit: (name) => _openBuilder(presetName: name),
                       onDelete: (name) => _confirmDeletePreset(name),
                     ),
@@ -136,15 +133,6 @@ class _BoardScreenState extends State<BoardScreen> {
 
     if (await controller.deletePreset(name) && mounted) {
       showSuccessSnack(context, 'Preset deleted');
-    }
-  }
-
-  /// Activates [name] and confirms the acknowledged result.
-  Future<void> _activatePreset(String name) async {
-    final controller = context.read<BoardController>();
-
-    if (await controller.applyPreset(name) && mounted) {
-      showSuccessSnack(context, 'Preset activated');
     }
   }
 
