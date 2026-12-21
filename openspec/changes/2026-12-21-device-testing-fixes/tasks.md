@@ -31,7 +31,7 @@
 
 ## 6. Advent set-entry image picker fix
 
-- [ ] 6.1 Show the media library picker sheet on the root navigator (`useRootNavigator: true`) so it presents above the set-entry dialog instead of underneath it; verify with `flutter test test/` (widget test: from the set-entry dialog, Pick image presents the sheet above the dialog and a pick returns the chosen item to the dialog) and `flutter analyze`
+- [x] 6.1 Show the media library picker sheet on the root navigator (`useRootNavigator: true`) so it presents above the set-entry dialog instead of underneath it; verify with `flutter test test/` (widget test: from the set-entry dialog, Pick image presents the sheet above the dialog and a pick returns the chosen item to the dialog) and `flutter analyze`
 
 ## 7. Server: wake-up ramp integrity against festive lighting
 

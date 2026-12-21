@@ -488,12 +488,17 @@ Future<void> _pumpScreen(
   Future<PickedImage?> Function()? pickImage,
   String calendarId = 'advent',
   String calendarType = 'advent',
+  bool nestedNavigator = false,
 }) async {
   tester.view.physicalSize = const Size(1000, 2400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
   final media = MediaController(mediaApi ?? _FakeMediaApi());
+
+  final screen = Scaffold(
+    body: AdventViewScreen(pickImage: pickImage, calendarType: calendarType),
+  );
 
   await tester.pumpWidget(
     MultiProvider(
@@ -508,12 +513,17 @@ Future<void> _pumpScreen(
         ChangeNotifierProvider<MediaController>.value(value: media),
       ],
       child: MaterialApp(
-        home: Scaffold(
-          body: AdventViewScreen(
-            pickImage: pickImage,
-            calendarType: calendarType,
-          ),
-        ),
+        // The app shell (go_router's StatefulShellRoute) hosts each
+        // branch in a nested navigator: dialogs default to the root
+        // navigator while sheets default to the nearest one.
+        home: nestedNavigator
+            ? Navigator(
+                onGenerateRoute: (settings) => MaterialPageRoute<void>(
+                  settings: settings,
+                  builder: (_) => screen,
+                ),
+              )
+            : screen,
       ),
     ),
   );
@@ -880,6 +890,47 @@ void main() {
       expect(find.text('Entry saved'), findsOneWidget);
     },
   );
+
+  testWidgets('the media picker sheet presents on the root navigator above the '
+      'set-entry dialog and returns the pick to it', (tester) async {
+    final api = _FakeCalendarApi();
+    await _pumpScreen(tester, calendarApi: api, nestedNavigator: true);
+
+    await _tapInSection(tester, 'Entry', 'Set entry');
+
+    final dialog = find.byType(AlertDialog);
+    await tester.tap(
+      find.descendant(of: dialog, matching: find.text('Pick image')),
+    );
+    await tester.pumpAndSettle();
+
+    // The dialog defaults to the root navigator; the sheet must join
+    // it there, otherwise it renders under the dialog's barrier and
+    // its items cannot be tapped.
+    final sheetTitle = find.text('Pick an image');
+    expect(sheetTitle, findsOneWidget);
+    expect(
+      identical(
+        Navigator.of(tester.element(sheetTitle)),
+        Navigator.of(tester.element(dialog)),
+      ),
+      isTrue,
+    );
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('door01.png'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(
+      find.descendant(of: dialog, matching: find.text('door01.png')),
+      findsOneWidget,
+    );
+  });
 
   testWidgets(
     'an entry with neither a message nor a picked image keeps the dialog '

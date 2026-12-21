@@ -373,6 +373,10 @@ class _AdventViewScreenState extends State<AdventViewScreen>
   Future<MediaItem?> _pickMedia() {
     return showModalBottomSheet<MediaItem>(
       context: context,
+      // Root navigator so the sheet presents above the set-entry
+      // dialog, which showDialog pushes on the root navigator; on the
+      // shell's nested navigator it would render underneath it.
+      useRootNavigator: true,
       showDragHandle: true,
       builder: (sheetContext) =>
           _LibraryPickerSheet(pickImage: widget.pickImage),
