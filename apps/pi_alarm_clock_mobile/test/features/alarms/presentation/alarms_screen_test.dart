@@ -8,8 +8,10 @@ import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/alarms_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_list_item.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:provider/provider.dart';
 
+import '../../../helpers/fake_haptics_preferences_store.dart';
 import '../../../helpers/haptic_feedback.dart';
 
 const _alarm = Alarm(
@@ -106,7 +108,10 @@ Future<void> _pumpScreen(WidgetTester tester, _FakeAlarmApi api) async {
   await tester.pumpWidget(
     ChangeNotifierProvider<AlarmController>.value(
       value: controller,
-      child: const MaterialApp(home: AlarmsScreen()),
+      child: ChangeNotifierProvider<HapticsController>(
+        create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+        child: const MaterialApp(home: AlarmsScreen()),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -243,7 +248,10 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider<AlarmController>.value(
           value: controller,
-          child: const MaterialApp(home: AlarmsScreen()),
+          child: ChangeNotifierProvider<HapticsController>(
+            create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+            child: const MaterialApp(home: AlarmsScreen()),
+          ),
         ),
       );
 
@@ -274,7 +282,10 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider<AlarmController>.value(
           value: controller,
-          child: const MaterialApp(home: AlarmsScreen()),
+          child: ChangeNotifierProvider<HapticsController>(
+            create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+            child: const MaterialApp(home: AlarmsScreen()),
+          ),
         ),
       );
 
@@ -309,7 +320,10 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider<AlarmController>.value(
         value: controller,
-        child: const MaterialApp(home: AlarmsScreen()),
+        child: ChangeNotifierProvider<HapticsController>(
+          create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+          child: const MaterialApp(home: AlarmsScreen()),
+        ),
       ),
     );
     await tester.pumpAndSettle();

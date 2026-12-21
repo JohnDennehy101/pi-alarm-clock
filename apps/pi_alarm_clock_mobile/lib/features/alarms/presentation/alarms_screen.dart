@@ -12,6 +12,7 @@ import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 
 class AlarmsScreen extends StatelessWidget {
   const AlarmsScreen({super.key});
@@ -125,8 +126,8 @@ class AlarmsScreen extends StatelessWidget {
     final controller = context.read<AlarmController>();
 
     // The haptic fires as the toggle dispatches, so it registers
-    // without looking at the screen.
-    HapticFeedback.selectionClick();
+    // without looking at the screen, gated by the master switch.
+    context.haptic(HapticFeedback.selectionClick);
 
     final success = await controller.update(alarm.copyWith(enabled: enabled));
 

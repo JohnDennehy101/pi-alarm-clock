@@ -6,6 +6,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
@@ -25,6 +26,8 @@ import 'package:pi_alarm_clock_mobile/features/services/domain/models/kasa_switc
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/service_message_response.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/next_alarm_card.dart';
 import 'package:provider/provider.dart';
+
+import '../../../helpers/fake_haptics_preferences_store.dart';
 
 /// Fake [HomeApi] with healthy statuses, counting health fetches.
 class _FakeHomeApi implements HomeApi {
@@ -182,6 +185,9 @@ Future<_Harness> _pumpHome(
         // them: HomeController's firing tick must not outlive the test.
         ChangeNotifierProvider<HomeController>(create: (_) => homeController),
         ChangeNotifierProvider<AlarmController>(create: (_) => alarmController),
+        ChangeNotifierProvider<HapticsController>(
+          create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+        ),
       ],
       child: const MaterialApp(home: HomeScreen()),
     ),

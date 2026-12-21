@@ -2,18 +2,27 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
 import 'package:pi_alarm_clock_mobile/features/home/presentation/widgets/firing_alarm_panel.dart';
+import 'package:provider/provider.dart';
 
+import '../../../../helpers/fake_haptics_preferences_store.dart';
 import '../../../../helpers/haptic_feedback.dart';
 
 /// Hosts [FiringAlarmPanel] with mutable per-target state so the
 /// tests can drive a stop, a failure, or a success and see the
 /// panel update.
 class _Harness extends StatefulWidget {
-  const _Harness({required this.stopTargets, this.onDispatch, this.onMainStop});
+  const _Harness({
+    required this.stopTargets,
+    required this.hapticsController,
+    this.onDispatch,
+    this.onMainStop,
+  });
 
   final List<AlarmStopTarget> stopTargets;
+  final HapticsController hapticsController;
   final void Function(AlarmStopTarget target)? onDispatch;
   final VoidCallback? onMainStop;
 
@@ -38,15 +47,18 @@ class _HarnessState extends State<_Harness> {
   Widget build(BuildContext context) {
     return MaterialApp(
       home: Scaffold(
-        body: FiringAlarmPanel(
-          onStop: () => widget.onMainStop?.call(),
-          stopTargets: widget.stopTargets,
-          onStopTarget: _stop,
-          isTargetStopping: (target) => false,
-          isTargetStopped: (target) => _stopped.contains(target.key),
-          targetError: (target) => _errors[target.key],
-          alarmName: 'Wake up',
-          alarmTime: '07:45',
+        body: ChangeNotifierProvider<HapticsController>.value(
+          value: widget.hapticsController,
+          child: FiringAlarmPanel(
+            onStop: () => widget.onMainStop?.call(),
+            stopTargets: widget.stopTargets,
+            onStopTarget: _stop,
+            isTargetStopping: (target) => false,
+            isTargetStopped: (target) => _stopped.contains(target.key),
+            targetError: (target) => _errors[target.key],
+            alarmName: 'Wake up',
+            alarmTime: '07:45',
+          ),
         ),
       ),
     );
@@ -58,6 +70,7 @@ Future<_HarnessState> _pumpHarness(
   required List<AlarmStopTarget> stopTargets,
   void Function(AlarmStopTarget target)? onDispatch,
   VoidCallback? onMainStop,
+  HapticsController? hapticsController,
 }) async {
   // A tall viewport: the panel renders above a scrolling dashboard
   // in the app, so its content is never height-constrained.
@@ -68,6 +81,9 @@ Future<_HarnessState> _pumpHarness(
   await tester.pumpWidget(
     _Harness(
       stopTargets: stopTargets,
+      hapticsController:
+          hapticsController ??
+          await loadedHapticsController(FakeHapticsPreferencesStore()),
       onDispatch: onDispatch,
       onMainStop: onMainStop,
     ),
@@ -248,4 +264,45 @@ void main() {
       expect(dispatched, [audio]);
     },
   );
+
+  testWidgets('the master switch on keeps the stop-tap haptic', (tester) async {
+    final haptics = recordHapticFeedback(tester);
+
+    final store = FakeHapticsPreferencesStore()..masterEnabled = true;
+    var mainStops = 0;
+    await _pumpHarness(
+      tester,
+      stopTargets: allTargets,
+      onMainStop: () => mainStops++,
+      hapticsController: await loadedHapticsController(store),
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Stop alarm'));
+    await tester.pump();
+
+    expect(mainStops, 1);
+    expect(haptics, ['HapticFeedbackType.mediumImpact']);
+  });
+
+  testWidgets('the master switch off silences the stop-tap haptic', (
+    tester,
+  ) async {
+    final haptics = recordHapticFeedback(tester);
+
+    final store = FakeHapticsPreferencesStore()..masterEnabled = false;
+    var mainStops = 0;
+    await _pumpHarness(
+      tester,
+      stopTargets: allTargets,
+      onMainStop: () => mainStops++,
+      hapticsController: await loadedHapticsController(store),
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Stop alarm'));
+    await tester.pump();
+
+    // The stop still dispatches; only the haptic is silenced.
+    expect(mainStops, 1);
+    expect(haptics, isEmpty);
+  });
 }

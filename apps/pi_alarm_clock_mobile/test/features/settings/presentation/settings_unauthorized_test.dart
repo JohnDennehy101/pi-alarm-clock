@@ -5,12 +5,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:pi_alarm_clock_mobile/app/navigation/unauthorized_handler.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/application/paired_devices_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/infra/paired_devices_api_service.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/presentation/settings_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/presentation/widgets/paired_devices_section.dart';
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
 import 'package:provider/provider.dart';
+
+import '../../../helpers/fake_haptics_preferences_store.dart';
 
 /// Fake [ApiClient] answering canned responses: GETs consume
 /// [getResponses] in order (the last one repeats), DELETEs answer
@@ -105,7 +108,10 @@ _pumpSettings(WidgetTester tester, _FakeApiClient apiClient) async {
   await tester.pumpWidget(
     ChangeNotifierProvider<PairedDevicesController>.value(
       value: controller,
-      child: MaterialApp.router(routerConfig: router),
+      child: ChangeNotifierProvider<HapticsController>(
+        create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+        child: MaterialApp.router(routerConfig: router),
+      ),
     ),
   );
   await tester.pumpAndSettle();

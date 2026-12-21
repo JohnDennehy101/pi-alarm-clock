@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/alarm_stop_target.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
@@ -161,9 +162,9 @@ class _FiringAlarmPanelState extends State<FiringAlarmPanel> {
 
   /// Stops every controlled service; the haptic fires as the stop
   /// calls dispatch, so the stop registers without looking at the
-  /// screen.
+  /// screen, gated by the device's master haptics switch.
   void _stop() {
-    HapticFeedback.mediumImpact();
+    context.haptic(HapticFeedback.mediumImpact);
     widget.onStop();
   }
 }
@@ -233,9 +234,10 @@ class _ServiceStopRow extends StatelessWidget {
                 )
               else
                 TextButton(
-                  // The haptic fires as the stop call dispatches.
+                  // The haptic fires as the stop call dispatches,
+                  // gated by the master haptics switch.
                   onPressed: () {
-                    HapticFeedback.mediumImpact();
+                    context.haptic(HapticFeedback.mediumImpact);
                     onStop();
                   },
                   child: const Text('Stop'),

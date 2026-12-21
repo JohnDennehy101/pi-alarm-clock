@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/services/application/services_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/services/presentation/service_section_ids.dart';
 import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/audio_service_section.dart';
@@ -72,6 +73,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
   /// dispatch.
   Future<void> _confirmStopAll() async {
     final controller = context.read<ServicesController>();
+    final haptics = context.read<HapticsController>();
 
     final confirmed = await confirmDestructive(
       context,
@@ -82,35 +84,35 @@ class _ServicesScreenState extends State<ServicesScreen> {
     );
     if (!confirmed) return;
 
-    HapticFeedback.mediumImpact();
+    haptics.feedback(HapticFeedback.mediumImpact);
     await controller.stopAll();
   }
 
   /// Re-runs the composed stop without the confirmation; the haptic
   /// fires as the stop calls dispatch.
   void _retryStopAll() {
-    HapticFeedback.mediumImpact();
+    context.haptic(HapticFeedback.mediumImpact);
     context.read<ServicesController>().stopAll();
   }
 
   /// Stops the selected Sonos group; the haptic fires as the stop
   /// call dispatches.
   void _stopSonos() {
-    HapticFeedback.mediumImpact();
+    context.haptic(HapticFeedback.mediumImpact);
     context.read<ServicesController>().stopSonosGroup();
   }
 
   /// Stops the board on the Chromecast; the haptic fires as the stop
   /// call dispatches.
   void _stopChromecastBoard() {
-    HapticFeedback.mediumImpact();
+    context.haptic(HapticFeedback.mediumImpact);
     context.read<ServicesController>().stopChromecastBoard();
   }
 
   /// Stops the server audio service; the haptic fires as the stop
   /// call dispatches.
   void _stopAudio() {
-    HapticFeedback.mediumImpact();
+    context.haptic(HapticFeedback.mediumImpact);
     context.read<ServicesController>().stopAudio();
   }
 

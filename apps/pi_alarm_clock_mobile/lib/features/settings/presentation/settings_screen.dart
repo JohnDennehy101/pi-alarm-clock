@@ -3,16 +3,17 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/settings/application/paired_devices_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/settings/presentation/widgets/haptics_section.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/presentation/widgets/paired_devices_section.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/page_header.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/user_message.dart';
 
-/// The settings screen: the paired devices list with revoke.
-/// Revokes are acknowledge-based — the screen renders whatever the
-/// server acknowledged, and a failed revoke shows inline without
-/// breaking the screen.
+/// The settings screen: the device-level haptics master switch and
+/// the paired devices list with revoke. Revokes are acknowledge-based
+/// — the screen renders whatever the server acknowledged, and a
+/// failed revoke shows inline without breaking the screen.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -73,6 +74,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onDismiss: controller.dismissActionError,
                     ),
                   ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  child: const HapticsSection(),
+                ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                   child: controller.isLoading && controller.devices.isEmpty

@@ -14,6 +14,7 @@ import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_group.da
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_groups_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_response.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_status.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/services/application/services_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/interfaces/services_api.dart';
 import 'package:pi_alarm_clock_mobile/features/services/domain/models/audio_volume_response.dart';
@@ -30,6 +31,8 @@ import 'package:pi_alarm_clock_mobile/features/services/presentation/services_sc
 import 'package:pi_alarm_clock_mobile/features/services/presentation/widgets/service_section.dart';
 import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
 import 'package:provider/provider.dart';
+
+import '../../../helpers/fake_haptics_preferences_store.dart';
 
 /// Fake [ServicesApi] with per-endpoint errors and call counters,
 /// so the screen tests can exercise one failing service at a time
@@ -505,7 +508,10 @@ Future<void> _pumpScreen(WidgetTester tester, _FakeServicesApi api) async {
   await tester.pumpWidget(
     ChangeNotifierProvider<ServicesController>.value(
       value: ServicesController(api),
-      child: MaterialApp(home: Scaffold(body: ServicesScreen())),
+      child: ChangeNotifierProvider<HapticsController>(
+        create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+        child: MaterialApp(home: Scaffold(body: ServicesScreen())),
+      ),
     ),
   );
   await tester.pumpAndSettle();

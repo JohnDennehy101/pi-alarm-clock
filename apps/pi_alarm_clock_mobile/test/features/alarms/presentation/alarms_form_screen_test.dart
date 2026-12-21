@@ -7,6 +7,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controll
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_editor_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_save_error.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/device_options_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dart';
@@ -28,6 +29,7 @@ import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_group.da
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/sonos_groups_response.dart';
 import 'package:provider/provider.dart';
 
+import '../../../helpers/fake_haptics_preferences_store.dart';
 import '../../../helpers/haptic_feedback.dart';
 import '../../../helpers/stub_board_api.dart';
 import '../../../helpers/stub_calendar_api.dart';
@@ -173,6 +175,9 @@ Future<void> _pumpFormWithEditor(
           value: DeviceOptionsController(_FakeDevicesApi(), StubBoardApi()),
         ),
         Provider<CalendarApi>.value(value: StubCalendarApi()),
+        ChangeNotifierProvider<HapticsController>(
+          create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+        ),
         ChangeNotifierProvider<AlarmEditorController>.value(value: editor),
       ],
       child: const MaterialApp(home: AlarmFormScreen()),
@@ -206,6 +211,9 @@ Future<AlarmEditorController> _pumpForm(
           value: DeviceOptionsController(_FakeDevicesApi(), StubBoardApi()),
         ),
         Provider<CalendarApi>.value(value: StubCalendarApi()),
+        ChangeNotifierProvider<HapticsController>(
+          create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+        ),
         ChangeNotifierProvider<AlarmEditorController>.value(value: editor),
       ],
       child: const MaterialApp(home: AlarmFormScreen()),
@@ -290,6 +298,9 @@ Future<AlarmEditorController> _pumpRoutedForm(
           value: DeviceOptionsController(_FakeDevicesApi(), _PresetBoardApi()),
         ),
         Provider<CalendarApi>.value(value: StubCalendarApi()),
+        ChangeNotifierProvider<HapticsController>(
+          create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+        ),
         ChangeNotifierProvider<AlarmEditorController>.value(
           value: editorController,
         ),

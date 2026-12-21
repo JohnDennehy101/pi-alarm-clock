@@ -16,6 +16,7 @@ import 'package:provider/provider.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_editor_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_save_error.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 
 class AlarmFormScreen extends StatefulWidget {
   const AlarmFormScreen({super.key, this.alarmId});
@@ -185,8 +186,8 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
     editor.setSaveError(null);
 
     // The haptic fires as the save dispatches, so it registers
-    // without looking at the screen.
-    HapticFeedback.mediumImpact();
+    // without looking at the screen, gated by the master switch.
+    context.haptic(HapticFeedback.mediumImpact);
 
     final alarm = editor.buildAlarm();
 

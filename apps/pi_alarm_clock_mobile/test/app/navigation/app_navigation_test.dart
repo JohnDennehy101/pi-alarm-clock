@@ -19,6 +19,7 @@ import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calend
 import 'package:pi_alarm_clock_mobile/features/calendar/presentation/calendar_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/interfaces/devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/devices/domain/models/kasa_plugs_response.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/interfaces/home_api.dart';
 import 'package:pi_alarm_clock_mobile/features/home/domain/models/health_status.dart';
@@ -35,6 +36,8 @@ import 'package:pi_alarm_clock_mobile/features/settings/domain/interfaces/paired
 import 'package:pi_alarm_clock_mobile/features/settings/domain/models/paired_device.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/presentation/settings_screen.dart';
 import 'package:provider/provider.dart';
+
+import '../../helpers/fake_haptics_preferences_store.dart';
 
 /// Navigation tests over the app's real route table: the three
 /// bottom tabs keep their state, the Manage sub-views keep theirs
@@ -173,6 +176,9 @@ Future<_Harness> _pumpNavigationApp(WidgetTester tester) async {
               HomeController(homeApi, alarmApi, servicesApi, _FakeDevicesApi()),
         ),
         ChangeNotifierProvider<AlarmController>.value(value: alarmController),
+        ChangeNotifierProvider<HapticsController>(
+          create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+        ),
         ChangeNotifierProvider(create: (_) => BoardController(boardApi)),
         Provider<CalendarApi>.value(value: calendarApi),
         ChangeNotifierProvider(create: (_) => CalendarController(calendarApi)),

@@ -5,6 +5,7 @@ import 'package:pi_alarm_clock_mobile/features/board/application/board_controlle
 import 'package:pi_alarm_clock_mobile/features/calendar/application/calendar_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/domain/interfaces/calendar_api.dart';
 import 'package:pi_alarm_clock_mobile/features/calendar/application/media_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/services/application/services_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/pairing/application/pairing_controller.dart';
@@ -15,7 +16,7 @@ import 'package:pi_alarm_clock_mobile/di.dart';
 import 'package:pi_alarm_clock_mobile/features/pairing/pairing_service.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/application/paired_devices_controller.dart';
 
-Widget bootstrap() {
+Widget bootstrap({required HapticsController hapticsController}) {
   setupDependencies();
 
   final startupService = resolve<StartupService>();
@@ -43,6 +44,7 @@ Widget bootstrap() {
         create: (_) => PairingController(pairingService),
       ),
       ChangeNotifierProvider<HomeController>.value(value: homeController),
+      ChangeNotifierProvider<HapticsController>.value(value: hapticsController),
       ChangeNotifierProvider<AlarmController>.value(value: alarmController),
       ChangeNotifierProvider(create: (_) => resolve<DeviceOptionsController>()),
       ChangeNotifierProvider(create: (_) => resolve<BoardController>()),

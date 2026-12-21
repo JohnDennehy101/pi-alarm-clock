@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/application/paired_devices_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/domain/interfaces/paired_devices_api.dart';
 import 'package:pi_alarm_clock_mobile/features/settings/domain/models/paired_device.dart';
@@ -10,6 +11,8 @@ import 'package:pi_alarm_clock_mobile/features/settings/presentation/settings_sc
 import 'package:pi_alarm_clock_mobile/features/settings/presentation/widgets/paired_devices_section.dart';
 import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 import 'package:provider/provider.dart';
+
+import '../../../helpers/fake_haptics_preferences_store.dart';
 
 const _phone = PairedDevice(id: 'phone-id', name: 'Pixel phone');
 const _tablet = PairedDevice(id: 'tablet-id', name: 'Kitchen tablet');
@@ -74,7 +77,10 @@ Future<void> _pumpScreen(WidgetTester tester, PairedDevicesApi api) async {
   await tester.pumpWidget(
     ChangeNotifierProvider<PairedDevicesController>.value(
       value: PairedDevicesController(api, () async => _ownDeviceId),
-      child: const MaterialApp(home: SettingsScreen()),
+      child: ChangeNotifierProvider<HapticsController>(
+        create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+        child: const MaterialApp(home: SettingsScreen()),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -104,14 +110,31 @@ Future<void> _confirmRevoke(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('the haptics section shows the master switch', (tester) async {
+    await _pumpScreen(tester, _FakePairedDevicesApi());
+
+    expect(find.text('Haptics'), findsOneWidget);
+    expect(find.text('Haptic feedback'), findsOneWidget);
+
+    // The master switch defaults to on.
+    final toggle = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
+    expect(toggle.value, isTrue);
+  });
+
   testWidgets('content sits inside a SafeArea below the system bars', (
     tester,
   ) async {
     await _pumpScreen(tester, _FakePairedDevicesApi());
 
     // Same wrap as the alarms tab: a status bar or display cutout
-    // pushes the content down instead of overlapping it.
-    final safeArea = find.byType(SafeArea);
+    // pushes the content down instead of overlapping it. Scoped to
+    // the header's ancestor: the haptics section's SwitchListTile
+    // carries the framework ListTile's own horizontal-only SafeArea,
+    // which is not the screen's content inset.
+    final safeArea = find.ancestor(
+      of: find.text('Settings'),
+      matching: find.byType(SafeArea),
+    );
     expect(safeArea, findsOneWidget);
     expect(
       find.descendant(of: safeArea, matching: find.text('Settings')),
@@ -137,7 +160,10 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider<PairedDevicesController>.value(
         value: PairedDevicesController(api, () async => _ownDeviceId),
-        child: const MaterialApp(home: SettingsScreen()),
+        child: ChangeNotifierProvider<HapticsController>(
+          create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+          child: const MaterialApp(home: SettingsScreen()),
+        ),
       ),
     );
     await tester.pump();
