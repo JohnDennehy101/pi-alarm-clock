@@ -37,52 +37,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final controller = context.watch<PairedDevicesController>();
 
     return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: controller.load,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Settings is a pushed page, so it carries the way
-              // back rather than relying on a tab or system back.
-              PageHeader(
-                title: 'Settings',
-                subtitle: 'Manage the app and its paired devices',
-                leading: IconButton(
-                  tooltip: 'Back',
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: () => context.pop(),
-                ),
-              ),
-              if (controller.error != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                  child: InlineError(
-                    message: userMessage(controller.error!),
-                    onRetry: controller.load,
-                    onDismiss: controller.dismissError,
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: controller.load,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Settings is a pushed page, so it carries the way
+                // back rather than relying on a tab or system back.
+                PageHeader(
+                  title: 'Settings',
+                  subtitle: 'Manage the app and its paired devices',
+                  leading: IconButton(
+                    tooltip: 'Back',
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: () => context.pop(),
                   ),
                 ),
-              if (controller.actionError != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                  child: InlineError(
-                    message: userMessage(controller.actionError!),
-                    onDismiss: controller.dismissActionError,
+                if (controller.error != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    child: InlineError(
+                      message: userMessage(controller.error!),
+                      onRetry: controller.load,
+                      onDismiss: controller.dismissError,
+                    ),
                   ),
+                if (controller.actionError != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    child: InlineError(
+                      message: userMessage(controller.actionError!),
+                      onDismiss: controller.dismissActionError,
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  child: controller.isLoading && controller.devices.isEmpty
+                      ? const LoadingIndicator(
+                          message: 'Loading paired devices',
+                        )
+                      : PairedDevicesSection(
+                          devices: controller.devices,
+                          ownDeviceId: controller.ownDeviceId,
+                          onRevoke: controller.revoke,
+                        ),
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                child: controller.isLoading && controller.devices.isEmpty
-                    ? const LoadingIndicator(message: 'Loading paired devices')
-                    : PairedDevicesSection(
-                        devices: controller.devices,
-                        ownDeviceId: controller.ownDeviceId,
-                        onRevoke: controller.revoke,
-                      ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -104,6 +104,28 @@ Future<void> _confirmRevoke(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('content sits inside a SafeArea below the system bars', (
+    tester,
+  ) async {
+    await _pumpScreen(tester, _FakePairedDevicesApi());
+
+    // Same wrap as the alarms tab: a status bar or display cutout
+    // pushes the content down instead of overlapping it.
+    final safeArea = find.byType(SafeArea);
+    expect(safeArea, findsOneWidget);
+    expect(
+      find.descendant(of: safeArea, matching: find.text('Settings')),
+      findsOneWidget,
+    );
+
+    final headerY = tester.getTopLeft(find.text('Settings')).dy;
+
+    tester.view.padding = FakeViewPadding(top: 24);
+    await tester.pump();
+
+    expect(tester.getTopLeft(find.text('Settings')).dy, headerY + 24);
+  });
+
   testWidgets('a pending load shows the shared loading indicator', (
     tester,
   ) async {

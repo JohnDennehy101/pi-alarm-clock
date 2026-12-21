@@ -3,7 +3,7 @@
 ## 1. Safe-area layout on the Manage shell and settings screen
 
 - [x] 1.1 Wrap `ManageScreen`'s column in a single `SafeArea` (segmented control plus all sub-views) and remove `ServicesScreen`'s now-redundant `SafeArea` so no sub-view double-pads; verify with `flutter test test/` (widget tests asserting the shell insets content and the services sub-view is not inset twice) and `flutter analyze`
-- [ ] 1.2 Wrap `SettingsScreen`'s content in `SafeArea` matching the `AlarmsScreen` pattern; verify with `flutter test test/` (widget test asserting the SafeArea wraps the content, plus a behavioral test with a fake view padding) and `flutter analyze`
+- [x] 1.2 Wrap `SettingsScreen`'s content in `SafeArea` matching the `AlarmsScreen` pattern; verify with `flutter test test/` (widget test asserting the SafeArea wraps the content, plus a behavioral test with a fake view padding) and `flutter analyze`
 
 ## 2. Responsive video render controls
 
