@@ -13,8 +13,10 @@ import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/alarms_form_screen.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_device_section.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_haptics_card.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/chromecast_settings_sheet.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/kasa_settings_sheet.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/domain/models/alarm_haptics.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_preset_list_response.dart';
 import 'package:pi_alarm_clock_mobile/features/board/domain/models/board_timeline_response.dart';
@@ -114,6 +116,69 @@ class _RecordingAlarmApi implements AlarmApi {
   Future<void> deleteAlarm(String id) => throw UnimplementedError();
 }
 
+/// Alarm API mimicking the server assigning the alarm ID on create:
+/// the stored alarm comes back under a different ID than the
+/// client-generated one the app sent.
+class _ServerAssigningAlarmApi implements AlarmApi {
+  Alarm? created;
+
+  @override
+  Future<List<Alarm>> getAlarms() =>
+      Future.value(created == null ? [] : [created!]);
+
+  @override
+  Future<Alarm> createAlarm(Alarm alarm) {
+    final json = alarm.toJson();
+    json['id'] = 'server-id-1';
+    created = Alarm.fromJson(json);
+    return Future.value(created!);
+  }
+
+  @override
+  Future<Alarm> updateAlarm(Alarm alarm) => Future.value(alarm);
+
+  @override
+  Future<void> deleteAlarm(String id) => throw UnimplementedError();
+}
+
+/// An alarm shaped like one already stored on the server, with every
+/// service disabled so the editor validates with just a name and a
+/// day — the haptics tests save it without configuring devices.
+Alarm _existingAlarm() {
+  return Alarm(
+    id: 'alarm-1',
+    name: 'Wake up',
+    time: '07:30',
+    enabled: true,
+    days: const ['monday'],
+    sonos: const SonosSettings(
+      enabled: false,
+      target: SonosTarget(type: '', id: ''),
+      source: AudioSource(type: ''),
+      volume: 15,
+      gradualVolume: false,
+      volumeDuration: 2,
+    ),
+    hue: const HueSettings(
+      enabled: false,
+      lightIds: [],
+      startBrightness: 5,
+      brightness: 60,
+      gradualBrightness: false,
+      brightnessDuration: 2,
+    ),
+    kasa: const KasaSettings(enabled: false, plugIds: []),
+    chromecast: const ChromecastSettings(
+      enabled: false,
+      deviceId: '',
+      displayOffsetMinutes: 0,
+      displayDurationMinutes: 0,
+      boardTimeline: '',
+      boardIntro: '',
+    ),
+  );
+}
+
 class _FakeDevicesApi implements DevicesApi {
   @override
   Future<KasaPlugsResponse> getKasaPlugs() =>
@@ -157,6 +222,16 @@ Future<void> _scrollToDeviceSection(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Scrolls the form down until the haptics card is built.
+Future<void> _scrollToHapticsCard(WidgetTester tester) async {
+  await tester.scrollUntilVisible(
+    find.byType(AlarmHapticsCard),
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+}
+
 /// Pumps the new-alarm form with every provider the screen reads and
 /// the given editor, so a test can seed any editor state.
 Future<void> _pumpFormWithEditor(
@@ -192,6 +267,7 @@ Future<void> _pumpFormWithEditor(
 Future<AlarmEditorController> _pumpForm(
   WidgetTester tester, {
   required Object saveError,
+  FakeHapticsPreferencesStore? hapticsStore,
 }) async {
   final alarmController = AlarmController(
     AlarmRepository(api: _FakeAlarmApi(saveError)),
@@ -212,7 +288,8 @@ Future<AlarmEditorController> _pumpForm(
         ),
         Provider<CalendarApi>.value(value: StubCalendarApi()),
         ChangeNotifierProvider<HapticsController>(
-          create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+          create: (_) =>
+              HapticsController(hapticsStore ?? FakeHapticsPreferencesStore()),
         ),
         ChangeNotifierProvider<AlarmEditorController>.value(value: editor),
       ],
@@ -269,6 +346,7 @@ Future<AlarmEditorController> _pumpRoutedForm(
   required AlarmApi api,
   AlarmEditorController? editor,
   String? alarmId,
+  FakeHapticsPreferencesStore? hapticsStore,
 }) async {
   final alarmController = AlarmController(AlarmRepository(api: api));
 
@@ -299,7 +377,8 @@ Future<AlarmEditorController> _pumpRoutedForm(
         ),
         Provider<CalendarApi>.value(value: StubCalendarApi()),
         ChangeNotifierProvider<HapticsController>(
-          create: (_) => HapticsController(FakeHapticsPreferencesStore()),
+          create: (_) =>
+              HapticsController(hapticsStore ?? FakeHapticsPreferencesStore()),
         ),
         ChangeNotifierProvider<AlarmEditorController>.value(
           value: editorController,
@@ -717,5 +796,119 @@ void main() {
     );
     expect(enableSwitch.value, isFalse);
     expect(find.text('Sonos speaker group'), findsNothing);
+  });
+
+  testWidgets('creating an alarm persists its haptics under the '
+      'server-assigned ID', (tester) async {
+    final api = _ServerAssigningAlarmApi();
+    final store = FakeHapticsPreferencesStore();
+    final editor =
+        AlarmEditorController(AlarmController(AlarmRepository(api: api)))
+          ..setName('Wake up')
+          ..setSonosGroup('group-1')
+          ..setRadioStation('radio-uri', 'Radio')
+          ..toggleDay('monday');
+
+    await _pumpRoutedForm(
+      tester,
+      api: api,
+      editor: editor,
+      hapticsStore: store,
+    );
+    await _scrollToHapticsCard(tester);
+
+    await tester.tap(find.text('Vibrate when this alarm fires'));
+    await tester.pumpAndSettle();
+    await _openDropdown(tester, 'Start delay (minutes)');
+    await tester.tap(find.text('5').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Create alarm'));
+    await tester.pumpAndSettle();
+
+    // The server replaced the client-generated ID, and the haptics
+    // key by the ID the save returned.
+    expect(api.created!.id, 'server-id-1');
+    expect(store.alarms, {
+      'server-id-1': const AlarmHaptics(enabled: true, startDelayMinutes: 5),
+    });
+  });
+
+  testWidgets('reopening an alarm loads its stored haptics into the card', (
+    tester,
+  ) async {
+    final api = _RecordingAlarmApi()..created = _existingAlarm();
+    final store = FakeHapticsPreferencesStore()
+      ..alarms['alarm-1'] = const AlarmHaptics(
+        enabled: true,
+        startDelayMinutes: 5,
+      );
+
+    await _pumpRoutedForm(
+      tester,
+      api: api,
+      alarmId: 'alarm-1',
+      hapticsStore: store,
+    );
+    await _scrollToHapticsCard(tester);
+
+    final toggle = tester.widget<SwitchListTile>(
+      find.ancestor(
+        of: find.text('Vibrate when this alarm fires'),
+        matching: find.byType(SwitchListTile),
+      ),
+    );
+    expect(toggle.value, isTrue);
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            _dropdown('Start delay (minutes)'),
+          )
+          .initialValue,
+      '5',
+    );
+  });
+
+  testWidgets('saving an edit persists haptics under the existing alarm ID', (
+    tester,
+  ) async {
+    final api = _RecordingAlarmApi()..created = _existingAlarm();
+    final store = FakeHapticsPreferencesStore();
+
+    await _pumpRoutedForm(
+      tester,
+      api: api,
+      alarmId: 'alarm-1',
+      hapticsStore: store,
+    );
+    await _scrollToHapticsCard(tester);
+
+    await tester.tap(find.text('Vibrate when this alarm fires'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(api.updated, isNotNull);
+    expect(
+      store.alarms['alarm-1'],
+      const AlarmHaptics(enabled: true, startDelayMinutes: 0),
+    );
+  });
+
+  testWidgets('a failed save persists no haptics', (tester) async {
+    final store = FakeHapticsPreferencesStore();
+    await _pumpForm(
+      tester,
+      saveError: HttpException('API request failed (500): server rejected'),
+      hapticsStore: store,
+    );
+    await _scrollToHapticsCard(tester);
+
+    await tester.tap(find.text('Vibrate when this alarm fires'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create alarm'));
+    await tester.pumpAndSettle();
+
+    expect(store.alarms, isEmpty);
   });
 }

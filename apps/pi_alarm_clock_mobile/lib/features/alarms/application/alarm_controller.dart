@@ -12,9 +12,15 @@ class AlarmController extends ChangeNotifier {
   bool _isLoading = false;
   String? _error;
 
+  /// The alarm as the server stored it after the last successful
+  /// create or update. On create this carries the server-assigned
+  /// ID, which replaces the client-generated one the app sent.
+  Alarm? _lastSavedAlarm;
+
   List<Alarm> get alarms => List.unmodifiable(_alarms);
   bool get isLoading => _isLoading;
   String? get error => _error;
+  Alarm? get lastSavedAlarm => _lastSavedAlarm;
 
   Future<void> load() async {
     _isLoading = true;
@@ -33,10 +39,12 @@ class AlarmController extends ChangeNotifier {
 
   Future<bool> create(Alarm alarm) async {
     _error = null;
+    _lastSavedAlarm = null;
 
     try {
       final createdAlarm = await _repository.createAlarm(alarm);
       _alarms = [..._alarms, createdAlarm];
+      _lastSavedAlarm = createdAlarm;
       notifyListeners();
       return true;
     } catch (error) {
@@ -48,6 +56,7 @@ class AlarmController extends ChangeNotifier {
 
   Future<bool> update(Alarm alarm) async {
     _error = null;
+    _lastSavedAlarm = null;
 
     try {
       final updatedAlarm = await _repository.updateAlarm(alarm);
@@ -59,6 +68,7 @@ class AlarmController extends ChangeNotifier {
           )
           .toList();
 
+      _lastSavedAlarm = updatedAlarm;
       notifyListeners();
       return true;
     } catch (error) {

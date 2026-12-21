@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_save_error.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/domain/models/alarm_haptics.dart';
 
 class AlarmEditorController extends ChangeNotifier {
   AlarmEditorController(this._alarmController);
@@ -70,6 +71,11 @@ class AlarmEditorController extends ChangeNotifier {
   // resolved intro views' default durations in place.
   int? _chromecastBoardIntroDuration;
 
+  // The device-local haptics for this alarm: buffered here like the
+  // other fields and persisted by the form screen after a successful
+  // save, keyed by the alarm ID the server assigns.
+  AlarmHaptics _haptics = AlarmHaptics.defaults;
+
   // Existing alarm state
   Alarm? _existingAlarm;
   bool _isLoading = false;
@@ -114,6 +120,8 @@ class AlarmEditorController extends ChangeNotifier {
   String get chromecastBoardTimeline => _chromecastBoardTimeline;
   String get chromecastBoardIntro => _chromecastBoardIntro;
   int? get chromecastBoardIntroDuration => _chromecastBoardIntroDuration;
+
+  AlarmHaptics get haptics => _haptics;
 
   Alarm? get existingAlarm => _existingAlarm;
   bool get isLoading => _isLoading;
@@ -282,6 +290,29 @@ class AlarmEditorController extends ChangeNotifier {
 
   void setChromecastBoardIntroDuration(int? value) {
     _chromecastBoardIntroDuration = value;
+    notifyListeners();
+  }
+
+  /// Replaces the whole haptics value — used when the form loads the
+  /// stored entry for an alarm being edited.
+  void setHaptics(AlarmHaptics value) {
+    _haptics = value;
+    notifyListeners();
+  }
+
+  void setHapticsEnabled(bool value) {
+    _haptics = AlarmHaptics(
+      enabled: value,
+      startDelayMinutes: _haptics.startDelayMinutes,
+    );
+    notifyListeners();
+  }
+
+  void setHapticsStartDelayMinutes(int value) {
+    _haptics = AlarmHaptics(
+      enabled: _haptics.enabled,
+      startDelayMinutes: value,
+    );
     notifyListeners();
   }
 

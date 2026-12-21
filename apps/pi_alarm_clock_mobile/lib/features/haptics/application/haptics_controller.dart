@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/haptics/domain/interfaces/haptics_preferences_store.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/domain/models/alarm_haptics.dart';
 
 /// The device's haptics state: the master switch that gates every
 /// haptic on the device, held in memory for synchronous reads at call
@@ -37,6 +38,29 @@ class HapticsController extends ChangeNotifier {
   /// gate every haptic call site passes through.
   void feedback(VoidCallback feedback) {
     if (_masterEnabled) feedback();
+  }
+
+  /// Per-alarm haptics already read from the store, keyed by alarm ID.
+  final Map<String, AlarmHaptics> _alarmHaptics = {};
+
+  /// The alarm's haptic override and start delay, reading through the
+  /// in-memory cache to the store so repeat lookups stay synchronous
+  /// in cost.
+  Future<AlarmHaptics> hapticsForAlarm(String alarmId) async {
+    final cached = _alarmHaptics[alarmId];
+    if (cached != null) return cached;
+
+    final haptics = await _store.getForAlarm(alarmId);
+    _alarmHaptics[alarmId] = haptics;
+    return haptics;
+  }
+
+  /// Persists the alarm's haptics and applies them once the store
+  /// acknowledges the write.
+  Future<void> setHapticsForAlarm(String alarmId, AlarmHaptics haptics) async {
+    await _store.setForAlarm(alarmId, haptics);
+    _alarmHaptics[alarmId] = haptics;
+    notifyListeners();
   }
 }
 

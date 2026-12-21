@@ -4,6 +4,7 @@ import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_editor_c
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/infra/alarm_repository.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/domain/models/alarm_haptics.dart';
 
 /// Fake [AlarmApi] that records what the editor sent so save-path tests
 /// can assert on the exact payload the server would receive.
@@ -269,6 +270,60 @@ void main() {
 
       editor.setSonosEnabled(true);
       expect(editor.validate(), 'Select a Sonos group and radio station.');
+    });
+  });
+
+  group('AlarmEditorController haptics', () {
+    test('a new alarm starts from the haptics defaults', () {
+      final editor = AlarmEditorController(
+        AlarmController(AlarmRepository(api: _FakeAlarmApi())),
+      );
+
+      expect(editor.haptics, AlarmHaptics.defaults);
+    });
+
+    test('setHapticsEnabled flips the override and keeps the delay', () {
+      final editor = AlarmEditorController(
+        AlarmController(AlarmRepository(api: _FakeAlarmApi())),
+      )..setHapticsStartDelayMinutes(5);
+
+      editor.setHapticsEnabled(true);
+
+      expect(
+        editor.haptics,
+        const AlarmHaptics(enabled: true, startDelayMinutes: 5),
+      );
+    });
+
+    test(
+      'setHapticsStartDelayMinutes sets the delay and keeps the override',
+      () {
+        final editor = AlarmEditorController(
+          AlarmController(AlarmRepository(api: _FakeAlarmApi())),
+        )..setHapticsEnabled(true);
+
+        editor.setHapticsStartDelayMinutes(10);
+
+        expect(
+          editor.haptics,
+          const AlarmHaptics(enabled: true, startDelayMinutes: 10),
+        );
+      },
+    );
+
+    test('setHaptics replaces the whole value', () {
+      final editor = AlarmEditorController(
+        AlarmController(AlarmRepository(api: _FakeAlarmApi())),
+      );
+
+      editor.setHaptics(
+        const AlarmHaptics(enabled: true, startDelayMinutes: 15),
+      );
+
+      expect(
+        editor.haptics,
+        const AlarmHaptics(enabled: true, startDelayMinutes: 15),
+      );
     });
   });
 }

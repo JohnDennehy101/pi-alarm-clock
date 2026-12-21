@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/application/device_options_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_device_section.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_haptics_card.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_name_field.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_save_button.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_schedule_card.dart';
@@ -33,6 +34,26 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
   bool _isSaving = false;
 
   bool get _isEditing => widget.alarmId != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStoredHaptics();
+  }
+
+  /// The per-alarm haptics live on the device keyed by alarm ID, so
+  /// an edit loads them alongside the alarm itself; a new alarm
+  /// keeps the defaults until its first save assigns the server ID.
+  Future<void> _loadStoredHaptics() async {
+    final alarmId = widget.alarmId;
+    if (alarmId == null) return;
+
+    final haptics = await context.read<HapticsController>().hapticsForAlarm(
+      alarmId,
+    );
+    if (!mounted) return;
+    context.read<AlarmEditorController>().setHaptics(haptics);
+  }
 
   String get _sonosSummary {
     final editor = context.read<AlarmEditorController>();
@@ -194,6 +215,7 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
     setState(() => _isSaving = true);
 
     final controller = context.read<AlarmController>();
+    final hapticsController = context.read<HapticsController>();
     final success = _isEditing
         ? await controller.update(alarm)
         : await controller.create(alarm);
@@ -203,6 +225,12 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
     setState(() => _isSaving = false);
 
     if (success) {
+      // The server assigns the alarm ID on create, so the
+      // device-local haptics key by the ID the save returned rather
+      // than the client-generated one built above.
+      final savedId = controller.lastSavedAlarm?.id ?? alarm.id;
+      await hapticsController.setHapticsForAlarm(savedId, editor.haptics);
+      if (!mounted) return;
       context.pop();
       return;
     }
@@ -311,6 +339,12 @@ class _AlarmFormScreenState extends State<AlarmFormScreen> {
               onHueTap: _showHueSettings,
               onKasaTap: _showKasaSettings,
               onChromecastTap: _showChromecastSettings,
+            ),
+            const SizedBox(height: 20),
+            AlarmHapticsCard(
+              haptics: editor.haptics,
+              onEnabledChanged: editor.setHapticsEnabled,
+              onStartDelayMinutesChanged: editor.setHapticsStartDelayMinutes,
             ),
           ],
         ),

@@ -9,6 +9,10 @@ class FakeHapticsPreferencesStore implements HapticsPreferencesStore {
 
   final Map<String, AlarmHaptics> alarms = {};
 
+  /// How many times [getForAlarm] ran, so a test can assert the
+  /// controller's cache spares the store repeat reads.
+  int getForAlarmCalls = 0;
+
   @override
   Future<bool> getMasterEnabled() => Future.value(masterEnabled);
 
@@ -18,8 +22,10 @@ class FakeHapticsPreferencesStore implements HapticsPreferencesStore {
   }
 
   @override
-  Future<AlarmHaptics> getForAlarm(String alarmId) =>
-      Future.value(alarms[alarmId] ?? AlarmHaptics.defaults);
+  Future<AlarmHaptics> getForAlarm(String alarmId) {
+    getForAlarmCalls++;
+    return Future.value(alarms[alarmId] ?? AlarmHaptics.defaults);
+  }
 
   @override
   Future<void> setForAlarm(String alarmId, AlarmHaptics haptics) async {
