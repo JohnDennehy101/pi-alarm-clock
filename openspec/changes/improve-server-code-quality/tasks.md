@@ -192,7 +192,15 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
   - `TestShutdownServersAlreadyClosed` — shutdown of a non-started server (no panic)
 
   **Verified:** `go build ./cmd/...` PASS, `go test ./cmd/api/...` PASS (6 tests), full Go gate PASS, gofmt clean.
-- [ ] 4.7 Migrate `cmd/dashboard/preview` off catch-all `app` constructors onto the new feature packages and explicit wiring, preserving its flags, rendered output, and no-Chromecast behavior; verify `GOCACHE=/tmp/go-build-cache go build ./cmd/dashboard/preview`, targeted preview tests or a fixed-input smoke render, and the full Go gate.
+- [x] 4.7 Migrate `cmd/dashboard/preview` off catch-all `app` constructors onto the new feature packages and explicit wiring, preserving its flags, rendered output, and no-Chromecast behavior; verify `GOCACHE=/tmp/go-build-cache go build ./cmd/dashboard/preview`, targeted preview tests or a fixed-input smoke render, and the full Go gate.
+
+  **Completion note (4.7):** Migrated the preview's calendar construction off the catch-all `app` constructors onto the `internal/calendar` package directly:
+  - `app.NewCalendarService(cfg.DataDir)` → `calendar.NewService(cfg.DataDir)`
+  - `app.NewCalendarServiceWithContent(...)` → `calendar.NewServiceWithContent(cfg.DataDir, app.NewCalendarRepositoryPort(db.CalendarRepository), app.NewCalendarContentPort(db.MediaRepository))`
+  - Renamed local variable `calendar` → `calendarSvc` to avoid shadowing the new `calendar` package import.
+  - **Already migrated in prior tasks:** `bus.NewRealtimeService` (task 4.8), `weather.NewWeatherService` (task 4.8).
+  - **Still using `app` (not yet extracted):** `app.NewBoardService`, `app.OpenBoardTimeline`, `app.DefaultTimelineCatalog`, `app.BoardTimelineConfig`, `app.NewCalendarRepositoryPort`, `app.NewCalendarContentPort`. The board service was given ports in task 4.4 but the package itself has not been extracted — this is tracked for task 6.1 facade removal. The calendar port adapters remain in `app` as temporary bridges; they will move or be inlined when the facade is retired.
+  - **Verified:** `go build ./cmd/dashboard/preview` PASS, fixed-input smoke render (`-minutes 1 -date 2025-12-01`) produced correct frame output with "No Chromecast devices were contacted", full Go gate PASS, gofmt clean.
 - [x] 4.8 Move the app-level weather adapter into `internal/weather` and the realtime snapshot/enrichment adapter into `internal/bus`, preserving nil/disabled behavior, cache TTL, refresh, and enrichment semantics while updating both composition roots and wiring consumers through consumer-owned ports rather than concrete adapters; verify weather/bus/app tests, the preview build or fixed-input smoke render, no concrete adapter construction in feature application logic, and the full Go gate.
 
   **Completion note (4.8):** 
