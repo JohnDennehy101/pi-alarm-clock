@@ -113,6 +113,10 @@ func decodeCacheBytes(
 
 	return decodeCache(cursor, gtfsSum, location, focusStopNumbers,
 		func(rows int) ([]stopDeparture, error) {
+			if rows == 0 {
+				return nil, nil
+			}
+
 			base := cursor.pos()
 
 			b := data[base : base+int64(rows)*8]

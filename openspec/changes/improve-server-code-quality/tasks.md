@@ -242,7 +242,18 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
   - **Each leg declared as data** — the four legs are constructed as a `[]fireLeg` slice with leg-specific fire times, deadlines, log messages, and executor calls. Lighting/audio use `preOccurrenceDeadline` helper that extends the deadline by one minute when the start offset is zero (preserving the original exact-match semantics at the occurrence minute).
   - **Behavior preserved:** Same occurrence keys (`occurrence.Format("2006-01-02")`), same offsets (Hue/Sonos start offsets subtracted, Chromecast display offset added), same grace period (`castDisplayGrace` = 5min for image), same dedup maps, same log messages, same error handling (log and continue).
   - **Verified:** `go test -race ./internal/scheduler` PASS (17 tests), full Go gate PASS, gofmt clean.
-- [ ] 5.3 Add bus protobuf/cache fuzz targets and encode/decode round-trip goldens, then make only test-protected codec cleanups; verify with targeted `go test` fuzz smoke runs, `GOCACHE=/tmp/go-build-cache go test ./internal/bus`, and the full Go gate.
+- [x] 5.3 Add bus protobuf/cache fuzz targets and encode/decode round-trip goldens, then make only test-protected codec cleanups; verify with targeted `go test` fuzz smoke runs, `GOCACHE=/tmp/go-build-cache go test ./internal/bus`, and the full Go gate.
+
+  **Completion note (5.3):** Added `cache_fuzz_test.go` with four fuzz targets and two golden-file tests:
+  - **`FuzzDecodeCache`** — feeds arbitrary bytes to `decodeCacheBytes`; seeds include a valid encoded cache, truncated variants, magic-only, empty, and all-FF bytes. 268K execs in 15s smoke run, no crashes.
+  - **`FuzzDecodeCacheValidPrefix`** — starts from a valid encoded cache for mutation-based fuzzing.
+  - **`FuzzReadString`** — fuzzes the length-prefixed string reader (716K execs in 5s, no crashes).
+  - **`FuzzReadStringSlice`** — fuzzes the string slice reader (722K execs in 5s, no crashes).
+  - **`TestCacheGoldenRoundTrip`** — encodes a known timetable, writes `testdata/cache_golden.bin` on first run, then verifies byte-for-byte identical encoding and stable round-trip (decode → re-encode produces identical bytes).
+  - **`TestCacheGoldenDecodeOnly`** — verifies the golden file decodes correctly independent of encoder changes.
+  - **Defect found and fixed (test-protected):** The fuzzer discovered that `decodeCacheBytes`' mmap rows loader panicked with `index out of range [0] with length 0` when `rowsCount == 0` — `unsafe.Slice((*stopDeparture)(unsafe.Pointer(&b[0])), 0)` dereferences an empty slice. Fixed by returning `nil, nil` early when `rows == 0`. The fuzz target now protects this fix.
+  - **No codec cleanups made** — the existing code is already clean; the fuzz targets and golden tests serve as the protection layer for any future changes.
+  - **Verified:** All fuzz smoke runs PASS, `go test ./internal/bus` PASS (12 tests + 4 fuzz seeds), full Go gate PASS, gofmt clean.
 - [ ] 5.4 Add deterministic display golden-image tests and then split the largest rendering functions by responsibility without changing pixels or fallback behavior; verify the display golden/tests and the full Go gate.
 - [ ] 5.5 Separate schema migration from data-seed imports while preserving migration order and imported data, or stop and report if the current coupling cannot be separated without a behavior change; verify database migration/import tests and the full Go gate.
 - [ ] 5.6 Add auth-store characterization tests for persistence and random-source failure paths and document any discovered defect for a separate change rather than fixing it silently; verify `GOCACHE=/tmp/go-build-cache go test ./internal/auth` and the full Go gate.
