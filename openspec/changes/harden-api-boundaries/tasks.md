@@ -16,7 +16,9 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
 
 ## 3. Move Media HTTP Handler
 
-- [ ] 3.1 Move `NewHandler` and `resolveMediaPath` from `internal/media/handler.go` to `internal/api/media_handler.go`. Update `cmd/api/main.go` wiring. `internal/media` must no longer import `net/http`. Verify media API tests and the full Go gate pass.
+- [x] 3.1 Move `NewHandler` and `resolveMediaPath` from `internal/media/handler.go` to `internal/api/media_handler.go`. Update `cmd/api/main.go` wiring. `internal/media` must no longer import `net/http`. Verify media API tests and the full Go gate pass.
+
+  **Completion note (3.1):** Moved handler and test to `internal/api` as `NewMediaHandler`. Added local `fakeMediaRepository` in the test. Updated `cmd/api/main.go` and `media_test.go` wiring. `internal/media` no longer imports `net/http`. All tests pass. Commit `01e69e8`.
 
 ## 4. Port Interfaces for API Services
 
