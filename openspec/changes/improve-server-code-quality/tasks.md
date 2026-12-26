@@ -219,7 +219,22 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
 
 ## 5. Infrastructure Hardening
 
-- [ ] 5.1 Replace the alarm repository's duplicated positional column/argument mapping with one verified mapping strategy, using existing/standard-library mechanisms unless a generator is separately approved; verify all repository round-trip/constraint tests and the full Go gate with unchanged SQL semantics.
+- [x] 5.1 Replace the alarm repository's duplicated positional column/argument mapping with one verified mapping strategy, using existing/standard-library mechanisms unless a generator is separately approved; verify all repository round-trip/constraint tests and the full Go gate with unchanged SQL semantics.
+
+  **Completion note (5.1):** Replaced the four-way duplication of column names and positional argument ordering (previously in `alarmColumns` constant, `scanAlarm` 39-arg scan, `Create` INSERT with 39 args, `Update` with 39 args) with a single struct-tag-based mapping using standard-library reflection:
+  - **`alarmRow` struct** — mirrors the alarms table with `db` tags on each field. This is the single source of truth for column names and ordering.
+  - **Reflection helpers** (all derived from `alarmRow` at init time):
+    - `alarmColumns` — SELECT column list generated from `db` tags
+    - `scanDestinations(row)` — returns field pointers in tag order for `row.Scan()`
+    - `writeValues(row)` — returns field values in tag order for INSERT/UPDATE, unwrapping `sql.NullString`/`sql.NullInt64` to value-or-nil
+    - `placeholders` — `?` list matching field count
+    - `updateAssignments` — `col = ?` pairs excluding `id` and `created_at`
+    - `updateValues(row)` — write values excluding `id`/`created_at`, with `id` appended for WHERE
+  - **Conversion functions:**
+    - `alarmToRow(a, id, now)` — domain → row; handles JSON marshaling (days, lightIDs, plugIDs), nullable field encoding (date, colourTemperature, boardTimelinePreset, boardIntroDuration, calendarID), and reference trimming
+    - `rowToAlarm(row)` — row → domain; handles JSON unmarshaling, nullable field extraction, and RFC3339Nano timestamp parsing
+  - **SQL semantics unchanged:** Same columns, same order, same NULL handling, same trimming behavior, same error messages. All 39 columns map identically.
+  - **Verified:** All database repository tests PASS (round-trip, constraint, characterization), full Go gate PASS, gofmt clean.
 - [ ] 5.2 Deduplicate the scheduler's firing paths only after the 2.1 characterization tests pass, preserving occurrence keys, offsets, grace periods, and error handling; verify with `GOCACHE=/tmp/go-build-cache go test -race ./internal/scheduler` and the full Go gate.
 - [ ] 5.3 Add bus protobuf/cache fuzz targets and encode/decode round-trip goldens, then make only test-protected codec cleanups; verify with targeted `go test` fuzz smoke runs, `GOCACHE=/tmp/go-build-cache go test ./internal/bus`, and the full Go gate.
 - [ ] 5.4 Add deterministic display golden-image tests and then split the largest rendering functions by responsibility without changing pixels or fallback behavior; verify the display golden/tests and the full Go gate.
