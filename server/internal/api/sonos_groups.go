@@ -82,7 +82,7 @@ func (a *API) getSonosGroupRadioStations(w http.ResponseWriter, r *http.Request)
 		sonosGroupID(r),
 	)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 
@@ -116,7 +116,7 @@ func (a *API) setSonosGroupVolume(w http.ResponseWriter, r *http.Request) {
 		sonosGroupID(r),
 		request.Volume,
 	); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 
@@ -138,7 +138,7 @@ func (a *API) sonosGroupAction(
 	action func(context.Context, string) error,
 ) {
 	if err := action(r.Context(), groupID); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 

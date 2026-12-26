@@ -81,7 +81,7 @@ type calendarPayload struct {
 func (a *API) listCalendars(w http.ResponseWriter, r *http.Request) {
 	calendars, err := a.services.Calendar.List()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, err)
 
 		return
 	}
@@ -188,7 +188,7 @@ func (a *API) deleteCalendar(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, calendar.ErrNotFound):
 		writeError(w, http.StatusNotFound, "calendar not found")
 	default:
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, err)
 	}
 }
 
@@ -318,7 +318,7 @@ func (a *API) deleteCalendarEntry(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, calendar.ErrNotFound):
 		writeError(w, http.StatusNotFound, "calendar not found")
 	default:
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, err)
 	}
 }
 
@@ -363,7 +363,7 @@ func (a *API) putCalendarAssignments(w http.ResponseWriter, r *http.Request) {
 
 	assignments, err := a.services.Calendar.ListAssignments(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, err)
 
 		return
 	}
@@ -551,7 +551,7 @@ func (a *API) renderCalendarVideo(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, board.ErrVideoUnavailable) {
 			writeError(w, http.StatusServiceUnavailable, err.Error())
 		} else {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeInternalError(w, err)
 		}
 
 		return

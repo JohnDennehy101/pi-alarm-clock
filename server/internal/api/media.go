@@ -43,7 +43,7 @@ type mediaItem struct {
 func (a *API) listMedia(w http.ResponseWriter, r *http.Request) {
 	items, err := a.services.MediaService.List()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, err)
 
 		return
 	}
@@ -106,7 +106,7 @@ func (a *API) uploadMedia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, err)
 
 		return
 	}
@@ -128,7 +128,7 @@ func (a *API) deleteMedia(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, media.ErrInUse):
 		names, namesErr := a.services.MediaService.CalendarsReferencingMedia(id)
 		if namesErr != nil {
-			writeError(w, http.StatusInternalServerError, namesErr.Error())
+			writeInternalError(w, namesErr)
 
 			return
 		}
@@ -139,7 +139,7 @@ func (a *API) deleteMedia(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, media.ErrNotFound):
 		writeError(w, http.StatusNotFound, "media item not found")
 	default:
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, err)
 	}
 }
 

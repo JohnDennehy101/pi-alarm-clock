@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 )
 
@@ -21,6 +22,14 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, errorResponse{Error: message})
 }
 
+// writeInternalError logs the full error server-side and answers the
+// client with a generic message, so internal details (SQL errors, file
+// paths, network addresses) never reach the wire.
+func writeInternalError(w http.ResponseWriter, err error) {
+	log.Printf("internal error: %v", err)
+	writeError(w, http.StatusInternalServerError, "internal error")
+}
+
 // errorMapping pairs a sentinel error with the HTTP status it
 // translates to. A non-empty message overrides the error's own text;
 // an empty message uses err.Error(). Mappings are checked in order via
@@ -33,10 +42,10 @@ type errorMapping struct {
 
 // writeMappedError translates err through the given mappings, writing
 // the first match's status and message. When no mapping matches, it
-// writes fallbackStatus with the error's own message (or
-// fallbackMessage when that is non-empty). This centralises the
-// errors.Is-switch boilerplate while leaving each endpoint's status
-// codes and messages exactly as they were.
+// writes fallbackStatus with fallbackMessage (or the error's own message
+// when fallbackMessage is empty and the status is not 500). For 500
+// fallbacks the full error is logged server-side and the client receives
+// a generic message, so internal details never reach the wire.
 func writeMappedError(
 	w http.ResponseWriter,
 	err error,
@@ -54,6 +63,12 @@ func writeMappedError(
 			writeError(w, m.status, message)
 			return
 		}
+	}
+
+	if fallbackStatus == http.StatusInternalServerError && fallbackMessage == "" {
+		log.Printf("internal error: %v", err)
+		writeError(w, fallbackStatus, "internal error")
+		return
 	}
 
 	message := err.Error()
