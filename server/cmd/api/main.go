@@ -12,18 +12,25 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/api"
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/audio"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/auth"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/basemap"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecastapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/config"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/hueapp"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasa"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasaapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/media"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/scheduler"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonosapp"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/weather"
 )
 
 func main() {
@@ -80,38 +87,11 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 	if err != nil {
 		log.Printf("Bus timetable unavailable: %v", err)
 	}
-	services, err := app.NewServices(
-		app.ServicesConfig{
-			DataDir:            cfg.DataDir,
-			MediaPort:          cfg.MediaPort,
-			AlarmRepository:    db.AlarmRepository,
-			BoardPresets:       db.BoardPresetRepository,
-			MediaRepository:    db.MediaRepository,
-			CalendarRepository: db.CalendarRepository,
-			Devices: app.DeviceConfig{
-				SonosEnabled:      cfg.SonosEnabled,
-				HueAPIKey:         cfg.HueAPIKey,
-				ChromecastEnabled: cfg.ChromecastEnabled,
-			},
-			Location: app.LocationConfig{
-				Latitude:  cfg.WeatherLatitude,
-				Longitude: cfg.WeatherLongitude,
-			},
-			BusBoard: app.BusBoardConfig{
-				Timetable:         timetable,
-				StopNumber:        cfg.BusStopNumber,
-				RealtimeURL:       cfg.BusRealtimeURL,
-				RealtimeAPIKey:    cfg.BusRealtimeAPIKey,
-				BoardScheduleSpec: cfg.BoardSchedule,
-				BasemapProvider:   newBasemapProvider(cfg),
-			},
-		},
-	)
+
+	services, err := newServices(ctx, cfg, db, timetable)
 	if err != nil {
 		return nil, fmt.Errorf("initialising services: %w", err)
 	}
-
-	services.Start(ctx)
 
 	alarmScheduler := scheduler.New(
 		services.Alarm,
@@ -152,6 +132,176 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 		prewarmer:    prewarmer,
 		timetable:    timetable,
 	}, nil
+}
+
+// newServices constructs and wires all services, then starts the
+// lifecycle (network discovery, restoration, renderer/audio setup).
+func newServices(
+	ctx context.Context,
+	cfg *config.Config,
+	db *database.Database,
+	timetable *bus.Timetable,
+) (*api.Services, error) {
+	var realtimeClient *bus.RealtimeClient
+	if cfg.BusRealtimeAPIKey != "" {
+		realtimeClient = bus.NewRealtimeClient(
+			cfg.BusRealtimeURL,
+			cfg.BusRealtimeAPIKey,
+		)
+	}
+
+	boardTimeline, boardCatalog, err := board.OpenBoardTimeline(
+		cfg.DataDir,
+		cfg.BoardSchedule,
+	)
+	if err != nil {
+		log.Printf("Board timeline config invalid, using built-in default: %v", err)
+
+		boardTimeline = nil
+		boardCatalog = nil
+	}
+
+	weatherClient, err := weather.NewWeatherService(cfg.WeatherLatitude, cfg.WeatherLongitude)
+	if err != nil {
+		log.Printf("Weather unavailable at startup: %v", err)
+		weatherClient = nil
+	}
+
+	calendarSvc := calendar.NewServiceWithContent(
+		cfg.DataDir,
+		calendar.NewRepositoryPort(db.CalendarRepository),
+		calendar.NewContentPort(db.MediaRepository),
+	)
+
+	boardSvc := board.NewBoardService(
+		filepath.Join(cfg.DataDir, "boards"),
+		timetable,
+		bus.NewRealtimeService(realtimeClient),
+		board.BoardTimelineConfig{
+			Timeline:     boardTimeline,
+			Catalog:      boardCatalog,
+			TimelinePath: filepath.Join(cfg.DataDir, "board-timeline.yml"),
+			Presets:      db.BoardPresetRepository,
+		},
+	)
+
+	sonosSvc := sonosapp.NewSonosService(filepath.Join(cfg.DataDir, "sonos.json"))
+	hueSvc := hueapp.NewHueService(cfg.HueAPIKey)
+	kasaSvc := kasaapp.NewKasaService(&kasa.Client{})
+	chromecastSvc := chromecastapp.NewChromecastService(filepath.Join(cfg.DataDir, "chromecast.json"))
+
+	alarmSvc := alarmapp.NewService(
+		db.AlarmRepository,
+		alarmapp.NewBoardPresetStorePort(db.BoardPresetRepository),
+		alarmapp.NewCalendarStorePort(db.CalendarRepository),
+	)
+
+	services := &api.Services{
+		Sonos:      sonosSvc,
+		Hue:        hueSvc,
+		Kasa:       kasaSvc,
+		Chromecast: chromecastSvc,
+		Board:      boardSvc,
+		Calendar:   calendarSvc,
+		Alarm:      alarmSvc,
+	}
+
+	if db.MediaRepository != nil {
+		services.MediaService = media.NewService(media.NewRepositoryPort(db.MediaRepository))
+	}
+
+	boardSvc.SetCalendar(calendarSvc)
+	chromecastSvc.SetBusStopNumber(cfg.BusStopNumber)
+	boardSvc.SetBusStopNumber(cfg.BusStopNumber)
+	chromecastSvc.SetFestiveLighting(hueSvc, calendarSvc.FestiveLightingFor)
+	chromecastSvc.SetBoardProvider(boardSvc)
+
+	services.Executor = alarmapp.NewExecutor(
+		sonosSvc,
+		hueSvc,
+		kasaSvc,
+		chromecastSvc,
+	)
+
+	startServices(ctx, cfg, services, weatherClient)
+
+	return services, nil
+}
+
+// startServices begins the service lifecycle: network discovery,
+// restoration, and renderer/audio setup.
+func startServices(
+	ctx context.Context,
+	cfg *config.Config,
+	services *api.Services,
+	weatherClient *weather.Client,
+) {
+	// Audio manager and board renderer.
+	audioManager, err := audio.NewAudioManager(cfg.MediaPort)
+	if err != nil {
+		log.Printf("Audio manager unavailable at startup: %v", err)
+	} else {
+		services.Audio = audioManager
+	}
+
+	var forecastSource display.WeatherService
+	if weatherClient != nil {
+		forecastSource = weatherClient
+	}
+
+	boardRenderer, err := display.NewBoardRenderer(forecastSource, newBasemapProvider(cfg))
+	if err != nil {
+		log.Printf("Board renderer unavailable at startup: %v", err)
+	} else {
+		services.Board.SetRenderer(boardRenderer)
+		boardRenderer.SetCalendarSource(services.Board.LiveCalendarView)
+		boardRenderer.SetBusSource(services.Board.LiveBusView)
+		boardRenderer.SetPreviewCache(display.NewPreviewCache(display.PreviewCacheTTL, time.Now))
+	}
+
+	// Media server base URL for board URLs the Chromecast sessions fetch.
+	ip, err := audio.GetLocalIP()
+	if err != nil {
+		log.Printf("Board URL unavailable at startup: %v", err)
+	} else {
+		mediaBaseURL := fmt.Sprintf("http://%s:%d", ip, cfg.MediaPort)
+		services.SetMediaBaseURL(mediaBaseURL)
+		services.Board.SetBaseURL(mediaBaseURL)
+	}
+
+	if cfg.SonosEnabled {
+		if err := services.Sonos.Restore(ctx); err != nil {
+			log.Printf("Sonos unavailable at startup: %v", err)
+		}
+	} else {
+		log.Println("Sonos integration disabled")
+	}
+
+	if cfg.HueAPIKey != "" {
+		if err := services.Hue.Connect(ctx); err != nil {
+			log.Printf("Hue unavailable at startup: %v", err)
+		}
+	} else {
+		log.Println("Hue not configured: no API key provided")
+	}
+
+	// Kasa discovery is always attempted: legacy plugs need no
+	// configuration or credentials. Failure marks the service unavailable
+	// in the status endpoint (the connect endpoint rediscovers on demand)
+	// and never exits.
+	if err := services.Kasa.Discover(ctx); err != nil {
+		log.Printf("Kasa unavailable at startup: %v", err)
+	} else {
+		log.Printf("Kasa: discovered %d plug(s) at startup", len(services.Kasa.Plugs()))
+	}
+
+	if cfg.ChromecastEnabled {
+		if err := services.Chromecast.Restore(ctx); err != nil {
+			log.Printf("Chromecast unavailable at startup: %v", err)
+		}
+	} else {
+		log.Println("Chromecast integration disabled")
+	}
 }
 
 func loadBusTimetable(
@@ -203,7 +353,7 @@ func newBasemapProvider(cfg *config.Config) display.BasemapProvider {
 	)
 }
 
-func newMediaHandler(services *app.Services) http.Handler {
+func newMediaHandler(services *api.Services) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/audio/", http.StripPrefix("/audio/", audio.Handler()))
 	mux.Handle(

@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	calpkg "github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecastapp"
@@ -62,7 +61,7 @@ func newCalendarTestAPIWithChromecast(
 	)
 	boardSvc.SetCalendar(calendarSvc)
 
-	a := &API{services: &app.Services{
+	a := &API{services: &Services{
 		Board:      boardSvc,
 		Calendar:   calendarSvc,
 		Chromecast: cast,

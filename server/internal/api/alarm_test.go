@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 )
 
@@ -37,11 +37,11 @@ func newAlarmTestAPI(t *testing.T) (http.Handler, string) {
 	}
 
 	a := &API{
-		services: &app.Services{
-			Alarm: app.NewAlarmService(
+		services: &Services{
+			Alarm: alarmapp.NewService(
 				db.AlarmRepository,
-				app.NewBoardPresetStorePort(db.BoardPresetRepository),
-				app.NewCalendarStorePort(db.CalendarRepository),
+				alarmapp.NewBoardPresetStorePort(db.BoardPresetRepository),
+				alarmapp.NewCalendarStorePort(db.CalendarRepository),
 			),
 		},
 	}

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasa"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasaapp"
 )
@@ -58,7 +57,7 @@ func newKasaTestAPI(t *testing.T, client *fakeKasaClient) (*kasaapp.KasaService,
 	t.Helper()
 
 	service := kasaapp.NewKasaService(client)
-	a := &API{services: &app.Services{Kasa: service}}
+	a := &API{services: &Services{Kasa: service}}
 
 	mux := http.NewServeMux()
 

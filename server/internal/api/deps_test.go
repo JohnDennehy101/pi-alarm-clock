@@ -3,12 +3,11 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 )
 
 // fakeCalendarDayService is a test double for the calendarDayService
@@ -16,11 +15,11 @@ import (
 // against a small fake instead of a concrete app.CalendarService —
 // the seam task 3.2 introduces.
 type fakeCalendarDayService struct {
-	result *app.CalendarDayResult
+	result *calendar.DayResult
 	err    error
 }
 
-func (f *fakeCalendarDayService) DayView(calendarID, date string) (*app.CalendarDayResult, error) {
+func (f *fakeCalendarDayService) DayView(calendarID, date string) (*calendar.DayResult, error) {
 	return f.result, f.err
 }
 
@@ -28,12 +27,12 @@ func (f *fakeCalendarDayService) DayView(calendarID, date string) (*app.Calendar
 // against a narrow fake — no concrete app.Services literal needed.
 func TestCalendarDayWithFakeService(t *testing.T) {
 	fake := &fakeCalendarDayService{
-		result: &app.CalendarDayResult{
+		result: &calendar.DayResult{
 			CalendarID: "cal-1",
 			Date:       "2025-12-14",
 			StartDate:  "2025-12-01",
 			EndDate:    "2025-12-24",
-			Entry: &app.CalendarDayEntry{
+			Entry: &calendar.DayEntry{
 				MediaID: "media-1",
 				Message: "Pinned entry",
 			},
@@ -78,12 +77,12 @@ func TestCalendarDayWithFakeService(t *testing.T) {
 // projection through the seam.
 func TestCalendarDayWithFakeServiceWouldDraw(t *testing.T) {
 	fake := &fakeCalendarDayService{
-		result: &app.CalendarDayResult{
+		result: &calendar.DayResult{
 			CalendarID: "cal-1",
 			Date:       "2025-12-14",
 			StartDate:  "2025-12-01",
 			EndDate:    "2025-12-24",
-			WouldDraw: &app.CalendarDayAssignment{
+			WouldDraw: &calendar.DayAssignment{
 				MediaID: "media-pool-1",
 			},
 		},
@@ -143,7 +142,7 @@ func TestCalendarDayWithFakeServiceError(t *testing.T) {
 // flag projection for an out-of-range date.
 func TestCalendarDayWithFakeServiceOutOfRange(t *testing.T) {
 	fake := &fakeCalendarDayService{
-		result: &app.CalendarDayResult{
+		result: &calendar.DayResult{
 			CalendarID: "cal-1",
 			Date:       "2026-01-15",
 			StartDate:  "2025-12-01",

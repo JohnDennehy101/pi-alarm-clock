@@ -3,12 +3,11 @@ package api
 import (
 	"net/http"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/auth"
 )
 
 type API struct {
-	services *app.Services
+	services *Services
 	devices  *auth.Store
 
 	// Narrow test seams — when set, the calendar video and calendar day
@@ -18,7 +17,7 @@ type API struct {
 	calendarDaySvc     calendarDayService
 }
 
-func NewRouter(services *app.Services, devices *auth.Store, pairing *PairingHandler) http.Handler {
+func NewRouter(services *Services, devices *auth.Store, pairing *PairingHandler) http.Handler {
 	a := &API{
 		services: services,
 		devices:  devices,

@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 )
@@ -39,7 +38,7 @@ func newBoardTimelineTestAPI(t *testing.T) (http.Handler, *database.Database) {
 		},
 	)
 
-	a := &API{services: &app.Services{Board: boardSvc}}
+	a := &API{services: &Services{Board: boardSvc}}
 
 	mux := http.NewServeMux()
 

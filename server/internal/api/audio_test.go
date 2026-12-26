@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonos"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonosapp"
 )
@@ -64,7 +63,7 @@ func (f *fakeSonosClient) Stop(ctx context.Context) error {
 }
 
 func newAudioTestAPI(service *sonosapp.SonosService) http.Handler {
-	a := &API{services: &app.Services{Sonos: service}}
+	a := &API{services: &Services{Sonos: service}}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/audio/volume", a.getVolume)
