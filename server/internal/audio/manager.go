@@ -11,7 +11,13 @@ type AudioManager struct {
 }
 
 func NewAudioManager(port int) (*AudioManager, error) {
-	ip, err := GetLocalIP()
+	return NewAudioManagerWithIP(port, GetLocalIP)
+}
+
+// NewAudioManagerWithIP constructs an AudioManager with an injectable
+// local-IP lookup, so tests can avoid depending on the host network.
+func NewAudioManagerWithIP(port int, ipLookup func() (string, error)) (*AudioManager, error) {
+	ip, err := ipLookup()
 	if err != nil {
 		return nil, fmt.Errorf("getting local IP: %w", err)
 	}

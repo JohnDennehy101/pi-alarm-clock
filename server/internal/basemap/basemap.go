@@ -30,10 +30,24 @@ type MapboxProvider struct {
 }
 
 func NewMapboxProvider(token, cacheDir string) *MapboxProvider {
+	return NewMapboxProviderWithClient(
+		token,
+		cacheDir,
+		&http.Client{Timeout: 15 * time.Second},
+	)
+}
+
+// NewMapboxProviderWithClient constructs a provider with an injectable
+// HTTP client, so tests can stub the Mapbox static-image API.
+func NewMapboxProviderWithClient(token, cacheDir string, client *http.Client) *MapboxProvider {
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+
 	return &MapboxProvider{
 		token:    token,
 		cacheDir: cacheDir,
-		client:   &http.Client{Timeout: 15 * time.Second},
+		client:   client,
 		memory:   make(map[string][]byte),
 	}
 }

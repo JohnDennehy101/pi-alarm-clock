@@ -118,6 +118,7 @@ type Scheduler struct {
 	alarms   AlarmProvider
 	executor AlarmExecutor
 	location *time.Location
+	now      func() time.Time
 }
 
 func New(
@@ -125,14 +126,30 @@ func New(
 	executor AlarmExecutor,
 	location *time.Location,
 ) *Scheduler {
+	return NewWithClock(alarms, executor, location, time.Now)
+}
+
+// NewWithClock constructs a Scheduler with an injectable clock, so tests
+// can drive the due-window and deduplication logic deterministically.
+func NewWithClock(
+	alarms AlarmProvider,
+	executor AlarmExecutor,
+	location *time.Location,
+	now func() time.Time,
+) *Scheduler {
 	if location == nil {
 		location = time.Local
+	}
+
+	if now == nil {
+		now = time.Now
 	}
 
 	return &Scheduler{
 		alarms:   alarms,
 		executor: executor,
 		location: location,
+		now:      now,
 	}
 }
 
@@ -175,7 +192,7 @@ func (s *Scheduler) check(
 		return
 	}
 
-	now := time.Now().In(s.location)
+	now := s.now().In(s.location)
 	currentMinute := now.Truncate(time.Minute)
 
 	base := currentMinute.Add(-alarm.MaxStartOffsetMinutes * time.Minute)

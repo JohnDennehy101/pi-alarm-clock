@@ -133,7 +133,7 @@ func getZoneGroupState(
 	req.Header.Set("Content-Type", `text/xml; charset="utf-8"`)
 	req.Header.Set("SOAPAction", zoneGroupTopologySOAPAction)
 
-	resp, err := sonosHTTPClient.Do(req)
+	resp, err := soapHTTPClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("requesting group topology: %w", err)
 	}

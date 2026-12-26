@@ -14,6 +14,16 @@ import (
 // call: a busy bridge usually recovers immediately.
 const hueBridgeRetryDelay = 500 * time.Millisecond
 
+// hueBridge is the subset of openhue.Home used by the client, so tests
+// can inject a fake bridge.
+type hueBridge interface {
+	GetLights(ctx context.Context) (map[string]openhue.LightGet, error)
+	UpdateLight(ctx context.Context, lightID string, body openhue.LightPut) error
+}
+
+// sleeper pauses between retry attempts; tests inject a no-op.
+type sleeper func(d time.Duration)
+
 // requireLightID validates a light ID before any bridge call. Guard lives
 // here so future stricter ID validation happens in one place.
 func requireLightID(lightID string) error {
@@ -24,8 +34,9 @@ func requireLightID(lightID string) error {
 }
 
 type Client struct {
-	home *openhue.Home
-	ip   string
+	home  hueBridge
+	ip    string
+	sleep sleeper
 
 	// mu serialises every bridge request: the Hue v2 bridge handles one
 	// request at a time and starts timing out under concurrent load (for
@@ -45,9 +56,17 @@ func (c *Client) bridgeCall(ctx context.Context, call func() error) error {
 		return err
 	}
 
-	time.Sleep(hueBridgeRetryDelay)
+	c.sleepForRetry()
 
 	return call()
+}
+
+func (c *Client) sleepForRetry() {
+	if c.sleep != nil {
+		c.sleep(hueBridgeRetryDelay)
+		return
+	}
+	time.Sleep(hueBridgeRetryDelay)
 }
 
 func NewClient(ctx context.Context, apiKey string) (*Client, error) {
@@ -74,7 +93,19 @@ func NewClient(ctx context.Context, apiKey string) (*Client, error) {
 	return &Client{
 		home: home,
 		ip:   discovery.IpAddress,
+		sleep: func(d time.Duration) {
+			time.Sleep(d)
+		},
 	}, nil
+}
+
+// newTestClient constructs a Client with a fake bridge and no-op sleeper
+// for tests.
+func newTestClient(bridge hueBridge) *Client {
+	return &Client{
+		home:  bridge,
+		sleep: func(d time.Duration) {},
+	}
 }
 
 func (c *Client) IP() string {

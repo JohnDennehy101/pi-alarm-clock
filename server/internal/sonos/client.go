@@ -34,6 +34,18 @@ var sonosHTTPClient = &http.Client{
 	Timeout: sonosHTTPTimeout,
 }
 
+// httpDoer is the subset of http.Client used by the Sonos SOAP calls, so
+// tests can inject a fake transport.
+type httpDoer interface {
+	Do(req *http.Request) (*http.Response, error)
+}
+
+// soapClient performs the raw HTTP SOAP calls against a speaker. The
+// package-level sonosHTTPClient is the production default; tests inject
+// a fake via the package-level setter or by calling the parse functions
+// directly.
+var soapHTTPClient httpDoer = sonosHTTPClient
+
 type Speaker struct {
 	ID               string `json:"id"`
 	Name             string `json:"name"`
@@ -319,7 +331,7 @@ func getSonosRoomName(ctx context.Context, ip string) (string, error) {
 	req.Header.Set("Content-Type", "text/xml; charset=\"utf-8\"")
 	req.Header.Set("SOAPAction", devicePropertiesSOAPAction)
 
-	resp, err := sonosHTTPClient.Do(req)
+	resp, err := soapHTTPClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("calling GetZoneAttributes: %w", err)
 	}
