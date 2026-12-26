@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 
 import '../../application/alarm_editor_controller.dart';
 import '../../application/device_options_controller.dart';
+import 'device_settings_sheet_shell.dart';
+import 'minutes_options_field.dart';
 
 class SonosSettingsSheet extends StatelessWidget {
   const SonosSettingsSheet({super.key});
@@ -12,38 +17,21 @@ class SonosSettingsSheet extends StatelessWidget {
     final editor = context.watch<AlarmEditorController>();
     final controller = context.watch<DeviceOptionsController>();
 
-    return SizedBox(
-      height: MediaQuery.of(context).size.height * 0.85,
+    return DeviceSettingsSheetShell(
+      title: 'Sonos settings',
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 8, 24, 16),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Sonos settings',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-              ),
-            ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Enable Sonos audio'),
+            value: editor.sonosEnabled,
+            onChanged: editor.setSonosEnabled,
           ),
-          const Divider(height: 1),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: _buildOptions(context, editor, controller),
-            ),
-          ),
-          const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Done'),
-              ),
-            ),
-          ),
+          if (editor.sonosEnabled) ...[
+            const SizedBox(height: 16),
+            _buildOptions(context, editor, controller),
+          ],
         ],
       ),
     );
@@ -55,32 +43,18 @@ class SonosSettingsSheet extends StatelessWidget {
     DeviceOptionsController controller,
   ) {
     if (controller.isLoadingSonosGroups) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(16),
-          child: CircularProgressIndicator(),
-        ),
-      );
+      return const LoadingIndicator();
     }
 
     if (controller.sonosError != null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(controller.sonosError!),
-          TextButton(
-            onPressed: () => controller.loadSonosGroups(force: true),
-            child: const Text('Retry'),
-          ),
-        ],
+      return InlineError(
+        message: controller.sonosError!,
+        onRetry: () => controller.loadSonosGroups(force: true),
       );
     }
 
     if (controller.sonosGroups.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.all(16),
-        child: Text('No Sonos groups found.'),
-      );
+      return const EmptyState(message: 'No Sonos groups found.');
     }
 
     final selectedGroupId = editor.selectedSonosGroupId;
@@ -136,25 +110,16 @@ class SonosSettingsSheet extends StatelessWidget {
         if (selectedGroupId == null)
           const Text('Select a Sonos group to load its radio stations.')
         else if (isLoadingStations)
-          const Center(child: CircularProgressIndicator())
+          const LoadingIndicator()
         else if (radioError != null)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(radioError),
-              TextButton(
-                onPressed: () {
-                  controller.loadSonosRadioStations(
-                    selectedGroupId,
-                    force: true,
-                  );
-                },
-                child: const Text('Retry'),
-              ),
-            ],
+          InlineError(
+            message: radioError,
+            onRetry: () {
+              controller.loadSonosRadioStations(selectedGroupId, force: true);
+            },
           )
         else if (radioStations.isEmpty)
-          const Text('No playable radio stations found.')
+          const EmptyState(message: 'No playable radio stations found.')
         else
           DropdownButtonFormField<String>(
             initialValue: selectedStationExists
@@ -212,23 +177,11 @@ class SonosSettingsSheet extends StatelessWidget {
         ),
 
         if (editor.gradualVolume)
-          DropdownButtonFormField<int>(
-            initialValue: editor.volumeDuration,
-            decoration: const InputDecoration(
-              labelText: 'Volume increase duration',
-              border: OutlineInputBorder(),
-            ),
-            items: [1, 2, 5, 10, 15, 30].map((duration) {
-              return DropdownMenuItem<int>(
-                value: duration,
-                child: Text('$duration minutes'),
-              );
-            }).toList(),
-            onChanged: (value) {
-              if (value != null) {
-                editor.setVolumeDuration(value);
-              }
-            },
+          MinutesOptionsField(
+            label: 'Volume increase duration (minutes)',
+            options: const [1, 2, 5, 10, 15, 30],
+            value: editor.volumeDuration,
+            onChanged: editor.setVolumeDuration,
           ),
       ],
     );

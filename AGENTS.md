@@ -6,13 +6,32 @@ the Raspberry Pi happens only when a piece of work is complete.
 
 ## Commands
 
-All Go work happens from `server/`:
+Go build is sandboxed within the pi agent: the sandbox cannot use the
+default Go cache, so every `go build`/`go vet` (and other `go` invocations)
+run with a separate cache. All Go work happens from `server/`:
 
 ```bash
 cd server
-go build ./...        # must pass before any task is done
-go test ./...         # full suite; run the targeted package during work
+GOCACHE=/tmp/go-build-cache go build ./...   # must pass before any task is done
+GOCACHE=/tmp/go-build-cache go test ./...    # full suite; run the targeted package during work
 gofmt -l .            # must print nothing for files you touched
+```
+
+Build/vet smoke check:
+
+```bash
+cd server && GOCACHE=/tmp/go-build-cache go build ./... && GOCACHE=/tmp/go-build-cache go vet ./... && echo BUILD-VET-OK
+```
+
+Flutter work happens from `apps/pi_alarm_clock_mobile/`:
+
+```bash
+cd apps/pi_alarm_clock_mobile
+flutter pub get      # after changing pubspec dependencies
+flutter analyze      # must be clean before any task is done
+flutter test         # full suite; one file: flutter test test/<name>_test.dart
+dart format --output=none --set-exit-if-changed .   # must exit 0
+flutter build apk --debug   # smoke build; the server never depends on the app
 ```
 
 ## Conventions
@@ -20,6 +39,8 @@ gofmt -l .            # must print nothing for files you touched
 - Match the style of the package you are editing: table-driven tests, stdlib
   only unless the package already uses a helper, error wrapping with
   `fmt.Errorf("...: %w", err)`.
+- Dart is formatted by `dart format`, never hand-wrapped: run it on the
+  files you touched before declaring done.
 - Comments: doc comments on exported identifiers and comments that explain
   a non-obvious choice (protocol facts, hardware quirks, traps). No
   narration of the obvious, no implementation history — the code is the
@@ -45,10 +66,17 @@ Planned changes live in `openspec/changes/<name>/`: `proposal.md` (why),
 breakdown). The main specs in `openspec/specs/` are updated by the
 orchestrator at archive time — do not edit them during implementation.
 
+- After `openspec-propose` or `openspec-update-change`, and again before
+  archiving, the orchestrator runs the spec-review skill on the change's
+  artifacts: requirement quality, delta hygiene against the main specs,
+  and two-way task traceability.
 - Implement tasks in `tasks.md` order, one group at a time.
 - Tick a task's checkbox in `tasks.md` only after its verification passes.
 - After each task, the orchestrator runs the review-and-commit skill: diff
-  review, comment cleanup, build/vet/test, one commit per task.
+  review, comment cleanup, build/vet/test, one commit per task. For a
+  task touching concurrency, the acknowledge-settle state model, or the
+  server-app API contract, an adversarial-review pass runs before the
+  commit step.
 - Do not modify `proposal.md`, `design.md`, or `specs/` while implementing.
 
 ## Agent split
@@ -56,9 +84,11 @@ orchestrator at archive time — do not edit them during implementation.
 Mistral Vibe orchestrates: explore, propose, review diffs, run the full test
 suite, archive changes. The `pi` agent (local Qwen via oMLX) implements
 `tasks.md` groups. Implementation sessions are pointed at a change's
-`design.md` and `tasks.md` — everything else is read on demand.
+`design.md` and `tasks.md` — everything else is read on demand. When a
+task writes or adapts Flutter tests, the implementation session loads
+the flutter-test-conventions skill first.
 
-The `openspec` CLI is orchestrator-only (it is installed under `~/.nvm`,
-which the pi sandbox cannot read — do not try to run it; do not "fix" this).
-Implementation agents work from the change files directly and tick
-`tasks.md` checkboxes by editing the file.
+OpenSpec is installed on the machine via `npx @fission-ai/openspec`
+(run it as `npx @fission-ai/openspec <command>`; there is no bare
+`openspec` binary). Implementation agents work from the change files
+directly and tick `tasks.md` checkboxes by editing the file.

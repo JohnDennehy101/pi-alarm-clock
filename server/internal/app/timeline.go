@@ -113,6 +113,63 @@ func (tl *Timeline) IntroTotal() time.Duration {
 	return total
 }
 
+// scaleIntroToDuration rescales the intro steps so their durations
+// total the given duration, sharing it proportionally across the steps
+// with any rounding remainder landing on the last step. A frames step's
+// refresh is capped at its new duration. The scaled timeline is
+// validated: an override that cannot produce a legal intro fails with
+// an error the cast path adapts from.
+func (tl *Timeline) scaleIntroToDuration(total time.Duration) error {
+	if len(tl.Intro) == 0 {
+		return nil
+	}
+
+	defaultTotal := tl.IntroTotal()
+	defaultSec := int64(defaultTotal / time.Second)
+	if defaultSec <= 0 {
+		return fmt.Errorf(
+			"board intro duration %s: intro steps are shorter than 1s",
+			total,
+		)
+	}
+
+	if total == defaultTotal {
+		return nil
+	}
+
+	targetSec := int64(total / time.Second)
+	if targetSec <= 0 {
+		return fmt.Errorf(
+			"board intro duration %s is below the 1s step minimum",
+			total,
+		)
+	}
+
+	var assigned int64
+
+	for i := range tl.Intro {
+		step := &tl.Intro[i]
+
+		scaled := int64(step.Duration/time.Second) * targetSec / defaultSec
+		if i == len(tl.Intro)-1 {
+			scaled = targetSec - assigned
+		}
+
+		assigned += scaled
+		step.Duration = time.Duration(scaled) * time.Second
+
+		if step.Kind == StepKindFrames && step.Refresh > step.Duration {
+			step.Refresh = step.Duration
+		}
+	}
+
+	if err := tl.validate(); err != nil {
+		return fmt.Errorf("board intro duration %s: %w", total, err)
+	}
+
+	return nil
+}
+
 func (tl *Timeline) Duration(slot BoardSlot) time.Duration {
 	if slot.Step < 0 {
 		return 0

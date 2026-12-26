@@ -16,13 +16,18 @@ type TimelineCatalog struct {
 	presets map[string][]viewEntry
 	order   []viewEntry
 	intro   []viewEntry
+	// activePreset names the last applied preset; any other order
+	// mutation clears it, so the server — not a comparing client —
+	// tells the app which preset is active.
+	activePreset string
 }
 
 type timelineFile struct {
-	Views   yaml.Node            `yaml:"views"`
-	Order   yaml.Node            `yaml:"order"`
-	Intro   yaml.Node            `yaml:"intro"`
-	Presets map[string]yaml.Node `yaml:"presets"`
+	Views        yaml.Node            `yaml:"views"`
+	Order        yaml.Node            `yaml:"order"`
+	Intro        yaml.Node            `yaml:"intro"`
+	Presets      map[string]yaml.Node `yaml:"presets"`
+	ActivePreset yaml.Node            `yaml:"activePreset"`
 }
 
 func LoadTimelineCatalog(path string) (*TimelineCatalog, error) {
@@ -86,7 +91,21 @@ func (c *TimelineCatalog) populateFromFile(file *timelineFile) error {
 	}
 	c.intro = intro
 
+	c.loadActivePreset(&file.ActivePreset)
+
 	return nil
+}
+
+// loadActivePreset records the file's activePreset value. A file
+// without the field (or with an empty one) loads with the field
+// empty; the value is not validated against the preset catalog so a
+// stale reference never breaks loading the rest of the file.
+func (c *TimelineCatalog) loadActivePreset(node *yaml.Node) {
+	if node == nil || node.Kind == 0 || node.Tag == "!!null" {
+		return
+	}
+
+	c.activePreset = strings.TrimSpace(node.Value)
 }
 
 func (c *TimelineCatalog) loadPresets(rawPresets map[string]yaml.Node) error {
@@ -807,7 +826,14 @@ func (c *TimelineCatalog) Resolve(order string) (*Timeline, error) {
 	return c.build(entries, c.intro)
 }
 
-func (c *TimelineCatalog) ResolveForCast(order, intro string) (*Timeline, error) {
+// ResolveForCast resolves an alarm's cast board selection: the order
+// expression and the per-alarm intro expression, plus an optional
+// intro duration that rescales the resolved intro steps so the intro
+// totals it.
+func (c *TimelineCatalog) ResolveForCast(
+	order, intro string,
+	introDuration *time.Duration,
+) (*Timeline, error) {
 	entries, err := c.orderEntries(order)
 	if err != nil {
 		return nil, err
@@ -818,5 +844,16 @@ func (c *TimelineCatalog) ResolveForCast(order, intro string) (*Timeline, error)
 		return nil, fmt.Errorf("board intro %q: %w", intro, err)
 	}
 
-	return c.build(entries, introEntries)
+	timeline, err := c.build(entries, introEntries)
+	if err != nil {
+		return nil, err
+	}
+
+	if introDuration != nil {
+		if err := timeline.scaleIntroToDuration(*introDuration); err != nil {
+			return nil, err
+		}
+	}
+
+	return timeline, nil
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 	"gopkg.in/yaml.v3"
 )
@@ -22,7 +24,8 @@ const (
 var (
 	ErrBoardTimelinePresetExists   = errors.New("board timeline preset already exists")
 	ErrBoardTimelinePresetNotFound = errors.New("board timeline preset not found")
-	ErrBoardTimelineBuiltinPreset  = errors.New("built-in board timeline preset cannot be deleted")
+	ErrBoardTimelineBuiltinPreset  = errors.New("built-in board timeline preset cannot be modified")
+	ErrBoardTimelinePresetInUse    = errors.New("board timeline preset is in use")
 )
 
 var presetNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
@@ -44,7 +47,9 @@ type BoardTimelineSettings struct {
 	Presets        []BoardPreset                `json:"presets"`
 	Order          []string                     `json:"order"`
 	Intro          []string                     `json:"intro"`
+	ActivePreset   string                       `json:"activePreset"`
 	AvailableViews []string                     `json:"availableViews"`
+	ViewPreviews   map[string]string            `json:"viewPreviews"`
 }
 
 func availableViewNames() []string {
@@ -129,35 +134,6 @@ func normalizeViewEntries(entries []viewEntry) ([]viewEntry, error) {
 	return canonicalizeEntries(entries)
 }
 
-func isBuiltinPreset(name string) bool {
-	_, ok := builtinPresets[name]
-	return ok
-}
-
-func equalEntries(a, b []viewEntry) bool {
-	if len(a) != len(b) {
-		return false
-	}
-
-	for i := range a {
-		ca, err := a[i].Canonical()
-		if err != nil {
-			return false
-		}
-
-		cb, err := b[i].Canonical()
-		if err != nil {
-			return false
-		}
-
-		if ca.String() != cb.String() {
-			return false
-		}
-	}
-
-	return true
-}
-
 func cloneEntries(entries []viewEntry) []viewEntry {
 	if entries == nil {
 		return nil
@@ -178,10 +154,11 @@ func (c *TimelineCatalog) clone() *TimelineCatalog {
 	}
 
 	cloned := &TimelineCatalog{
-		views:   make(map[display.Panel]TimelineStep, len(c.views)),
-		presets: make(map[string][]viewEntry, len(c.presets)),
-		order:   cloneEntries(c.order),
-		intro:   cloneEntries(c.intro),
+		views:        make(map[display.Panel]TimelineStep, len(c.views)),
+		presets:      make(map[string][]viewEntry, len(c.presets)),
+		order:        cloneEntries(c.order),
+		intro:        cloneEntries(c.intro),
+		activePreset: c.activePreset,
 	}
 
 	for panel, step := range c.views {
@@ -356,25 +333,6 @@ func (c *TimelineCatalog) putPreset(name string, entries []viewEntry) error {
 	return nil
 }
 
-func (c *TimelineCatalog) deletePreset(name string) error {
-	normalizedName, err := normalizePresetName(name)
-	if err != nil {
-		return err
-	}
-
-	if _, ok := c.presets[normalizedName]; !ok {
-		return ErrBoardTimelinePresetNotFound
-	}
-
-	if isBuiltinPreset(normalizedName) {
-		return ErrBoardTimelineBuiltinPreset
-	}
-
-	delete(c.presets, normalizedName)
-
-	return nil
-}
-
 func entryStrings(entries []viewEntry) []string {
 	out := make([]string, 0, len(entries))
 
@@ -397,6 +355,7 @@ func (c *TimelineCatalog) settings() BoardTimelineSettings {
 		Presets:        []BoardPreset{},
 		Order:          entryStrings(c.order),
 		Intro:          entryStrings(c.intro),
+		ActivePreset:   c.activePreset,
 		AvailableViews: availableViewNames(),
 	}
 
@@ -406,20 +365,6 @@ func (c *TimelineCatalog) settings() BoardTimelineSettings {
 			RefreshSeconds:  int64(step.Refresh / time.Second),
 			Kind:            stepKindName(step.Kind),
 		}
-	}
-
-	names := make([]string, 0, len(c.presets))
-	for name := range c.presets {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-
-	for _, name := range names {
-		settings.Presets = append(settings.Presets, BoardPreset{
-			Name:    name,
-			Order:   entryStrings(c.presets[name]),
-			BuiltIn: isBuiltinPreset(name),
-		})
 	}
 
 	return settings
@@ -614,8 +559,14 @@ func serializeCatalog(c *TimelineCatalog) ([]byte, error) {
 		return nil, err
 	}
 
-	if err := appendPresetsSection(root, c); err != nil {
-		return nil, err
+	// An empty activePreset is written as an absent key: the loader
+	// treats both shapes as "no preset active".
+	if c.activePreset != "" {
+		root.Content = append(
+			root.Content,
+			yamlScalar("activePreset"),
+			yamlScalar(c.activePreset),
+		)
 	}
 
 	return yaml.Marshal(root)
@@ -639,42 +590,6 @@ func appendEntriesSection(
 	root.Content = append(root.Content, yamlScalar(key), seq)
 
 	return nil
-}
-
-func appendPresetsSection(root *yaml.Node, c *TimelineCatalog) error {
-	names := customPresetNames(c)
-	if len(names) == 0 {
-		return nil
-	}
-
-	presets := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	for _, name := range names {
-		seq, err := entriesSeq(c.presets[name])
-		if err != nil {
-			return err
-		}
-
-		presets.Content = append(presets.Content, yamlScalar(name), seq)
-	}
-
-	root.Content = append(root.Content, yamlScalar("presets"), presets)
-
-	return nil
-}
-
-func customPresetNames(c *TimelineCatalog) []string {
-	names := make([]string, 0, len(c.presets))
-	for name := range c.presets {
-		if isBuiltinPreset(name) && equalEntries(c.presets[name], entriesForNames(builtinPresets[name])) {
-			continue
-		}
-
-		names = append(names, name)
-	}
-
-	sort.Strings(names)
-
-	return names
 }
 
 func (b *BoardService) persistCatalog(catalog *TimelineCatalog) error {
@@ -728,11 +643,58 @@ func (b *BoardService) snapshotCatalog() *TimelineCatalog {
 }
 
 func (b *BoardService) TimelineSettings() BoardTimelineSettings {
-	return b.snapshotCatalog().settings()
+	settings := b.snapshotCatalog().settings()
+	settings.Presets = b.storedPresets()
+	settings.ViewPreviews = b.viewPreviews(settings.AvailableViews)
+
+	return settings
+}
+
+// viewPreviews maps each offered view name to a preview URL of the
+// media server's single-panel render of that view. With no media base
+// URL recorded (the local IP lookup failed at startup), the map stays
+// empty and clients fall back to their placeholder.
+func (b *BoardService) viewPreviews(views []string) map[string]string {
+	b.mu.Lock()
+	baseURL := b.previewBaseURL
+	b.mu.Unlock()
+
+	previews := map[string]string{}
+	if baseURL == "" {
+		return previews
+	}
+
+	for _, name := range views {
+		panel, err := panelForViewName(name)
+		if err != nil {
+			continue
+		}
+
+		previews[name] = fmt.Sprintf(
+			"%s/display/board.png?panel=%s",
+			baseURL,
+			previewPanelParameter(panel),
+		)
+	}
+
+	return previews
+}
+
+func previewPanelParameter(panel display.Panel) string {
+	switch panel {
+	case display.PanelBus:
+		return "schedule"
+	case display.PanelBusMap:
+		return "bus-map"
+	case display.PanelBusProgress:
+		return "progress"
+	default:
+		return panel.String()
+	}
 }
 
 func (b *BoardService) ListPresets() []BoardPreset {
-	return b.TimelineSettings().Presets
+	return b.storedPresets()
 }
 
 func (b *BoardService) GetPreset(name string) (BoardPreset, error) {
@@ -741,51 +703,21 @@ func (b *BoardService) GetPreset(name string) (BoardPreset, error) {
 		return BoardPreset{}, err
 	}
 
-	catalog := b.snapshotCatalog()
-
-	order, ok := catalog.presets[normalizedName]
-	if !ok {
-		return BoardPreset{}, ErrBoardTimelinePresetNotFound
+	store, err := b.presetStore()
+	if err != nil {
+		return BoardPreset{}, err
 	}
 
-	return BoardPreset{
-		Name:    normalizedName,
-		Order:   entryStrings(order),
-		BuiltIn: isBuiltinPreset(normalizedName),
-	}, nil
+	row, err := store.Get(normalizedName)
+	if err != nil {
+		return BoardPreset{}, boardPresetError(err)
+	}
+
+	return presetFromRow(row)
 }
 
 func (b *BoardService) CreatePreset(name string, order []string) error {
-	return b.mutatePreset(name, order, func(exists bool) error {
-		if exists {
-			return ErrBoardTimelinePresetExists
-		}
-
-		return nil
-	})
-}
-
-func (b *BoardService) UpdatePreset(name string, order []string) error {
-	return b.mutatePreset(name, order, func(exists bool) error {
-		if !exists {
-			return ErrBoardTimelinePresetNotFound
-		}
-
-		return nil
-	})
-}
-
-func (b *BoardService) mutatePreset(
-	name string,
-	order []string,
-	checkExistence func(exists bool) error,
-) error {
-	normalizedName, err := normalizePresetName(name)
-	if err != nil {
-		return err
-	}
-
-	entries, err := entriesFromStrings(order)
+	normalizedName, composition, err := presetWrite(name, order)
 	if err != nil {
 		return err
 	}
@@ -793,18 +725,29 @@ func (b *BoardService) mutatePreset(
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	catalog := b.currentCatalogLocked()
-	_, exists := catalog.presets[normalizedName]
-	if err := checkExistence(exists); err != nil {
+	store, err := b.presetStore()
+	if err != nil {
 		return err
 	}
 
-	cloned := catalog.clone()
-	if err := cloned.putPreset(normalizedName, entries); err != nil {
+	return boardPresetError(store.Create(normalizedName, composition))
+}
+
+func (b *BoardService) UpdatePreset(name string, order []string) error {
+	normalizedName, composition, err := presetWrite(name, order)
+	if err != nil {
 		return err
 	}
 
-	return b.persistAndSwapLocked(cloned)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	store, err := b.presetStore()
+	if err != nil {
+		return err
+	}
+
+	return boardPresetError(store.Update(normalizedName, composition))
 }
 
 func (b *BoardService) currentCatalogLocked() *TimelineCatalog {
@@ -821,9 +764,126 @@ func (b *BoardService) DeletePreset(name string) error {
 		return err
 	}
 
-	return b.updateCatalogLocked(func(cloned *TimelineCatalog) error {
-		return cloned.deletePreset(normalizedName)
-	})
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	store, err := b.presetStore()
+	if err != nil {
+		return err
+	}
+
+	err = boardPresetError(store.Delete(normalizedName))
+	if !errors.Is(err, ErrBoardTimelinePresetInUse) {
+		return err
+	}
+
+	// The RESTRICT reference refused the delete; name the alarms that
+	// block it so the caller can explain what to remove or repoint. If
+	// the reference lookup fails or finds nothing (an alarm changed
+	// between the refusal and the query), the plain in-use error stands.
+	alarms, lookupErr := store.NamesReferencingPreset(normalizedName)
+	if lookupErr != nil || len(alarms) == 0 {
+		return err
+	}
+
+	quoted := make([]string, 0, len(alarms))
+	for _, alarmName := range alarms {
+		quoted = append(quoted, fmt.Sprintf("%q", alarmName))
+	}
+
+	return fmt.Errorf(
+		"%w: alarms %s reference preset %q",
+		ErrBoardTimelinePresetInUse,
+		strings.Join(quoted, ", "),
+		normalizedName,
+	)
+}
+
+// presetWrite validates a preset name and view order and renders the
+// composition text the board_presets table stores: canonical
+// view[:duration[:refresh]] entries, comma-joined.
+func presetWrite(name string, order []string) (string, string, error) {
+	normalizedName, err := normalizePresetName(name)
+	if err != nil {
+		return "", "", err
+	}
+
+	entries, err := entriesFromStrings(order)
+	if err != nil {
+		return "", "", err
+	}
+
+	normalized, err := normalizeViewEntries(entries)
+	if err != nil {
+		return "", "", err
+	}
+
+	return normalizedName, strings.Join(entryStrings(normalized), ","), nil
+}
+
+func (b *BoardService) presetStore() (*database.BoardPresetRepository, error) {
+	if b.presets == nil {
+		return nil, fmt.Errorf("board preset store is not configured")
+	}
+
+	return b.presets, nil
+}
+
+// storedPresets lists the stored presets for API responses. A missing
+// store or a failed read yields an empty list: the settings response
+// must still render views, order, and intro.
+func (b *BoardService) storedPresets() []BoardPreset {
+	presets := []BoardPreset{}
+
+	if b.presets == nil {
+		return presets
+	}
+
+	rows, err := b.presets.List()
+	if err != nil {
+		log.Printf("Board presets: listing stored presets: %v", err)
+		return presets
+	}
+
+	for _, row := range rows {
+		preset, err := presetFromRow(row)
+		if err != nil {
+			log.Printf("Board presets: %v", err)
+			continue
+		}
+
+		presets = append(presets, preset)
+	}
+
+	return presets
+}
+
+func presetFromRow(row database.BoardPreset) (BoardPreset, error) {
+	entries, err := entriesFromStrings(strings.Split(row.Composition, ","))
+	if err != nil {
+		return BoardPreset{}, fmt.Errorf("preset %q: parsing composition: %w", row.Name, err)
+	}
+
+	return BoardPreset{
+		Name:    row.Name,
+		Order:   entryStrings(entries),
+		BuiltIn: row.BuiltIn,
+	}, nil
+}
+
+func boardPresetError(err error) error {
+	switch {
+	case errors.Is(err, database.ErrBoardPresetExists):
+		return ErrBoardTimelinePresetExists
+	case errors.Is(err, database.ErrBoardPresetNotFound):
+		return ErrBoardTimelinePresetNotFound
+	case errors.Is(err, database.ErrBoardPresetBuiltin):
+		return ErrBoardTimelineBuiltinPreset
+	case errors.Is(err, database.ErrBoardPresetInUse):
+		return ErrBoardTimelinePresetInUse
+	default:
+		return err
+	}
 }
 
 func (b *BoardService) UpdateViewSettings(
@@ -850,12 +910,25 @@ func (b *BoardService) UpdateViewSettings(
 
 func (b *BoardService) SetTimelineOrder(expr string) error {
 	return b.updateCatalogLocked(func(cloned *TimelineCatalog) error {
+		trimmed := strings.TrimSpace(expr)
+
 		entries, err := cloned.orderFromExpression(expr)
 		if err != nil {
 			return err
 		}
 
-		return cloned.setOrder(entries)
+		if err := cloned.setOrder(entries); err != nil {
+			return err
+		}
+
+		// Only an expression that is exactly a preset name counts as
+		// applying a preset; every other order clears the record.
+		cloned.activePreset = ""
+		if _, ok := cloned.presets[trimmed]; ok {
+			cloned.activePreset = trimmed
+		}
+
+		return nil
 	})
 }
 
@@ -866,7 +939,13 @@ func (b *BoardService) SetTimelineOrderViews(views []string) error {
 			return err
 		}
 
-		return cloned.setOrder(entries)
+		if err := cloned.setOrder(entries); err != nil {
+			return err
+		}
+
+		cloned.activePreset = ""
+
+		return nil
 	})
 }
 

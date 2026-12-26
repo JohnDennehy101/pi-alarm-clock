@@ -27,13 +27,35 @@ const (
 
 // CalendarSource builds a calendar view payload for live panel rendering.
 // The app layer supplies it so the media endpoint can serve calendar panels
-// without a cast session.
-type CalendarSource func(ctx context.Context, now time.Time, panel Panel) *CalendarView
+// without a cast session. calendarID addresses the calendar the payload
+// renders; an empty reference renders the no-content state.
+type CalendarSource func(ctx context.Context, now time.Time, panel Panel, calendarID string) *CalendarView
 
 // IsCalendarPanel reports whether a panel renders from a calendar payload.
 func IsCalendarPanel(panel Panel) bool {
 	switch panel {
 	case PanelCalendarCountdown, PanelCalendarGrid, PanelCalendarReveal, PanelCalendarContent:
+		return true
+	default:
+		return false
+	}
+}
+
+// BusSource loads one bus panel's payload for live panel rendering, through
+// the same loaders the cast path uses. The app layer supplies it so the
+// media endpoint can serve bus panels without a cast session. Only the
+// return matching the panel is non-zero; the others stay nil so the panel
+// renders its no-data state.
+type BusSource func(
+	ctx context.Context,
+	now time.Time,
+	panel Panel,
+) (departures []BusDeparture, mapBoard *MapBoard, progress *BusProgress)
+
+// IsBusPanel reports whether a panel renders from a bus payload.
+func IsBusPanel(panel Panel) bool {
+	switch panel {
+	case PanelBus, PanelBusMap, PanelBusProgress:
 		return true
 	default:
 		return false
@@ -49,6 +71,8 @@ type BoardRenderer struct {
 	weather  WeatherService
 	basemap  BasemapProvider
 	calendar CalendarSource
+	bus      BusSource
+	preview  *PreviewCache
 }
 
 type BusDeparture struct {
@@ -147,17 +171,47 @@ func (r *BoardRenderer) SetCalendarSource(source CalendarSource) {
 	r.calendar = source
 }
 
-// CalendarViewFor builds a calendar payload for a live panel render.
+// CalendarViewFor builds a calendar payload for a live panel render,
+// addressing the calendar by ID (an empty reference renders the
+// no-content state).
 func (r *BoardRenderer) CalendarViewFor(
 	ctx context.Context,
 	now time.Time,
 	panel Panel,
+	calendarID string,
 ) *CalendarView {
 	if r.calendar == nil || !IsCalendarPanel(panel) {
 		return nil
 	}
 
-	return r.calendar(ctx, now, panel)
+	return r.calendar(ctx, now, panel, calendarID)
+}
+
+// SetBusSource attaches the app-layer bus payload loader used by the live
+// board endpoint only.
+func (r *BoardRenderer) SetBusSource(source BusSource) {
+	r.bus = source
+}
+
+// SetPreviewCache attaches the cache the live board endpoint serves
+// single-panel renders from; without one every request re-renders.
+func (r *BoardRenderer) SetPreviewCache(cache *PreviewCache) {
+	r.preview = cache
+}
+
+// BusViewFor loads the bus payload for a live panel render through the
+// attached source. Without one, or for a non-bus panel, it answers zero
+// data so the panel renders its no-data state.
+func (r *BoardRenderer) BusViewFor(
+	ctx context.Context,
+	now time.Time,
+	panel Panel,
+) (departures []BusDeparture, mapBoard *MapBoard, progress *BusProgress) {
+	if r.bus == nil || !IsBusPanel(panel) {
+		return nil, nil, nil
+	}
+
+	return r.bus(ctx, now, panel)
 }
 
 func (r *BoardRenderer) face(size float64) font.Face {

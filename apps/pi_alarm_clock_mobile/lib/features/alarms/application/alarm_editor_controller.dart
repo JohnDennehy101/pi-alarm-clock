@@ -2,7 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_save_error.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/domain/models/alarm_haptics.dart';
 
 class AlarmEditorController extends ChangeNotifier {
   AlarmEditorController(this._alarmController);
@@ -27,7 +29,9 @@ class AlarmEditorController extends ChangeNotifier {
   DateTime? _date;
   final Set<String> _selectedDays = {};
 
-  // Sonos settings
+  // Sonos settings. Enabled by default: the server's migration default
+  // and its decoding of an absent flag both treat Sonos as enabled.
+  bool _sonosEnabled = true;
   String? _selectedSonosGroupId;
   String? _selectedRadioUri;
   String? _selectedRadioName;
@@ -43,10 +47,43 @@ class AlarmEditorController extends ChangeNotifier {
   bool _gradualBrightness = false;
   int _brightnessDuration = 2;
 
+  // Kasa settings
+  bool _kasaEnabled = false;
+  final Set<String> _selectedKasaPlugIds = {};
+
+  // Chromecast settings
+  bool _chromecastEnabled = false;
+  String _selectedChromecastDeviceId = '';
+  int _chromecastDisplayOffsetMinutes = 0;
+  int _chromecastDisplayDurationMinutes = 0;
+
+  // The calendar the board cast renders; null references no calendar.
+  String? _chromecastCalendarId;
+
+  // The board timeline selection is mutually exclusive: either a
+  // stored preset reference or a custom-order expression, never both
+  // (the server rejects an alarm carrying both).
+  String? _chromecastBoardTimelinePreset;
+  String _chromecastBoardTimeline = '';
+  String _chromecastBoardIntro = '';
+
+  // The intro duration override in whole seconds; null leaves the
+  // resolved intro views' default durations in place.
+  int? _chromecastBoardIntroDuration;
+
+  // The device-local haptics for this alarm: buffered here like the
+  // other fields and persisted by the form screen after a successful
+  // save, keyed by the alarm ID the server assigns.
+  AlarmHaptics _haptics = AlarmHaptics.defaults;
+
   // Existing alarm state
   Alarm? _existingAlarm;
   bool _isLoading = false;
   bool _notFound = false;
+
+  // Error from the last failed save attempt, mapped to the editor
+  // section that should display it.
+  AlarmSaveError? _saveError;
 
   String get name => _name;
   int get hour => _hour;
@@ -56,6 +93,7 @@ class AlarmEditorController extends ChangeNotifier {
   DateTime? get date => _date;
   Set<String> get selectedDays => Set.unmodifiable(_selectedDays);
 
+  bool get sonosEnabled => _sonosEnabled;
   String? get selectedSonosGroupId => _selectedSonosGroupId;
   String? get selectedRadioUri => _selectedRadioUri;
   String? get selectedRadioName => _selectedRadioName;
@@ -70,10 +108,26 @@ class AlarmEditorController extends ChangeNotifier {
   bool get gradualBrightness => _gradualBrightness;
   int get brightnessDuration => _brightnessDuration;
 
+  bool get kasaEnabled => _kasaEnabled;
+  Set<String> get selectedKasaPlugIds => Set.unmodifiable(_selectedKasaPlugIds);
+
+  bool get chromecastEnabled => _chromecastEnabled;
+  String get selectedChromecastDeviceId => _selectedChromecastDeviceId;
+  int get chromecastDisplayOffsetMinutes => _chromecastDisplayOffsetMinutes;
+  int get chromecastDisplayDurationMinutes => _chromecastDisplayDurationMinutes;
+  String? get chromecastCalendarId => _chromecastCalendarId;
+  String? get chromecastBoardTimelinePreset => _chromecastBoardTimelinePreset;
+  String get chromecastBoardTimeline => _chromecastBoardTimeline;
+  String get chromecastBoardIntro => _chromecastBoardIntro;
+  int? get chromecastBoardIntroDuration => _chromecastBoardIntroDuration;
+
+  AlarmHaptics get haptics => _haptics;
+
   Alarm? get existingAlarm => _existingAlarm;
   bool get isLoading => _isLoading;
   bool get notFound => _notFound;
   bool get isEditing => _existingAlarm != null;
+  AlarmSaveError? get saveError => _saveError;
 
   void setName(String value) {
     _name = value;
@@ -104,6 +158,11 @@ class AlarmEditorController extends ChangeNotifier {
     if (!_selectedDays.add(day)) {
       _selectedDays.remove(day);
     }
+    notifyListeners();
+  }
+
+  void setSonosEnabled(bool value) {
+    _sonosEnabled = value;
     notifyListeners();
   }
 
@@ -169,6 +228,99 @@ class AlarmEditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setKasaEnabled(bool value) {
+    _kasaEnabled = value;
+    notifyListeners();
+  }
+
+  void toggleKasaPlug(String plugId, bool selected) {
+    if (selected) {
+      _selectedKasaPlugIds.add(plugId);
+    } else {
+      _selectedKasaPlugIds.remove(plugId);
+    }
+    notifyListeners();
+  }
+
+  void setChromecastEnabled(bool value) {
+    _chromecastEnabled = value;
+    notifyListeners();
+  }
+
+  void setChromecastDevice(String deviceId) {
+    _selectedChromecastDeviceId = deviceId;
+    notifyListeners();
+  }
+
+  void setChromecastDisplayOffsetMinutes(int value) {
+    _chromecastDisplayOffsetMinutes = value;
+    notifyListeners();
+  }
+
+  void setChromecastDisplayDurationMinutes(int value) {
+    _chromecastDisplayDurationMinutes = value;
+    notifyListeners();
+  }
+
+  void setChromecastCalendarId(String? value) {
+    _chromecastCalendarId = value;
+    notifyListeners();
+  }
+
+  /// Selects the custom-order expression, clearing any preset
+  /// reference: the two selections are mutually exclusive.
+  void setChromecastBoardTimeline(String value) {
+    _chromecastBoardTimelinePreset = null;
+    _chromecastBoardTimeline = value;
+    notifyListeners();
+  }
+
+  /// Selects the stored preset reference, clearing any custom-order
+  /// expression: the two selections are mutually exclusive.
+  void setChromecastBoardTimelinePreset(String? name) {
+    _chromecastBoardTimelinePreset = name;
+    _chromecastBoardTimeline = '';
+    notifyListeners();
+  }
+
+  void setChromecastBoardIntro(String value) {
+    _chromecastBoardIntro = value;
+    notifyListeners();
+  }
+
+  void setChromecastBoardIntroDuration(int? value) {
+    _chromecastBoardIntroDuration = value;
+    notifyListeners();
+  }
+
+  /// Replaces the whole haptics value — used when the form loads the
+  /// stored entry for an alarm being edited.
+  void setHaptics(AlarmHaptics value) {
+    _haptics = value;
+    notifyListeners();
+  }
+
+  void setHapticsEnabled(bool value) {
+    _haptics = AlarmHaptics(
+      enabled: value,
+      startDelayMinutes: _haptics.startDelayMinutes,
+    );
+    notifyListeners();
+  }
+
+  void setHapticsStartDelayMinutes(int value) {
+    _haptics = AlarmHaptics(
+      enabled: _haptics.enabled,
+      startDelayMinutes: value,
+    );
+    notifyListeners();
+  }
+
+  void setSaveError(AlarmSaveError? error) {
+    _saveError = error;
+    notifyListeners();
+  }
+
   Future<void> load(String? alarmId) async {
     if (alarmId == null) return;
 
@@ -176,11 +328,11 @@ class AlarmEditorController extends ChangeNotifier {
     _notFound = false;
     notifyListeners();
 
-    var alarm = _findAlarm();
+    var alarm = _findAlarm(alarmId);
 
     if (alarm == null) {
       await _alarmController.load();
-      alarm = _findAlarm();
+      alarm = _findAlarm(alarmId);
     }
 
     if (alarm == null) {
@@ -196,9 +348,9 @@ class AlarmEditorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Alarm? _findAlarm() {
+  Alarm? _findAlarm(String alarmId) {
     for (final alarm in _alarmController.alarms) {
-      if (alarm.id == _existingAlarm?.id) return alarm;
+      if (alarm.id == alarmId) return alarm;
     }
     return null;
   }
@@ -221,6 +373,7 @@ class AlarmEditorController extends ChangeNotifier {
       ..addAll(alarm.days);
 
     final sonos = alarm.sonos;
+    _sonosEnabled = sonos.enabled;
     _selectedSonosGroupId = sonos.target.id;
     _selectedRadioUri = sonos.source.uri;
     _selectedRadioName = sonos.source.name;
@@ -237,6 +390,23 @@ class AlarmEditorController extends ChangeNotifier {
     _hueBrightness = hue.brightness;
     _gradualBrightness = hue.gradualBrightness;
     _brightnessDuration = hue.brightnessDuration;
+
+    final kasa = alarm.kasa;
+    _kasaEnabled = kasa.enabled;
+    _selectedKasaPlugIds
+      ..clear()
+      ..addAll(kasa.plugIds);
+
+    final chromecast = alarm.chromecast;
+    _chromecastEnabled = chromecast.enabled;
+    _selectedChromecastDeviceId = chromecast.deviceId;
+    _chromecastDisplayOffsetMinutes = chromecast.displayOffsetMinutes;
+    _chromecastDisplayDurationMinutes = chromecast.displayDurationMinutes;
+    _chromecastCalendarId = chromecast.calendarId;
+    _chromecastBoardTimelinePreset = chromecast.boardTimelinePreset;
+    _chromecastBoardTimeline = chromecast.boardTimeline;
+    _chromecastBoardIntro = chromecast.boardIntro;
+    _chromecastBoardIntroDuration = chromecast.boardIntroDuration;
   }
 
   String? validate() {
@@ -248,9 +418,10 @@ class AlarmEditorController extends ChangeNotifier {
       return 'Please select at least one day.';
     }
 
-    if (_selectedSonosGroupId == null ||
-        _selectedRadioUri == null ||
-        _selectedRadioUri!.isEmpty) {
+    if (_sonosEnabled &&
+        (_selectedSonosGroupId == null ||
+            _selectedRadioUri == null ||
+            _selectedRadioUri!.isEmpty)) {
       return 'Select a Sonos group and radio station.';
     }
 
@@ -264,13 +435,20 @@ class AlarmEditorController extends ChangeNotifier {
   Alarm buildAlarm() {
     final existing = _existingAlarm;
 
+    // A disabled Sonos stores empty target and source strings; the
+    // server skips its Sonos validation when the flag is off.
     final sonos = SonosSettings(
-      target: SonosTarget(type: 'group', id: _selectedSonosGroupId!),
-      source: AudioSource(
-        type: 'radio',
-        uri: _selectedRadioUri,
-        name: _selectedRadioName,
-      ),
+      enabled: _sonosEnabled,
+      target: _sonosEnabled
+          ? SonosTarget(type: 'group', id: _selectedSonosGroupId!)
+          : const SonosTarget(type: '', id: ''),
+      source: _sonosEnabled
+          ? AudioSource(
+              type: 'radio',
+              uri: _selectedRadioUri,
+              name: _selectedRadioName,
+            )
+          : const AudioSource(type: ''),
       volume: _sonosVolume,
       gradualVolume: _gradualVolume,
       volumeDuration: _volumeDuration,
@@ -285,6 +463,31 @@ class AlarmEditorController extends ChangeNotifier {
       brightnessDuration: _brightnessDuration,
     );
 
+    final kasa = KasaSettings(
+      enabled: _kasaEnabled,
+      plugIds: _kasaEnabled ? _selectedKasaPlugIds.toList() : [],
+    );
+
+    final chromecast = ChromecastSettings(
+      enabled: _chromecastEnabled,
+      deviceId: _chromecastEnabled ? _selectedChromecastDeviceId : '',
+      displayOffsetMinutes: _chromecastEnabled
+          ? _chromecastDisplayOffsetMinutes
+          : 0,
+      displayDurationMinutes: _chromecastEnabled
+          ? _chromecastDisplayDurationMinutes
+          : 0,
+      calendarId: _chromecastEnabled ? _chromecastCalendarId : null,
+      boardTimeline: _chromecastEnabled ? _chromecastBoardTimeline : '',
+      boardTimelinePreset: _chromecastEnabled
+          ? _chromecastBoardTimelinePreset
+          : null,
+      boardIntro: _chromecastEnabled ? _chromecastBoardIntro : '',
+      boardIntroDuration: _chromecastEnabled
+          ? _chromecastBoardIntroDuration
+          : null,
+    );
+
     return Alarm(
       id: existing?.id ?? const Uuid().v4(),
       name: _name.trim(),
@@ -296,6 +499,8 @@ class AlarmEditorController extends ChangeNotifier {
       date: _isOneOff ? _date : null,
       sonos: sonos,
       hue: hue,
+      kasa: kasa,
+      chromecast: chromecast,
       createdAt: existing?.createdAt,
       updatedAt: existing?.updatedAt,
     );

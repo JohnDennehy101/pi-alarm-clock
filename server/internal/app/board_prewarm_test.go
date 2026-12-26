@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
@@ -34,6 +35,105 @@ func waitForInvocations(t *testing.T, encoder *fakeStoryboardEncoder, want int) 
 	t.Fatalf("encodes = %d after 3s, want %d", encoder.invocations(), want)
 }
 
+// contentVideoBoardService builds a board service whose calendar service
+// resolves content from a fresh database holding a one-item calendar,
+// so a test can observe the calendar a cast or prewarm addressed
+// through the assignments it records.
+func contentVideoBoardService(
+	t *testing.T,
+) (*BoardService, *database.Database, database.MediaItem, database.Calendar) {
+	t.Helper()
+
+	service, db := contentCalendarService(t)
+
+	item := insertTestMedia(t, db, "a.jpg", 320, 240)
+
+	calendar := createCalendar(
+		t, db, "Winter Advent", "2026-12-01", "2026-12-24",
+		[]string{item.ID},
+	)
+
+	board := NewBoardService(
+		t.TempDir(),
+		nil,
+		nil,
+		BoardTimelineConfig{Timeline: &Timeline{}},
+	)
+
+	renderer, err := display.NewBoardRenderer(nil, nil)
+	if err != nil {
+		t.Fatalf("renderer: %v", err)
+	}
+
+	board.Configure(renderer, "http://boards.local/display/boards")
+	board.SetCalendar(service)
+	board.video.encoder = &fakeStoryboardEncoder{}
+
+	return board, db, item, calendar
+}
+
+func TestPrewarmAlarmBoardCarriesCalendarReference(t *testing.T) {
+	board, db, item, calendar := contentVideoBoardService(t)
+
+	sessionStart := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	board.PrewarmAlarmBoard(
+		context.Background(),
+		sessionStart,
+		"",
+		"",
+		"advent-intro",
+		nil,
+		calendar.ID,
+	)
+
+	encoder := board.video.encoder.(*fakeStoryboardEncoder)
+
+	waitForInvocations(t, encoder, 2)
+
+	// The warm clip renders the addressed calendar, so its recording
+	// draw leaves the session's date in the calendar's ledger.
+	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	if err != nil {
+		t.Fatalf("listing assignments: %v", err)
+	}
+
+	if len(assignments) != 1 ||
+		assignments[0].Date != "2026-12-14" ||
+		assignments[0].MediaID != item.ID {
+		t.Fatalf(
+			"assignments = %+v, want the session date drawn from %s",
+			assignments,
+			item.ID,
+		)
+	}
+}
+
+func TestPrewarmAlarmBoardWithoutCalendarRecordsNothing(t *testing.T) {
+	board, db, _, calendar := contentVideoBoardService(t)
+
+	board.PrewarmAlarmBoard(
+		context.Background(),
+		time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC),
+		"",
+		"",
+		"advent-intro",
+		nil,
+		"",
+	)
+
+	waitForInvocations(t, board.video.encoder.(*fakeStoryboardEncoder), 2)
+
+	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	if err != nil {
+		t.Fatalf("listing assignments: %v", err)
+	}
+
+	if len(assignments) != 0 {
+		t.Fatalf("assignments = %+v, want none without a calendar reference", assignments)
+	}
+}
+
 func TestPrewarmAlarmBoardEncodesCeremonyClips(t *testing.T) {
 	board, _ := videoBoardService(t)
 
@@ -43,7 +143,10 @@ func TestPrewarmAlarmBoardEncodesCeremonyClips(t *testing.T) {
 		context.Background(),
 		sessionStart,
 		"",
+		"",
 		"advent-intro",
+		nil,
+		"",
 	)
 
 	encoder := board.video.encoder.(*fakeStoryboardEncoder)
@@ -53,7 +156,7 @@ func TestPrewarmAlarmBoardEncodesCeremonyClips(t *testing.T) {
 	waitForInvocations(t, encoder, 2)
 
 	// A second prewarm of the same session hits the cache.
-	board.PrewarmAlarmBoard(context.Background(), sessionStart, "", "advent-intro")
+	board.PrewarmAlarmBoard(context.Background(), sessionStart, "", "", "advent-intro", nil, "")
 
 	time.Sleep(100 * time.Millisecond)
 
@@ -73,7 +176,10 @@ func TestPrewarmAlarmBoardSkipsWhenVideoUnavailable(t *testing.T) {
 		context.Background(),
 		time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC),
 		"",
+		"",
 		"advent-intro",
+		nil,
+		"",
 	)
 
 	encoder := board.video.encoder.(*fakeStoryboardEncoder)
@@ -86,7 +192,7 @@ func TestPrewarmAlarmBoardSkipsWhenVideoUnavailable(t *testing.T) {
 }
 
 func TestBoardPrewarmerPrewarmsUpcomingAlarm(t *testing.T) {
-	board, _ := videoBoardService(t)
+	board, db, item, calendar := contentVideoBoardService(t)
 
 	lister := &fakeAlarmLister{alarms: []alarm.Alarm{{
 		ID:      "advent-morning",
@@ -105,6 +211,7 @@ func TestBoardPrewarmerPrewarmsUpcomingAlarm(t *testing.T) {
 		Chromecast: alarm.ChromecastSettings{
 			Enabled:    true,
 			BoardIntro: "advent-intro",
+			CalendarID: calendar.ID,
 		},
 	}}}
 
@@ -134,12 +241,29 @@ func TestBoardPrewarmerPrewarmsUpcomingAlarm(t *testing.T) {
 	if encoder.invocations() != 2 {
 		t.Fatalf("encodes = %d, want 2 (one session, no lookahead overflow)", encoder.invocations())
 	}
+
+	// The prewarmer hands the alarm's stored calendar reference to the
+	// warm clip, so the alarm's ledger carries the session's draw.
+	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	if err != nil {
+		t.Fatalf("listing assignments: %v", err)
+	}
+
+	if len(assignments) != 1 ||
+		assignments[0].Date != "2026-12-14" ||
+		assignments[0].MediaID != item.ID {
+		t.Fatalf(
+			"assignments = %+v, want the session date drawn from %s",
+			assignments,
+			item.ID,
+		)
+	}
 }
 
 func TestAdventIntroPresetContainsCeremony(t *testing.T) {
 	catalog := DefaultTimelineCatalog()
 
-	timeline, err := catalog.ResolveForCast("default", "advent-intro")
+	timeline, err := catalog.ResolveForCast("default", "advent-intro", nil)
 	if err != nil {
 		t.Fatalf("resolving advent-intro: %v", err)
 	}

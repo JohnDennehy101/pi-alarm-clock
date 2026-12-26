@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/empty_state.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/inline_error.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/loading_indicator.dart';
 
 import '../../application/alarm_editor_controller.dart';
 import '../../application/device_options_controller.dart';
+import 'device_settings_sheet_shell.dart';
+import 'minutes_options_field.dart';
 
 class HueSettingsSheet extends StatelessWidget {
   const HueSettingsSheet({super.key});
@@ -12,40 +17,9 @@ class HueSettingsSheet extends StatelessWidget {
     final editor = context.watch<AlarmEditorController>();
     final controller = context.watch<DeviceOptionsController>();
 
-    return SizedBox(
-      height: MediaQuery.of(context).size.height * 0.85,
-      child: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 8, 24, 16),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Philips Hue settings',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: _buildOptions(context, editor, controller),
-            ),
-          ),
-          const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Done'),
-              ),
-            ),
-          ),
-        ],
-      ),
+    return DeviceSettingsSheetShell(
+      title: 'Philips Hue settings',
+      child: _buildOptions(context, editor, controller),
     );
   }
 
@@ -74,25 +48,14 @@ class HueSettingsSheet extends StatelessWidget {
           const SizedBox(height: 16),
 
           if (controller.isLoadingHueLights)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(16),
-                child: CircularProgressIndicator(),
-              ),
-            )
+            const LoadingIndicator()
           else if (controller.hueError != null)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(controller.hueError!),
-                TextButton(
-                  onPressed: () => controller.loadHueLights(force: true),
-                  child: const Text('Retry'),
-                ),
-              ],
+            InlineError(
+              message: controller.hueError!,
+              onRetry: () => controller.loadHueLights(force: true),
             )
           else if (controller.hueLights.isEmpty)
-            const Text('No Hue lights found.')
+            const EmptyState(message: 'No Hue lights found.')
           else ...[
             const Text(
               'Select lights',
@@ -167,23 +130,11 @@ class HueSettingsSheet extends StatelessWidget {
           ),
 
           if (editor.gradualBrightness)
-            DropdownButtonFormField<int>(
-              initialValue: editor.brightnessDuration,
-              decoration: const InputDecoration(
-                labelText: 'Brightness increase duration',
-                border: OutlineInputBorder(),
-              ),
-              items: [1, 2, 5, 10, 15, 30].map((duration) {
-                return DropdownMenuItem<int>(
-                  value: duration,
-                  child: Text('$duration minutes'),
-                );
-              }).toList(),
-              onChanged: (value) {
-                if (value != null) {
-                  editor.setBrightnessDuration(value);
-                }
-              },
+            MinutesOptionsField(
+              label: 'Brightness increase duration (minutes)',
+              options: const [1, 2, 5, 10, 15, 30],
+              value: editor.brightnessDuration,
+              onChanged: editor.setBrightnessDuration,
             ),
         ],
       ],

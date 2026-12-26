@@ -179,8 +179,18 @@ func TestKasaServiceSwitchKnownPlugDispatches(t *testing.T) {
 		t.Fatalf("SwitchOn error = %v, want nil", err)
 	}
 
+	plugs := service.Plugs()
+	if len(plugs) != 1 || !plugs[0].On {
+		t.Errorf("Plugs() = %+v, want the plug's On updated to true", plugs)
+	}
+
 	if err := service.SwitchOff(context.Background(), "plug-1"); err != nil {
 		t.Fatalf("SwitchOff error = %v, want nil", err)
+	}
+
+	plugs = service.Plugs()
+	if len(plugs) != 1 || plugs[0].On {
+		t.Errorf("Plugs() = %+v, want the plug's On updated to false", plugs)
 	}
 
 	want := []string{"plug-1:on", "plug-1:off"}

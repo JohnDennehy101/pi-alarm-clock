@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
@@ -98,8 +99,11 @@ func (p *BoardPrewarmer) prewarm(ctx context.Context, now time.Time) {
 			p.board.PrewarmAlarmBoard(
 				ctx,
 				sessionStart,
+				a.Chromecast.BoardTimelinePreset,
 				a.Chromecast.BoardTimeline,
 				a.Chromecast.BoardIntro,
+				boardIntroDuration(a.Chromecast),
+				a.Chromecast.CalendarID,
 			)
 
 			next, ok := scheduler.NextOccurrence(
@@ -116,35 +120,61 @@ func (p *BoardPrewarmer) prewarm(ctx context.Context, now time.Time) {
 	}
 }
 
+// PrewarmAlarmBoard warms one upcoming alarm board session. calendarID
+// is the alarm's stored calendar reference, carried into the warm clip
+// so it matches the render the alarm's cast will produce.
 func (b *BoardService) PrewarmAlarmBoard(
 	ctx context.Context,
 	sessionStart time.Time,
-	order, intro string,
+	preset, order, intro string,
+	introDuration *time.Duration,
+	calendarID string,
 ) {
 	if !b.VideoEnabled() {
 		return
 	}
 
-	timeline, err := b.ResolveTimelineForCast(order, intro)
+	timeline, err := b.resolveAlarmTimeline(preset, order, intro, introDuration)
 	if err != nil {
-		log.Printf("Board prewarm: timeline %q + intro %q invalid: %v", order, intro, err)
+		log.Printf(
+			"Board prewarm: board preset %q, timeline %q + intro %q invalid: %v",
+			preset,
+			order,
+			intro,
+			err,
+		)
 
-		if timeline, err = b.ResolveTimelineForCast(order, ""); err != nil {
-			if timeline, err = b.ResolveTimelineForCast("", ""); err != nil {
+		if timeline, err = b.resolveAlarmTimeline(preset, order, "", nil); err != nil {
+			if timeline, err = b.resolveAlarmTimeline("", "", "", nil); err != nil {
 				return
 			}
 		}
 	}
 
-	b.prewarmTimelineCycle(ctx, sessionStart, timeline)
+	b.prewarmTimelineCycle(ctx, sessionStart, timeline, calendarID)
+}
+
+// resolveAlarmTimeline resolves an alarm's board selection: a preset
+// reference resolves through the preset store; without one, the order
+// expression resolves as before.
+func (b *BoardService) resolveAlarmTimeline(
+	preset, order, intro string,
+	introDuration *time.Duration,
+) (*Timeline, error) {
+	if strings.TrimSpace(preset) != "" {
+		return b.ResolvePresetTimelineForCast(preset, intro, introDuration)
+	}
+
+	return b.ResolveTimelineForCast(order, intro, introDuration)
 }
 
 func (b *BoardService) prewarmTimelineCycle(
 	ctx context.Context,
 	start time.Time,
 	timeline *Timeline,
+	calendarID string,
 ) {
-	prewarmVideoSlots(ctx, b, start, timeline, func(panel display.Panel, err error) {
+	prewarmVideoSlots(ctx, b, start, timeline, calendarID, func(panel display.Panel, err error) {
 		log.Printf("Board prewarm: prewarming %s: %v", panel, err)
 	})
 }
@@ -157,6 +187,7 @@ func prewarmVideoSlots(
 	provider BoardProvider,
 	start time.Time,
 	timeline *Timeline,
+	calendarID string,
 	errLog func(panel display.Panel, err error),
 ) {
 	if timeline == nil {
@@ -181,6 +212,7 @@ func prewarmVideoSlots(
 				SessionStart: start,
 				RenderTime:   now,
 				Timeline:     timeline,
+				CalendarID:   calendarID,
 			}); err != nil {
 				errLog(slot.Panel, err)
 			}

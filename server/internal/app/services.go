@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/audio"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasa"
 )
@@ -20,9 +22,15 @@ type Services struct {
 	Chromecast *ChromecastService
 	Board      *BoardService
 	Calendar   *CalendarService
+	Calendars  *database.CalendarRepository
+	Media      *database.MediaRepository
 	Audio      *audio.AudioManager
 	Alarm      *AlarmService
 	Executor   *AlarmExecutor
+
+	// mediaBaseURL is the media server's base URL, used to build the
+	// absolute library-media URLs the listing answers.
+	mediaBaseURL string
 }
 
 type DeviceConfig struct {
@@ -46,12 +54,15 @@ type BusBoardConfig struct {
 }
 
 type ServicesConfig struct {
-	DataDir         string
-	MediaPort       int
-	AlarmRepository alarm.Repository
-	Devices         DeviceConfig
-	Location        LocationConfig
-	BusBoard        BusBoardConfig
+	DataDir            string
+	MediaPort          int
+	AlarmRepository    alarm.Repository
+	BoardPresets       *database.BoardPresetRepository
+	MediaRepository    *database.MediaRepository
+	CalendarRepository *database.CalendarRepository
+	Devices            DeviceConfig
+	Location           LocationConfig
+	BusBoard           BusBoardConfig
 }
 
 func NewServices(
@@ -90,18 +101,26 @@ func NewServices(
 				Timeline:     boardTimeline,
 				Catalog:      boardCatalog,
 				TimelinePath: filepath.Join(cfg.DataDir, "board-timeline.yml"),
+				Presets:      cfg.BoardPresets,
 			},
 		),
-		Alarm: NewAlarmService(cfg.AlarmRepository),
+		Alarm:     NewAlarmService(cfg.AlarmRepository, cfg.BoardPresets, cfg.CalendarRepository),
+		Media:     cfg.MediaRepository,
+		Calendars: cfg.CalendarRepository,
 	}
 
 	weatherClient := NewWeatherService(cfg.Location.Latitude, cfg.Location.Longitude)
 
-	calendar := NewCalendarService(cfg.DataDir)
+	calendar := NewCalendarServiceWithContent(
+		cfg.DataDir,
+		cfg.CalendarRepository,
+		cfg.MediaRepository,
+	)
 	services.Board.SetCalendar(calendar)
 	services.Calendar = calendar
 
 	services.Chromecast.setBusStopNumber(cfg.BusBoard.StopNumber)
+	services.Board.setBusStopNumber(cfg.BusBoard.StopNumber)
 	services.Chromecast.setFestiveLighting(services.Hue, calendar.FestiveLightingFor)
 	services.Chromecast.setBoardProvider(services.Board)
 
@@ -147,8 +166,12 @@ func (s *Services) initMedia(
 
 	s.Board.setRenderer(boardRenderer)
 	boardRenderer.SetCalendarSource(s.Board.LiveCalendarView)
+	boardRenderer.SetBusSource(s.Board.LiveBusView)
+	boardRenderer.SetPreviewCache(display.NewPreviewCache(display.PreviewCacheTTL, time.Now))
 }
 
+// initBoardURL records the media server's base URL and derives the board
+// URLs the Chromecast sessions fetch.
 func (s *Services) initBoardURL(mediaPort int) {
 	ip, err := audio.GetLocalIP()
 	if err != nil {
@@ -159,11 +182,20 @@ func (s *Services) initBoardURL(mediaPort int) {
 		return
 	}
 
-	s.Board.setBaseURL(fmt.Sprintf(
-		"http://%s:%d/display/boards",
-		ip,
-		mediaPort,
-	))
+	s.mediaBaseURL = fmt.Sprintf("http://%s:%d", ip, mediaPort)
+	s.Board.setBaseURL(s.mediaBaseURL)
+}
+
+// MediaURL resolves a media-server path (for example
+// "/media/thumbs/<id>.jpg") to an absolute URL clients fetch directly,
+// the same way the video endpoints answer. It falls back to the bare
+// path when the local IP lookup failed at startup.
+func (s *Services) MediaURL(path string) string {
+	if s.mediaBaseURL == "" {
+		return path
+	}
+
+	return s.mediaBaseURL + path
 }
 
 func (s *Services) initSonos(ctx context.Context, enabled bool) {

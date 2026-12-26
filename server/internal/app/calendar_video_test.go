@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
@@ -245,13 +246,39 @@ func TestBoardServiceVideoURLAndCache(t *testing.T) {
 	}
 }
 
+func TestVideoStoreReleaseEncodeKeepsFailureCount(t *testing.T) {
+	v := newVideoStore()
+
+	encodeDone, err := v.beginEncode("first")
+	if err != nil {
+		t.Fatalf("beginEncode: %v", err)
+	}
+
+	encodeDone(false)
+
+	_, err = v.beginEncode("second")
+	if err != nil {
+		t.Fatalf("beginEncode: %v", err)
+	}
+
+	v.releaseEncode("second")
+
+	v.mu.Lock()
+	failures := v.failures
+	v.mu.Unlock()
+
+	if failures != 1 {
+		t.Fatalf("failures = %d, want 1: a release without encoding must not move the count", failures)
+	}
+}
+
 func TestBoardServiceVideoSingleFlight(t *testing.T) {
 	board, _ := videoBoardService(t)
 	board.timeline = countdownTimeline()
 
 	start := time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC)
 
-	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, start)
+	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start, false)
 	if err != nil {
 		t.Fatalf("cache key: %v", err)
 	}
@@ -411,7 +438,7 @@ func TestStoryboardFramesAdvanceClock(t *testing.T) {
 
 	slot := BoardSlot{Panel: display.PanelCalendarCountdown, Step: 0, Kind: StepKindVideo}
 
-	render, err := board.storyboardRender(context.Background(), state, start, slot)
+	render, err := board.storyboardRender(context.Background(), state, start, slot, "", false)
 	if err != nil {
 		t.Fatalf("storyboard render: %v", err)
 	}
@@ -441,18 +468,98 @@ func TestStoryboardFramesAdvanceClock(t *testing.T) {
 	}
 }
 
+func TestVideoCacheKeySeparatesCalendars(t *testing.T) {
+	board, db, _, _ := contentVideoBoardService(t)
+	board.timeline = countdownTimeline()
+
+	at := time.Date(2025, 12, 7, 7, 0, 0, 0, time.UTC)
+
+	// Two calendars pin the same entry on the same date: even though the
+	// resolved content is identical, the clips must never share a key.
+	north := createCalendar(t, db, "North", "2025-12-01", "2025-12-24", nil)
+	south := createCalendar(t, db, "South", "2025-12-01", "2025-12-24", nil)
+
+	for _, calendar := range []database.Calendar{north, south} {
+		if err := db.CalendarRepository.SetEntry(
+			calendar.ID, "2025-12-07", "", "same entry",
+		); err != nil {
+			t.Fatalf("pinning entry: %v", err)
+		}
+	}
+
+	northKey, err := board.videoCacheKeyForRequest(
+		context.Background(), board.timeline, north.ID, at, false,
+	)
+	if err != nil {
+		t.Fatalf("north key: %v", err)
+	}
+
+	southKey, err := board.videoCacheKeyForRequest(
+		context.Background(), board.timeline, south.ID, at, false,
+	)
+	if err != nil {
+		t.Fatalf("south key: %v", err)
+	}
+
+	noneKey, err := board.videoCacheKeyForRequest(
+		context.Background(), board.timeline, "", at, false,
+	)
+	if err != nil {
+		t.Fatalf("unaddressed key: %v", err)
+	}
+
+	if northKey == southKey {
+		t.Fatal("two calendars with identical content share a cache key")
+	}
+
+	if northKey == noneKey || southKey == noneKey {
+		t.Fatal("an addressed calendar shares a cache key with the no-calendar render")
+	}
+}
+
+func TestBoardServiceLiveCalendarViewFollowsAddressedCalendar(t *testing.T) {
+	board, db, _, _ := contentVideoBoardService(t)
+
+	north := createCalendar(t, db, "North", "2025-12-01", "2025-12-24", nil)
+
+	if err := db.CalendarRepository.SetEntry(
+		north.ID, "2025-12-07", "", "north pole",
+	); err != nil {
+		t.Fatalf("pinning north entry: %v", err)
+	}
+
+	now := time.Date(2025, 12, 7, 7, 0, 0, 0, time.UTC)
+
+	view := board.LiveCalendarView(
+		context.Background(), now, display.PanelCalendarContent, north.ID,
+	)
+	if view == nil || view.Content == nil || view.Content.Message != "north pole" {
+		t.Fatalf("addressed content view = %+v, want the north entry", view)
+	}
+
+	// Without the calendar parameter the panel renders the no-content
+	// state.
+	view = board.LiveCalendarView(
+		context.Background(), now, display.PanelCalendarContent, "",
+	)
+	if view == nil || view.Content == nil ||
+		view.Content.Message != "" || view.Content.Image != nil {
+		t.Fatalf("unaddressed content view = %+v, want the no-content state", view)
+	}
+}
+
 func TestVideoCacheKeyFollowsStepStart(t *testing.T) {
 	board, _ := videoBoardService(t)
 	board.timeline = countdownTimeline()
 
 	start := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
-	midStep, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, start.Add(37*time.Second))
+	midStep, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start.Add(37*time.Second), false)
 	if err != nil {
 		t.Fatalf("mid-step key: %v", err)
 	}
 
-	stepStartKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, start)
+	stepStartKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start, false)
 	if err != nil {
 		t.Fatalf("step-start key: %v", err)
 	}
@@ -466,7 +573,9 @@ func TestVideoCacheKeyFollowsStepStart(t *testing.T) {
 	laterLoop, err := board.videoCacheKeyForRequest(
 		context.Background(),
 		board.timeline,
+		"",
 		start.Add(10*time.Minute),
+		false,
 	)
 	if err != nil {
 		t.Fatalf("later loop key: %v", err)
@@ -483,7 +592,7 @@ func TestVideoCacheKeyIncludesGridStyle(t *testing.T) {
 
 	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
-	doorsKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, at)
+	doorsKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", at, false)
 	if err != nil {
 		t.Fatalf("doors key: %v", err)
 	}
@@ -498,7 +607,7 @@ images:
   advent: `+filepath.Join(dataDir, "images", "advent_calendar")+`
 `)
 
-	monthKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, at)
+	monthKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", at, false)
 	if err != nil {
 		t.Fatalf("month key: %v", err)
 	}
@@ -514,7 +623,7 @@ func TestPrewarmIgnoresStaleClipTmp(t *testing.T) {
 
 	start := time.Date(2026, 11, 30, 18, 43, 0, 0, time.UTC)
 
-	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, start)
+	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start, false)
 	if err != nil {
 		t.Fatalf("cache key: %v", err)
 	}
@@ -563,4 +672,395 @@ func TestPrewarmIgnoresStaleClipTmp(t *testing.T) {
 	}
 
 	waitForInvocations(t, encoder, 1)
+}
+
+// previewTimeline builds the single-step timeline the workbench render
+// uses for a panel, so tests can address the same slot a cast would.
+func previewTimeline(t *testing.T, board *BoardService) *Timeline {
+	t.Helper()
+
+	settings, err := board.viewSettingsForPanel(display.PanelCalendarReveal)
+	if err != nil {
+		t.Fatalf("view settings: %v", err)
+	}
+
+	return &Timeline{Steps: []TimelineStep{settings}}
+}
+
+func TestRenderPreviewVideoRecordsNoAssignment(t *testing.T) {
+	board, db, _, calendar := contentVideoBoardService(t)
+
+	// 2026-12-14 sits inside the calendar's range with no entry and no
+	// assignment: the transient draw resolves the content, but the
+	// workbench render must leave the ledger untouched.
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	url, err := board.RenderPreviewVideo(
+		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+	)
+	if err != nil {
+		t.Fatalf("preview render: %v", err)
+	}
+
+	if !strings.Contains(url, "/videos/preview-") {
+		t.Fatalf("url = %q, want a preview-namespaced clip", url)
+	}
+
+	if encoder := board.video.encoder.(*fakeStoryboardEncoder); encoder.invocations() != 1 {
+		t.Fatalf("encodes = %d, want 1", encoder.invocations())
+	}
+
+	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	if err != nil {
+		t.Fatalf("listing assignments: %v", err)
+	}
+
+	if len(assignments) != 0 {
+		t.Fatalf("assignments = %+v, want none: previewing records nothing", assignments)
+	}
+}
+
+func TestPreviewClipKeysStayInTheirOwnNamespace(t *testing.T) {
+	board, _, _, calendar := contentVideoBoardService(t)
+
+	timeline := previewTimeline(t, board)
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	castKey, err := board.videoCacheKeyForRequest(
+		context.Background(), timeline, calendar.ID, at, false,
+	)
+	if err != nil {
+		t.Fatalf("cast key: %v", err)
+	}
+
+	previewKey, err := board.videoCacheKeyForRequest(
+		context.Background(), timeline, calendar.ID, at, true,
+	)
+	if err != nil {
+		t.Fatalf("preview key: %v", err)
+	}
+
+	if castKey == previewKey {
+		t.Fatal("a preview clip shares its key with the cast's clip")
+	}
+
+	if !strings.HasPrefix(previewKey, "preview-") {
+		t.Fatalf("preview key = %q, want the preview marker", previewKey)
+	}
+
+	// The key carries the workbench render's moment: a preview for
+	// another moment is a different clip.
+	previewLater, err := board.videoCacheKeyForRequest(
+		context.Background(), timeline, calendar.ID, at.Add(time.Hour), true,
+	)
+	if err != nil {
+		t.Fatalf("later preview key: %v", err)
+	}
+
+	if previewLater == previewKey {
+		t.Fatal("previews for different moments share a cache key")
+	}
+}
+
+func TestAlarmCastEncodesItsOwnClipAfterPreview(t *testing.T) {
+	board, _, _, calendar := contentVideoBoardService(t)
+
+	timeline := previewTimeline(t, board)
+	start := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	previewURL, err := board.RenderPreviewVideo(
+		context.Background(), calendar.ID, display.PanelCalendarReveal, start,
+	)
+	if err != nil {
+		t.Fatalf("preview render: %v", err)
+	}
+
+	// The alarm cast for the same calendar, panel, and moment renders
+	// its own clip: the preview's namespaced key is never reused.
+	castURL, err := board.BoardVideoURLForTimeline(context.Background(), BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   start,
+		Timeline:     timeline,
+		CalendarID:   calendar.ID,
+	})
+	if err != nil {
+		t.Fatalf("cast render: %v", err)
+	}
+
+	if previewURL == castURL {
+		t.Fatal("the alarm cast reused the preview clip")
+	}
+
+	if encoder := board.video.encoder.(*fakeStoryboardEncoder); encoder.invocations() != 2 {
+		t.Fatalf("encodes = %d, want 2: the cast encodes its own clip", encoder.invocations())
+	}
+}
+
+// gatedStoryboardEncoder blocks the first encode until released, so a
+// test can observe the store's single-flight set while an encode is
+// genuinely in flight.
+type gatedStoryboardEncoder struct {
+	fakeStoryboardEncoder
+
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (g *gatedStoryboardEncoder) Encode(
+	ctx context.Context,
+	clip *StoryboardClip,
+	render func(FrameSpec) ([]byte, error),
+	target string,
+) error {
+	g.once.Do(func() { close(g.entered) })
+
+	<-g.release
+
+	return g.fakeStoryboardEncoder.Encode(ctx, clip, render, target)
+}
+
+func TestStartPreviewVideoRenderEncodesInBackground(t *testing.T) {
+	board, db, _, calendar := contentVideoBoardService(t)
+
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	// The answer comes back without waiting for the encode: the status
+	// reports the clip as encoding the moment the call returns.
+	status, err := board.StartPreviewVideoRender(
+		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+	)
+	if err != nil {
+		t.Fatalf("start preview render: %v", err)
+	}
+
+	if status["state"] != "encoding" {
+		t.Fatalf("status = %+v, want the encoding state", status)
+	}
+
+	if url, _ := status["url"].(string); !strings.Contains(url, "/videos/preview-") {
+		t.Fatalf("url = %v, want a preview-namespaced clip", status["url"])
+	}
+
+	encoder := board.video.encoder.(*fakeStoryboardEncoder)
+	waitForInvocations(t, encoder, 1)
+
+	// The background encode lands the clip in the cache.
+	final, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+
+	if final["state"] != "ready" {
+		t.Fatalf("status = %+v, want ready after the background encode", final)
+	}
+
+	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	if err != nil {
+		t.Fatalf("listing assignments: %v", err)
+	}
+
+	if len(assignments) != 0 {
+		t.Fatalf("assignments = %+v, want none: previewing records nothing", assignments)
+	}
+}
+
+func TestSecondPreviewRenderTriggerJoinsTheInFlightEncode(t *testing.T) {
+	board, _, _, calendar := contentVideoBoardService(t)
+
+	gated := &gatedStoryboardEncoder{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	board.video.encoder = gated
+
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	first, err := board.StartPreviewVideoRender(
+		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+	)
+	if err != nil {
+		t.Fatalf("first trigger: %v", err)
+	}
+
+	if first["state"] != "encoding" {
+		t.Fatalf("first status = %+v, want encoding", first)
+	}
+
+	<-gated.entered
+
+	// The first trigger's claim is still held (its encode is blocked),
+	// so the second trigger answers the encoding status instead of
+	// double-encoding.
+	second, err := board.StartPreviewVideoRender(
+		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+	)
+	if err != nil {
+		t.Fatalf("second trigger: %v", err)
+	}
+
+	if second["state"] != "encoding" {
+		t.Fatalf("second status = %+v, want encoding", second)
+	}
+
+	close(gated.release)
+
+	waitForInvocations(t, &gated.fakeStoryboardEncoder, 1)
+
+	time.Sleep(50 * time.Millisecond)
+
+	if got := gated.fakeStoryboardEncoder.invocations(); got != 1 {
+		t.Fatalf("encodes = %d, want 1: the second trigger double-encoded", got)
+	}
+}
+
+func TestVideoPreviewStatusAnswersCachedAlarmCastClip(t *testing.T) {
+	board, _, _, calendar := contentVideoBoardService(t)
+
+	timeline := previewTimeline(t, board)
+	start := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	// The alarm cast renders and caches the clip for this calendar,
+	// panel, and moment. Its recording draw is recorded, so the status
+	// call's transient resolution agrees on the content and derives the
+	// same cast key.
+	castURL, err := board.BoardVideoURLForTimeline(context.Background(), BoardRenderRequest{
+		SessionStart: start,
+		RenderTime:   start,
+		Timeline:     timeline,
+		CalendarID:   calendar.ID,
+	})
+	if err != nil {
+		t.Fatalf("cast render: %v", err)
+	}
+
+	status, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, start)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+
+	if status["state"] != "ready" {
+		t.Fatalf("status = %+v, want ready from the cached alarm-cast clip", status)
+	}
+
+	if status["url"] != castURL {
+		t.Fatalf("url = %v, want the alarm cast's clip URL %q", status["url"], castURL)
+	}
+
+	if strings.Contains(castURL, "/videos/preview-") {
+		t.Fatalf("url = %v, want the cast namespace", status["url"])
+	}
+
+	// The cached clip needs no encode, and the ready clip is fetchable:
+	// its URL resolves to the cached file.
+	if encoder := board.video.encoder.(*fakeStoryboardEncoder); encoder.invocations() != 1 {
+		t.Fatalf("encodes = %d, want 1: the cached cast clip must not re-encode", encoder.invocations())
+	}
+
+	clipPath := strings.TrimPrefix(castURL, "http://boards.local/display/boards/")
+	if _, err := os.Stat(filepath.Join(board.boardsRoot, clipPath)); err != nil {
+		t.Fatalf("cached clip %s: %v", clipPath, err)
+	}
+}
+
+func TestVideoPreviewStatusReportsEncodingFromInFlightSet(t *testing.T) {
+	board, _, _, calendar := contentVideoBoardService(t)
+
+	gated := &gatedStoryboardEncoder{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	board.video.encoder = gated
+
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	if _, err := board.StartPreviewVideoRender(
+		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+	); err != nil {
+		t.Fatalf("start preview render: %v", err)
+	}
+
+	<-gated.entered
+
+	// The encode is claimed in the single-flight set but has written no
+	// cache file yet: the status reports encoding from the in-memory set.
+	status, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+
+	if status["state"] != "encoding" {
+		t.Fatalf("status = %+v, want encoding from the in-flight set", status)
+	}
+
+	close(gated.release)
+}
+
+func TestVideoPreviewStatusReportsFailedEncode(t *testing.T) {
+	board, _, _, calendar := contentVideoBoardService(t)
+	board.video.encoder = failingEncoder{}
+
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	render := func() {
+		if _, err := board.RenderPreviewVideo(
+			context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+		); err == nil {
+			t.Fatal("expected the failing encoder to error")
+		}
+	}
+
+	render()
+
+	status, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+
+	if status["state"] != "failed" {
+		t.Fatalf("status = %+v, want failed after one encode failure", status)
+	}
+
+	// The threshold trips the encoder's self-disable: the status reports
+	// unavailable rather than a failed clip that will never appear.
+	render()
+
+	status, err = board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+
+	if status["state"] != "unavailable" {
+		t.Fatalf("status = %+v, want unavailable after the failure threshold", status)
+	}
+}
+
+func TestPreviewRenderEncodeOutlivesItsRequest(t *testing.T) {
+	board, _, _, calendar := contentVideoBoardService(t)
+
+	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	if _, err := board.StartPreviewVideoRender(
+		ctx, calendar.ID, display.PanelCalendarReveal, at,
+	); err != nil {
+		t.Fatalf("start preview render: %v", err)
+	}
+
+	// The request ends before the encode runs: the encode must still
+	// complete on its detached context.
+	cancel()
+
+	encoder := board.video.encoder.(*fakeStoryboardEncoder)
+	waitForInvocations(t, encoder, 1)
+
+	status, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+
+	if status["state"] != "ready" {
+		t.Fatalf("status = %+v, want ready: the detached encode completed", status)
+	}
 }

@@ -2,20 +2,46 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 )
 
 type AlarmService struct {
 	repository alarm.Repository
+	presets    boardPresetStore
+	calendars  calendarStore
 }
 
-func NewAlarmService(repository alarm.Repository) *AlarmService {
+// boardPresetStore looks up stored board presets by name. The alarm
+// service uses it to reject unknown board timeline preset references
+// before the database's foreign key would refuse the write with an
+// opaque error. A nil store skips the check.
+type boardPresetStore interface {
+	Get(name string) (database.BoardPreset, error)
+}
+
+// calendarStore looks up stored calendars by ID. The alarm service uses
+// it to reject unknown calendar references before the database's foreign
+// key would refuse the write with an opaque error. A nil store skips the
+// check.
+type calendarStore interface {
+	Get(id string) (database.Calendar, error)
+}
+
+func NewAlarmService(
+	repository alarm.Repository,
+	presets boardPresetStore,
+	calendars calendarStore,
+) *AlarmService {
 	return &AlarmService{
 		repository: repository,
+		presets:    presets,
+		calendars:  calendars,
 	}
 }
 
@@ -24,6 +50,14 @@ func (s *AlarmService) Create(
 	a *alarm.Alarm,
 ) error {
 	if err := validateAlarm(a); err != nil {
+		return err
+	}
+
+	if err := s.validateBoardTimelinePreset(a); err != nil {
+		return err
+	}
+
+	if err := s.validateCalendarReference(a); err != nil {
 		return err
 	}
 
@@ -60,6 +94,14 @@ func (s *AlarmService) Update(
 	}
 
 	if err := validateAlarm(a); err != nil {
+		return err
+	}
+
+	if err := s.validateBoardTimelinePreset(a); err != nil {
+		return err
+	}
+
+	if err := s.validateCalendarReference(a); err != nil {
 		return err
 	}
 
@@ -118,6 +160,10 @@ func validateAlarm(a *alarm.Alarm) error {
 }
 
 func validateSonos(settings alarm.SonosSettings) error {
+	if !settings.Enabled {
+		return nil
+	}
+
 	if err := validateSonosVolume(settings); err != nil {
 		return err
 	}
@@ -373,6 +419,16 @@ func validateChromecastTiming(settings alarm.ChromecastSettings) error {
 		)
 	}
 
+	if settings.BoardIntroDuration != nil {
+		maxSeconds := int(timelineMaxDuration.Seconds())
+		if *settings.BoardIntroDuration <= 0 || *settings.BoardIntroDuration > maxSeconds {
+			return fmt.Errorf(
+				"Chromecast board intro duration must be between 1 and %d seconds",
+				maxSeconds,
+			)
+		}
+	}
+
 	return nil
 }
 
@@ -381,7 +437,70 @@ func validateChromecastText(settings alarm.ChromecastSettings) error {
 		return err
 	}
 
+	if strings.TrimSpace(settings.BoardTimeline) != "" &&
+		strings.TrimSpace(settings.BoardTimelinePreset) != "" {
+		return fmt.Errorf(
+			"Chromecast board timeline preset and custom board timeline cannot both be set",
+		)
+	}
+
 	return validateSingleLineField(settings.BoardIntro, 200, "Chromecast board intro")
+}
+
+// validateBoardTimelinePreset checks the alarm's preset reference
+// against the stored presets, naming the field when the name is
+// unknown, so a bad reference fails at save instead of casting a stale
+// or default timeline.
+func (s *AlarmService) validateBoardTimelinePreset(a *alarm.Alarm) error {
+	if !a.Chromecast.Enabled {
+		return nil
+	}
+
+	preset := strings.TrimSpace(a.Chromecast.BoardTimelinePreset)
+	if preset == "" || s.presets == nil {
+		return nil
+	}
+
+	if _, err := s.presets.Get(preset); err != nil {
+		if errors.Is(err, database.ErrBoardPresetNotFound) {
+			return fmt.Errorf(
+				"Chromecast board timeline preset %q is unknown",
+				preset,
+			)
+		}
+
+		return fmt.Errorf("Chromecast board timeline preset: %w", err)
+	}
+
+	return nil
+}
+
+// validateCalendarReference checks the alarm's calendar reference
+// against the stored calendars, naming the field when the ID is
+// unknown, so a bad reference fails at save instead of casting the
+// calendar panels from a calendar that does not exist.
+func (s *AlarmService) validateCalendarReference(a *alarm.Alarm) error {
+	if !a.Chromecast.Enabled {
+		return nil
+	}
+
+	calendarID := strings.TrimSpace(a.Chromecast.CalendarID)
+	if calendarID == "" || s.calendars == nil {
+		return nil
+	}
+
+	if _, err := s.calendars.Get(calendarID); err != nil {
+		if errors.Is(err, database.ErrCalendarNotFound) {
+			return fmt.Errorf(
+				"Chromecast calendar ID %q is unknown",
+				calendarID,
+			)
+		}
+
+		return fmt.Errorf("Chromecast calendar ID: %w", err)
+	}
+
+	return nil
 }
 
 func validateSingleLineField(val string, maxLen int, label string) error {

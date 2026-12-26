@@ -1,0 +1,179 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Timeline preset management
+
+The mobile app SHALL list, create, update, and delete timeline
+presets through the preset endpoints. Presets SHALL be stored
+server-side as database rows keyed by name, with built-in presets
+seeded. Creating and updating SHALL compose the preset in a preset
+builder opened from the preset list: creating opens it empty, and
+updating opens it prefilled with the preset's stored composition.
+Built-in presets SHALL remain activatable but not editable or
+deletable.
+
+#### Scenario: Saving a preset
+
+- **WHEN** the user opens the builder to create a preset, composes
+  views from the server's view catalog, names it, and saves
+- **THEN** the preset is created and appears in the preset list
+
+#### Scenario: Editing an existing preset in the builder
+
+- **WHEN** the user opens an existing preset in the builder, changes
+  its views, order, or timing, and saves
+- **THEN** the preset list reflects the acknowledged update
+
+#### Scenario: Deleting a preset
+
+- **WHEN** the user deletes a preset not referenced by any alarm
+- **THEN** it is removed from the list and the live board is
+  unaffected
+
+#### Scenario: Built-in presets stay read-only
+
+- **WHEN** the user views a built-in preset in the board window
+- **THEN** activating it is offered but editing and deleting it are
+  not
+
+### Requirement: View timing is chosen, not typed
+
+A preset segment's duration and refresh SHALL be chosen from a
+picker of common values with a custom option, instead of typed as
+free text. An invalid custom value SHALL be explained and rejected
+at the field. A segment without explicit timing SHALL use the
+server's default timing for its view, and a stored segment's timing
+SHALL survive edits to the composition.
+
+#### Scenario: Changing a view's duration
+
+- **WHEN** the user edits a segment's timing in the preset builder
+- **THEN** they pick the duration and refresh from common values
+  (for example 30 seconds, 1, 2, and 5 minutes) or enter a custom
+  one, and an invalid custom value shows a validation message
+  without a request being sent
+
+#### Scenario: Timing survives composition edits
+
+- **WHEN** the user reorders or removes segments in the builder and
+  saves
+- **THEN** each retained segment's stored timing is carried into the
+  saved preset
+
+#### Scenario: An untimed segment uses the view's default
+
+- **WHEN** a composed segment carries no explicit timing and the
+  preset is saved
+- **THEN** the segment plays for the server's default duration and
+  refresh for its view
+
+### Requirement: Timeline views group by source
+
+The preset builder SHALL present the views it offers grouped under
+their source — for example a Bus group containing the map, schedule,
+and progress views, a Weather group, and a Calendar group — instead
+of a flat list of source-qualified view names. Each offered view
+SHALL keep its add action, and each composed segment SHALL keep its
+drag-to-reorder and timing edit actions.
+
+#### Scenario: Browsing the grouped timeline
+
+- **WHEN** the user opens the preset builder
+- **THEN** the offered views appear under groups labeled by their
+  source (for example "Bus" containing "Map", "Schedule", and
+  "Progress"), not as flat dotted names like "bus.map"
+
+#### Scenario: Reordering and editing still work per view
+
+- **WHEN** the user drags a composed segment or edits its timing
+- **THEN** the saved preset carries the dragged order and the edited
+  timing
+
+## ADDED Requirements
+
+### Requirement: Preset builder composes from the full view catalog
+
+The preset builder SHALL offer every view the server's board
+timeline exposes — including the calendar views — for composing a
+preset. A composition SHALL accept between one view and the
+server's maximum timeline size, and an empty or oversized
+composition SHALL be explained at the builder without a request
+being sent.
+
+#### Scenario: Composing a preset with calendar views
+
+- **WHEN** the user opens the builder to create a preset and adds
+  calendar views (for example the grid or the countdown)
+- **THEN** they are offered alongside the other views and the saved
+  preset contains them
+
+#### Scenario: An empty composition is rejected locally
+
+- **WHEN** the user saves a preset with no views composed
+- **THEN** the builder explains the problem and no request is sent
+
+#### Scenario: A composed preset round-trips
+
+- **WHEN** the user saves a preset composed in the builder and
+  reopens it in the builder
+- **THEN** the same views appear selected in the same order with the
+  same timing
+
+### Requirement: Tapping a preset activates it
+
+The board window's preset list SHALL activate a preset when the
+user taps it: the preset's views and timing become what the display
+cycles through when no alarm is running. The list SHALL identify
+the currently active preset and SHALL NOT offer a separate apply
+action per preset.
+
+#### Scenario: Activating a preset
+
+- **WHEN** the user taps a preset in the board window's preset list
+- **THEN** the live board takes the preset's composition and the
+  list identifies that preset as active
+
+#### Scenario: The active preset is identified after reload
+
+- **WHEN** the board window loads and the live board is a preset
+  activated earlier
+- **THEN** that preset is identified as active in the list
+
+#### Scenario: A live timeline that matches no preset
+
+- **WHEN** the live board's composition matches no preset (for
+  example an order set by another client)
+- **THEN** no preset is identified as active
+
+### Requirement: Presets referenced by alarms cannot be deleted
+
+The server SHALL reject deleting a preset that any alarm references
+through its stored preset reference, and the mobile app SHALL
+explain the rejection. The app SHALL offer deletion only for
+presets referenced by no alarm.
+
+#### Scenario: Deleting an in-use preset is rejected
+
+- **WHEN** a delete is requested for a preset an alarm references
+- **THEN** the server rejects it, the preset remains, and the app
+  explains that the preset is in use
+
+#### Scenario: Deleting an unused preset succeeds
+
+- **WHEN** a delete is requested for a preset no alarm references
+- **THEN** the server acknowledges it and the preset is removed from
+  the list
+
+## REMOVED Requirements
+
+### Requirement: Board timeline management
+
+**Reason**: The board window is preset-centric: the live board is
+set by activating a preset, and the intro is a per-alarm selection
+in the alarm editor, so editing the active timeline's views and
+intro from the board window is redundant.
+
+**Migration**: Compose presets in the preset builder and activate
+one to set the live board; set intros per alarm in the alarm
+editor's Chromecast settings.

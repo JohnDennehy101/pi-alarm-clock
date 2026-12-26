@@ -29,6 +29,7 @@ func NewRouter(services *app.Services, devices *auth.Store, pairing *PairingHand
 	a.registerChromecastRoutes(mux)
 	a.registerAudioRoutes(mux)
 	a.registerBoardTimelineRoutes(mux)
+	a.registerMediaRoutes(mux)
 	a.registerCalendarRoutes(mux)
 	a.registerAlarmRoutes(mux)
 
@@ -85,6 +86,7 @@ func (a *API) registerAudioRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/audio/play", a.playAudio)
 	mux.HandleFunc("POST /api/v1/audio/stop", a.stopAudio)
 	mux.HandleFunc("PUT /api/v1/audio/volume", a.setVolume)
+	mux.HandleFunc("GET /api/v1/audio/volume", a.getVolume)
 	mux.HandleFunc("GET /api/v1/audio/radio-stations", a.getRadioStations)
 }
 
@@ -100,16 +102,27 @@ func (a *API) registerBoardTimelineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/board/timeline/presets/{name}", a.deleteBoardTimelinePreset)
 }
 
+func (a *API) registerMediaRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/media", a.listMedia)
+	mux.HandleFunc("POST /api/v1/media", a.uploadMedia)
+	mux.HandleFunc("DELETE /api/v1/media/{id}", a.deleteMedia)
+}
+
 func (a *API) registerCalendarRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/calendar/config", a.getCalendarConfig)
-	mux.HandleFunc("PUT /api/v1/calendar/config/images", a.updateCalendarImages)
-	mux.HandleFunc("GET /api/v1/calendar/day", a.calendarDay)
-	mux.HandleFunc("POST /api/v1/calendar/entries/{date}", a.putCalendarEntry)
-	mux.HandleFunc("DELETE /api/v1/calendar/entries/{date}", a.deleteCalendarEntry)
-	mux.HandleFunc("GET /api/v1/calendar/advent/assignments", a.listAdventAssignments)
-	mux.HandleFunc("PUT /api/v1/calendar/advent/assignments/{date}", a.putAdventAssignment)
-	mux.HandleFunc("POST /api/v1/calendar/video/render", a.renderCalendarVideo)
-	mux.HandleFunc("GET /api/v1/calendar/video/status", a.calendarVideoStatus)
+	mux.HandleFunc("GET /api/v1/calendars", a.listCalendars)
+	mux.HandleFunc("POST /api/v1/calendars", a.createCalendar)
+	mux.HandleFunc("GET /api/v1/calendars/{id}", a.getCalendar)
+	mux.HandleFunc("PUT /api/v1/calendars/{id}", a.updateCalendar)
+	mux.HandleFunc("DELETE /api/v1/calendars/{id}", a.deleteCalendar)
+	mux.HandleFunc("GET /api/v1/calendars/{id}/day", a.calendarDay)
+	mux.HandleFunc("POST /api/v1/calendars/{id}/entries/{date}", a.putCalendarEntry)
+	mux.HandleFunc("DELETE /api/v1/calendars/{id}/entries/{date}", a.deleteCalendarEntry)
+	mux.HandleFunc("GET /api/v1/calendars/{id}/assignments", a.listCalendarAssignments)
+	mux.HandleFunc("PUT /api/v1/calendars/{id}/assignments", a.putCalendarAssignments)
+	mux.HandleFunc("POST /api/v1/calendars/{id}/assignments/random", a.proposeRandomAssignments)
+	mux.HandleFunc("POST /api/v1/calendars/{id}/video/render", a.renderCalendarVideo)
+	mux.HandleFunc("GET /api/v1/calendars/{id}/video/status", a.calendarVideoStatus)
+	mux.HandleFunc("POST /api/v1/calendars/{id}/video/cast", a.castCalendarVideo)
 }
 
 func (a *API) registerAlarmRoutes(mux *http.ServeMux) {

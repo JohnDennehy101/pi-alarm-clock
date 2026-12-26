@@ -112,9 +112,12 @@ func (e *AlarmExecutor) StartBoardDisplay(
 			a.Chromecast.DeviceID,
 			a.Chromecast.DisplayDurationMinutes,
 			"",
+			a.Chromecast.BoardTimelinePreset,
 			a.Chromecast.BoardTimeline,
 			a.Chromecast.BoardIntro,
+			boardIntroDuration(a.Chromecast),
 			time.Time{},
+			a.Chromecast.CalendarID,
 		); err != nil {
 			log.Printf(
 				"alarm %s: displaying Chromecast board failed: %v",
@@ -131,6 +134,10 @@ func (e *AlarmExecutor) StartAudio(
 	ctx context.Context,
 	a alarm.Alarm,
 ) error {
+	if !a.Sonos.Enabled {
+		return nil
+	}
+
 	if e.sonos == nil {
 		return fmt.Errorf("Sonos service is not configured")
 	}

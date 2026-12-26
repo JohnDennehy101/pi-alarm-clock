@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/alarm.dart';
 
+/// One alarm's card: its time, name, and schedule, the enable
+/// toggle, and an overflow menu holding the delete action.
 class AlarmListItem extends StatelessWidget {
   const AlarmListItem({
     super.key,
@@ -9,12 +11,14 @@ class AlarmListItem extends StatelessWidget {
     required this.scheduleText,
     required this.onTap,
     required this.onEnabledChanged,
+    required this.onDelete,
   });
 
   final Alarm alarm;
   final String scheduleText;
   final VoidCallback onTap;
   final ValueChanged<bool> onEnabledChanged;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +58,22 @@ class AlarmListItem extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Alarm actions',
+                icon: const Icon(Icons.more_vert),
+                // The default over position covers the row's icon; open
+                // the menu below the button instead.
+                position: PopupMenuPosition.under,
+                onSelected: (value) {
+                  if (value == 'delete') onDelete();
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem<String>(
+                    value: 'delete',
+                    child: Text('Delete alarm'),
+                  ),
+                ],
               ),
               Switch(value: alarm.enabled, onChanged: onEnabledChanged),
             ],

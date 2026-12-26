@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecast"
 )
 
 func (a *API) getChromecast(w http.ResponseWriter, r *http.Request) {
@@ -159,14 +160,41 @@ func boardSessionStartForResponse(sessionStart time.Time) string {
 	return sessionStart.Truncate(time.Minute).Format(time.RFC3339)
 }
 
-// chromecastDeviceID resolves the explicit request deviceId, falling
-// back to the currently selected device. ok is false after the error
-// response has been written.
-func (a *API) chromecastDeviceID(w http.ResponseWriter, requestDeviceID string) (string, bool) {
-	deviceID := strings.TrimSpace(requestDeviceID)
-	if deviceID == "" {
-		deviceID = a.services.Chromecast.SelectedDevice()
+// resolveChromecastDeviceID resolves the target device for a request:
+// the explicit deviceId, then the currently selected device, then the
+// first discovered device. The app only sends an explicit deviceId when
+// it has a client-side selection, so a stop or board display before any
+// server-side Connect must still target a discovered device instead of
+// failing. Returns "" when no device can be resolved.
+func resolveChromecastDeviceID(
+	requestDeviceID string,
+	selectedDeviceID string,
+	devices []chromecast.Device,
+) string {
+	if deviceID := strings.TrimSpace(requestDeviceID); deviceID != "" {
+		return deviceID
 	}
+
+	if selectedDeviceID != "" {
+		return selectedDeviceID
+	}
+
+	if len(devices) > 0 {
+		return devices[0].ID
+	}
+
+	return ""
+}
+
+// chromecastDeviceID resolves the device a request targets, falling
+// back to the selected device and then the first discovered device.
+// ok is false after the error response has been written.
+func (a *API) chromecastDeviceID(w http.ResponseWriter, requestDeviceID string) (string, bool) {
+	deviceID := resolveChromecastDeviceID(
+		requestDeviceID,
+		a.services.Chromecast.SelectedDevice(),
+		a.services.Chromecast.Devices(),
+	)
 	if deviceID == "" {
 		writeError(w, http.StatusBadRequest, "deviceId is required")
 		return "", false

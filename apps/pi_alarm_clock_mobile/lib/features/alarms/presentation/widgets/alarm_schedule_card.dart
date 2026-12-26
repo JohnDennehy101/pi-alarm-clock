@@ -108,15 +108,72 @@ class _WeekdaySelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Even slots across the card; each circle keeps a 48dp tap
+        // target centered on its slot. On a narrow phone the targets
+        // slightly overlap instead of the row overflowing, and the
+        // visible 38dp circle stays inside its own target.
+        const targetSize = 48.0;
+        final slot = constraints.maxWidth / AlarmScheduleCard.weekdays.length;
+        return SizedBox(
+          height: targetSize,
+          child: Stack(
+            children: [
+              for (
+                var index = 0;
+                index < AlarmScheduleCard.weekdays.length;
+                index++
+              )
+                Positioned(
+                  left: slot * index + (slot - targetSize) / 2,
+                  width: targetSize,
+                  height: targetSize,
+                  child: _DayCircle(
+                    day: AlarmScheduleCard.weekdays[index],
+                    label: AlarmScheduleCard.weekdayLabels[index],
+                    selected: selectedDays.contains(
+                      AlarmScheduleCard.weekdays[index],
+                    ),
+                    onToggle: onDayToggle,
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// One weekday's circle: a 38dp disc with a 48dp tap target around
+/// it and a semantics label naming the day in full — the
+/// single-letter labels are ambiguous to a screen reader — with the
+/// selection on a semantics flag, not color alone.
+class _DayCircle extends StatelessWidget {
+  const _DayCircle({
+    required this.day,
+    required this.label,
+    required this.selected,
+    required this.onToggle,
+  });
+
+  final String day;
+  final String label;
+  final bool selected;
+  final ValueChanged<String> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: List.generate(AlarmScheduleCard.weekdays.length, (index) {
-        final day = AlarmScheduleCard.weekdays[index];
-        final selected = selectedDays.contains(day);
-        return InkWell(
-          onTap: () => onDayToggle(day),
-          customBorder: const CircleBorder(),
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: day,
+      child: InkWell(
+        onTap: () => onToggle(day),
+        customBorder: const CircleBorder(),
+        child: Center(
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
             width: 38,
@@ -134,7 +191,7 @@ class _WeekdaySelector extends StatelessWidget {
             ),
             alignment: Alignment.center,
             child: Text(
-              AlarmScheduleCard.weekdayLabels[index],
+              label,
               style: theme.textTheme.labelMedium?.copyWith(
                 fontWeight: FontWeight.w600,
                 color: selected
@@ -143,8 +200,8 @@ class _WeekdaySelector extends StatelessWidget {
               ),
             ),
           ),
-        );
-      }),
+        ),
+      ),
     );
   }
 }

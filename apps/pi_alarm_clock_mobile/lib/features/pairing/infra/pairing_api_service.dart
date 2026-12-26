@@ -26,7 +26,14 @@ class PairingApiService implements PairingApi {
         throw const FormatException('Invalid pairing response.');
       }
 
+      // The device id lets the app identify its own entry in the
+      // paired-devices list, so record it alongside the token.
+      if (data['deviceId'] is! String || (data['deviceId'] as String).isEmpty) {
+        throw const FormatException('Invalid pairing response.');
+      }
+
       await _apiClient.saveAuthToken(data['token'] as String);
+      await _apiClient.saveDeviceId(data['deviceId'] as String);
     }
 
     return response.statusCode;

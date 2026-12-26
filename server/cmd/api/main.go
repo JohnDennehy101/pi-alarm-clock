@@ -81,9 +81,12 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 	services, err := app.NewServices(
 		ctx,
 		app.ServicesConfig{
-			DataDir:         cfg.DataDir,
-			MediaPort:       cfg.MediaPort,
-			AlarmRepository: db.AlarmRepository,
+			DataDir:            cfg.DataDir,
+			MediaPort:          cfg.MediaPort,
+			AlarmRepository:    db.AlarmRepository,
+			BoardPresets:       db.BoardPresetRepository,
+			MediaRepository:    db.MediaRepository,
+			CalendarRepository: db.CalendarRepository,
 			Devices: app.DeviceConfig{
 				SonosEnabled:      cfg.SonosEnabled,
 				HueAPIKey:         cfg.HueAPIKey,
@@ -125,7 +128,7 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 		return nil, fmt.Errorf("opening device store: %w", err)
 	}
 
-	certFile, keyFile, fingerprint, err := auth.EnsureServerCert(cfg.DataDir)
+	certFile, keyFile, fingerprint, err := auth.EnsureServerCert(cfg.DataDir, cfg.ServerHostname)
 	if err != nil {
 		return nil, fmt.Errorf("preparing TLS certificate: %w", err)
 	}
@@ -201,6 +204,14 @@ func newMediaHandler(services *app.Services) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/audio/", http.StripPrefix("/audio/", audio.Handler()))
 	mux.Handle("/display/", services.Board.Handler())
+
+	if services.Media != nil {
+		mux.Handle(
+			"/media/",
+			http.StripPrefix("/media/", app.NewMediaHandler(services.Media)),
+		)
+	}
+
 	return mux
 }
 

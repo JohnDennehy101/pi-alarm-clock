@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_empty_state.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_error_state.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_list_item.dart';
-import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarm_next_card.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/presentation/widgets/alarms_header.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/confirm_destructive.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/next_alarm_card.dart';
+import 'package:pi_alarm_clock_mobile/widgets/shared/settings_action.dart';
 import 'package:provider/provider.dart';
 
 import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
+import 'package:pi_alarm_clock_mobile/features/haptics/application/haptics_controller.dart';
 
 class AlarmsScreen extends StatelessWidget {
   const AlarmsScreen({super.key});
@@ -29,15 +33,21 @@ class AlarmsScreen extends StatelessWidget {
             slivers: [
               const SliverPadding(
                 padding: EdgeInsets.fromLTRB(20, 24, 20, 16),
-                sliver: SliverToBoxAdapter(child: AlarmsHeader()),
+                sliver: SliverToBoxAdapter(
+                  child: AlarmsHeader(action: SettingsAction()),
+                ),
               ),
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 sliver: SliverToBoxAdapter(
-                  child: AlarmNextCard(
-                    alarm: nextAlarm?.key,
-                    occurrence: nextAlarm?.value,
-                    scheduleText: nextAlarm == null
+                  child: NextAlarmCard(
+                    time: nextAlarm?.key.time,
+                    name: nextAlarm?.key.name,
+                    dateLabel: nextAlarm == null
+                        ? null
+                        : MaterialLocalizations.of(context)
+                              .formatMediumDate(nextAlarm.value),
+                    scheduleLabel: nextAlarm == null
                         ? null
                         : _formatSchedule(context, nextAlarm.key),
                   ),
@@ -90,6 +100,7 @@ class AlarmsScreen extends StatelessWidget {
                         onTap: () => context.push('/alarms/${alarm.id}/edit'),
                         onEnabledChanged: (enabled) =>
                             _toggleAlarm(context, alarm, enabled),
+                        onDelete: () => _confirmDeleteAlarm(context, alarm),
                       );
                     },
                   ),
@@ -114,11 +125,36 @@ class AlarmsScreen extends StatelessWidget {
   ) async {
     final controller = context.read<AlarmController>();
 
+    // The haptic fires as the toggle dispatches, so it registers
+    // without looking at the screen, gated by the master switch.
+    context.haptic(HapticFeedback.selectionClick);
+
     final success = await controller.update(alarm.copyWith(enabled: enabled));
 
     if (!success && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(controller.error ?? 'Could not update alarm.')),
+      );
+    }
+  }
+
+  /// Confirms deleting [alarm] and dispatches only when the
+  /// confirmation is given; the acknowledged delete removes the item
+  /// from the list.
+  Future<void> _confirmDeleteAlarm(BuildContext context, Alarm alarm) async {
+    final controller = context.read<AlarmController>();
+
+    final confirmed = await confirmDestructive(
+      context,
+      'alarm "${alarm.name}"',
+    );
+    if (!confirmed) return;
+
+    final success = await controller.delete(alarm.id);
+
+    if (!success && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(controller.error ?? 'Could not delete alarm.')),
       );
     }
   }

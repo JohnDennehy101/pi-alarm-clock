@@ -70,7 +70,7 @@ func newKasaTestAPI(t *testing.T, client *fakeKasaClient) (*app.KasaService, htt
 	return service, mux
 }
 
-func performKasaRequest(
+func performJSONRequest(
 	t *testing.T,
 	handler http.Handler,
 	method string,
@@ -93,7 +93,7 @@ func TestKasaAPIStatus(t *testing.T) {
 	_, handler := newKasaTestAPI(t, client)
 
 	// Before any discovery: not available, but the client exists.
-	rec := performKasaRequest(
+	rec := performJSONRequest(
 		t, handler, http.MethodGet, "/api/v1/devices/kasa", "",
 	)
 	if rec.Code != http.StatusOK {
@@ -111,14 +111,14 @@ func TestKasaAPIStatus(t *testing.T) {
 
 	// A failed discovery marks the service unavailable with the error.
 	client.discover = errors.New("network unreachable")
-	rec = performKasaRequest(
+	rec = performJSONRequest(
 		t, handler, http.MethodPost, "/api/v1/devices/kasa/connect", "",
 	)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("failed connect = %d, body %s", rec.Code, rec.Body)
 	}
 
-	rec = performKasaRequest(
+	rec = performJSONRequest(
 		t, handler, http.MethodGet, "/api/v1/devices/kasa", "",
 	)
 
@@ -139,7 +139,7 @@ func TestKasaAPIStatus(t *testing.T) {
 	// the error. Decode into a fresh variable: the error field is
 	// omitempty, so Unmarshal would not clear a stale one.
 	client.discover = nil
-	rec = performKasaRequest(
+	rec = performJSONRequest(
 		t, handler, http.MethodPost, "/api/v1/devices/kasa/connect", "",
 	)
 	if rec.Code != http.StatusOK {
@@ -171,7 +171,7 @@ func TestKasaAPIPlugs(t *testing.T) {
 		t.Fatalf("seed discovery failed: %v", err)
 	}
 
-	rec := performKasaRequest(t, handler, http.MethodGet, "/api/v1/devices/kasa/plugs", "")
+	rec := performJSONRequest(t, handler, http.MethodGet, "/api/v1/devices/kasa/plugs", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET plugs = %d, body %s", rec.Code, rec.Body)
 	}
@@ -196,7 +196,7 @@ func TestKasaAPIPlugs(t *testing.T) {
 
 	// With no discovery yet, the list is empty and not an error.
 	_, fresh := newKasaTestAPI(t, &fakeKasaClient{})
-	rec = performKasaRequest(t, fresh, http.MethodGet, "/api/v1/devices/kasa/plugs", "")
+	rec = performJSONRequest(t, fresh, http.MethodGet, "/api/v1/devices/kasa/plugs", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET empty plugs = %d, body %s", rec.Code, rec.Body)
 	}
@@ -218,7 +218,7 @@ func TestKasaAPISwitchOnOff(t *testing.T) {
 		t.Fatalf("seed discovery failed: %v", err)
 	}
 
-	rec := performKasaRequest(
+	rec := performJSONRequest(
 		t, handler, http.MethodPost, "/api/v1/devices/kasa/plugs/on",
 		`{"plugId":"plug-1"}`,
 	)
@@ -226,7 +226,7 @@ func TestKasaAPISwitchOnOff(t *testing.T) {
 		t.Fatalf("switch on = %d, body %s", rec.Code, rec.Body)
 	}
 
-	rec = performKasaRequest(
+	rec = performJSONRequest(
 		t, handler, http.MethodPost, "/api/v1/devices/kasa/plugs/off",
 		`{"plugId":"plug-1"}`,
 	)
@@ -259,7 +259,7 @@ func TestKasaAPISwitchUnknownPlug(t *testing.T) {
 		"/api/v1/devices/kasa/plugs/on",
 		"/api/v1/devices/kasa/plugs/off",
 	} {
-		rec := performKasaRequest(
+		rec := performJSONRequest(
 			t, handler, http.MethodPost, path, `{"plugId":"plug-404"}`,
 		)
 
@@ -277,7 +277,7 @@ func TestKasaAPISwitchUnknownPlug(t *testing.T) {
 	// A switch failure other than not-found surfaces as 503, like the
 	// Hue handlers report unreachable devices.
 	client.setError = errors.New("connection refused")
-	rec := performKasaRequest(
+	rec := performJSONRequest(
 		t, handler, http.MethodPost, "/api/v1/devices/kasa/plugs/on",
 		`{"plugId":"plug-1"}`,
 	)
@@ -286,7 +286,7 @@ func TestKasaAPISwitchUnknownPlug(t *testing.T) {
 	}
 
 	// An empty plug ID is a malformed request, not a missing plug.
-	rec = performKasaRequest(
+	rec = performJSONRequest(
 		t, handler, http.MethodPost, "/api/v1/devices/kasa/plugs/on",
 		`{"plugId":""}`,
 	)

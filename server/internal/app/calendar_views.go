@@ -14,8 +14,8 @@ func calendarPhase(now time.Time) float64 {
 	return float64(now.Unix() % 3600)
 }
 
-func (s *CalendarService) GridView(now time.Time) *display.CalendarView {
-	grid := s.gridData(now)
+func (s *CalendarService) GridView(calendarID string, now time.Time) *display.CalendarView {
+	grid := s.gridData(calendarID, now)
 
 	return &display.CalendarView{
 		Grid:  grid,
@@ -24,7 +24,7 @@ func (s *CalendarService) GridView(now time.Time) *display.CalendarView {
 	}
 }
 
-func (s *CalendarService) gridData(now time.Time) *display.CalendarGrid {
+func (s *CalendarService) gridData(calendarID string, now time.Time) *display.CalendarGrid {
 	grid := &display.CalendarGrid{
 		Year:  now.Year(),
 		Month: now.Month(),
@@ -36,9 +36,9 @@ func (s *CalendarService) gridData(now time.Time) *display.CalendarGrid {
 		grid.Style = resolved.GridStyle
 	}
 
-	if s.adventActive(now) && grid.Style != display.CalendarGridMonth {
+	if s.adventActive(calendarID, now) && grid.Style != display.CalendarGridMonth {
 		grid.Style = display.CalendarGridDoors
-	} else if !s.adventActive(now) && grid.Style == display.CalendarGridDoors {
+	} else if !s.adventActive(calendarID, now) && grid.Style == display.CalendarGridDoors {
 		grid.Style = display.CalendarGridMonth
 	}
 
@@ -46,10 +46,11 @@ func (s *CalendarService) gridData(now time.Time) *display.CalendarGrid {
 }
 
 func (s *CalendarService) CountdownView(
+	calendarID string,
 	now time.Time,
 	remaining time.Duration,
 ) *display.CalendarView {
-	grid := s.gridData(now)
+	grid := s.gridData(calendarID, now)
 
 	return &display.CalendarView{
 		Countdown: &display.CalendarCountdown{
@@ -63,17 +64,18 @@ func (s *CalendarService) CountdownView(
 
 func (s *CalendarService) RevealView(
 	ctx context.Context,
+	calendarID string,
 	now time.Time,
 	stage int,
 ) *display.CalendarView {
-	grid := s.gridData(now)
+	grid := s.gridData(calendarID, now)
 
 	reveal := &display.CalendarReveal{
 		Grid:  *grid,
 		Stage: stage,
 	}
 
-	if content, err := s.DayContent(ctx, now); err != nil {
+	if content, err := s.DayContent(ctx, calendarID, now); err != nil {
 		log.Printf("Calendar: loading reveal content: %v", err)
 	} else if content != nil {
 		reveal.Image = content.Image
@@ -90,9 +92,10 @@ func (s *CalendarService) RevealView(
 
 func (s *CalendarService) ContentView(
 	ctx context.Context,
+	calendarID string,
 	now time.Time,
 ) *display.CalendarView {
-	content, err := s.DayContent(ctx, now)
+	content, err := s.DayContent(ctx, calendarID, now)
 	if err != nil {
 		log.Printf("Calendar: loading day content: %v", err)
 		content = nil

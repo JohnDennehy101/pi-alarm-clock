@@ -1,11 +1,11 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/interfaces/alarm_api.dart';
 import 'package:pi_alarm_clock_mobile/features/alarms/domain/models/alarm.dart';
 
 import 'package:pi_alarm_clock_mobile/services/api/api_client.dart';
+import 'package:pi_alarm_clock_mobile/services/api/server_error_exception.dart';
 
 class AlarmApiService implements AlarmApi {
   AlarmApiService(this._apiClient);
@@ -54,7 +54,12 @@ class AlarmApiService implements AlarmApi {
   @override
   Future<void> deleteAlarm(String id) async {
     final response = await _apiClient.delete('/api/v1/alarms/$id');
-    _parseResponse(response);
+
+    // A successful delete answers 204 with no body, so there is
+    // nothing to parse.
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ServerErrorException.fromResponse(response);
+    }
   }
 
   Map<String, dynamic> _parseAlarmResponse(http.Response response) {
@@ -72,9 +77,7 @@ class AlarmApiService implements AlarmApi {
 
   Map<String, dynamic> _parseResponse(http.Response response) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HttpException(
-        'API request failed (${response.statusCode}): ${response.body}',
-      );
+      throw ServerErrorException.fromResponse(response);
     }
 
     final decoded = jsonDecode(response.body);

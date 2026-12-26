@@ -789,7 +789,7 @@ func TestTimelineCatalogResolveForCast(t *testing.T) {
 
 	// Opt-in is explicit: empty intro plays nothing, even when the
 	// catalog has a configured global intro.
-	timeline, err := catalog.ResolveForCast("bus-focus", "")
+	timeline, err := catalog.ResolveForCast("bus-focus", "", nil)
 	if err != nil {
 		t.Fatalf("ResolveForCast(no intro): %v", err)
 	}
@@ -803,7 +803,7 @@ func TestTimelineCatalogResolveForCast(t *testing.T) {
 	}
 
 	// A single view name works (the main case: weather first).
-	timeline, err = catalog.ResolveForCast("", "weather")
+	timeline, err = catalog.ResolveForCast("", "weather", nil)
 	if err != nil {
 		t.Fatalf("ResolveForCast(weather intro): %v", err)
 	}
@@ -814,7 +814,7 @@ func TestTimelineCatalogResolveForCast(t *testing.T) {
 	}
 
 	// A comma-separated list.
-	timeline, err = catalog.ResolveForCast("bus-focus", "weather,bus.map")
+	timeline, err = catalog.ResolveForCast("bus-focus", "weather,bus.map", nil)
 	if err != nil {
 		t.Fatalf("ResolveForCast(list intro): %v", err)
 	}
@@ -827,7 +827,7 @@ func TestTimelineCatalogResolveForCast(t *testing.T) {
 	}
 
 	// A preset name expands to that preset's order as the intro.
-	timeline, err = catalog.ResolveForCast("", "bus-focus")
+	timeline, err = catalog.ResolveForCast("", "bus-focus", nil)
 	if err != nil {
 		t.Fatalf("ResolveForCast(preset intro): %v", err)
 	}
@@ -838,7 +838,7 @@ func TestTimelineCatalogResolveForCast(t *testing.T) {
 	}
 
 	// Loop order still resolves alongside any intro expression.
-	timeline, err = catalog.ResolveForCast("interleaved", "weather")
+	timeline, err = catalog.ResolveForCast("interleaved", "weather", nil)
 	if err != nil {
 		t.Fatalf("ResolveForCast(interleaved): %v", err)
 	}
@@ -848,15 +848,15 @@ func TestTimelineCatalogResolveForCast(t *testing.T) {
 	}
 
 	// Unknown views reject the whole cast resolution.
-	if _, err := catalog.ResolveForCast("", "mup"); err == nil {
+	if _, err := catalog.ResolveForCast("", "mup", nil); err == nil {
 		t.Fatal("ResolveForCast(unknown intro view) = nil error")
 	}
 
-	if _, err := catalog.ResolveForCast("", "no-such-preset"); err == nil {
+	if _, err := catalog.ResolveForCast("", "no-such-preset", nil); err == nil {
 		t.Fatal("ResolveForCast(unknown intro preset) = nil error")
 	}
 
-	if _, err := catalog.ResolveForCast("no-such-preset", "weather"); err == nil {
+	if _, err := catalog.ResolveForCast("no-such-preset", "weather", nil); err == nil {
 		t.Fatal("ResolveForCast(unknown order) = nil error")
 	}
 
@@ -866,7 +866,7 @@ func TestTimelineCatalogResolveForCast(t *testing.T) {
 		longIntro += ",weather"
 	}
 
-	if _, err := catalog.ResolveForCast("", longIntro+",weather,eventually-more"); err == nil {
+	if _, err := catalog.ResolveForCast("", longIntro+",weather,eventually-more", nil); err == nil {
 		t.Fatal("ResolveForCast(over-long intro) = nil error")
 	}
 }
@@ -895,7 +895,7 @@ func TestBoardServiceResolveTimelineForCast(t *testing.T) {
 
 	// No intro requested: only the loop, even though the catalog
 	// configures a global intro.
-	timeline, err := board.ResolveTimelineForCast("", "")
+	timeline, err := board.ResolveTimelineForCast("", "", nil)
 	if err != nil {
 		t.Fatalf("ResolveTimelineForCast(empty): %v", err)
 	}
@@ -905,7 +905,7 @@ func TestBoardServiceResolveTimelineForCast(t *testing.T) {
 	}
 
 	// Opt-in intro from a single view name.
-	timeline, err = board.ResolveTimelineForCast("bus-focus", "weather")
+	timeline, err = board.ResolveTimelineForCast("bus-focus", "weather", nil)
 	if err != nil {
 		t.Fatalf("ResolveTimelineForCast(intro): %v", err)
 	}
@@ -927,7 +927,7 @@ func TestBoardServiceResolveTimelineForCast(t *testing.T) {
 		TimelinePath: "",
 	})
 
-	timeline, err = defaultBoard.ResolveTimelineForCast("", "")
+	timeline, err = defaultBoard.ResolveTimelineForCast("", "", nil)
 	if err != nil {
 		t.Fatalf("default ResolveTimelineForCast: %v", err)
 	}
@@ -936,7 +936,7 @@ func TestBoardServiceResolveTimelineForCast(t *testing.T) {
 		t.Fatalf("default cast timeline = %+v", timeline)
 	}
 
-	timeline, err = defaultBoard.ResolveTimelineForCast("", "weather")
+	timeline, err = defaultBoard.ResolveTimelineForCast("", "weather", nil)
 	if err != nil {
 		t.Fatalf("default ResolveTimelineForCast(intro): %v", err)
 	}
@@ -1045,7 +1045,7 @@ presets:
 func TestTimelineCatalogEntryExpressionOverrides(t *testing.T) {
 	catalog := DefaultTimelineCatalog()
 
-	timeline, err := catalog.ResolveForCast("weather:2m:30s,bus.map:45s:15s,weather:3m", "")
+	timeline, err := catalog.ResolveForCast("weather:2m:30s,bus.map:45s:15s,weather:3m", "", nil)
 	if err != nil {
 		t.Fatalf("ResolveForCast: %v", err)
 	}
@@ -1070,13 +1070,13 @@ func TestTimelineCatalogEntryExpressionOverrides(t *testing.T) {
 	}
 
 	// A single word that names a preset still expands to that preset.
-	presetTimeline, err := catalog.ResolveForCast("bus-focus", "")
+	presetTimeline, err := catalog.ResolveForCast("bus-focus", "", nil)
 	if err != nil || len(presetTimeline.Steps) != 4 {
 		t.Fatalf("ResolveForCast(bus-focus): %v, steps = %+v", err, presetTimeline.Steps)
 	}
 
 	// A single plain view name (not a preset) resolves to a one-view order.
-	single, err := catalog.ResolveForCast("weather", "")
+	single, err := catalog.ResolveForCast("weather", "", nil)
 	if err != nil || len(single.Steps) != 1 || single.Steps[0].Panel != display.PanelWeather {
 		t.Fatalf("ResolveForCast(weather): %v, steps = %+v", err, single.Steps)
 	}
@@ -1091,7 +1091,7 @@ func TestTimelineCatalogEntryExpressionOverrides(t *testing.T) {
 	}
 
 	for _, expr := range bad {
-		if _, err := catalog.ResolveForCast(expr, ""); err == nil {
+		if _, err := catalog.ResolveForCast(expr, "", nil); err == nil {
 			t.Errorf("ResolveForCast(%q) = nil error, want error", expr)
 		}
 	}
@@ -1100,7 +1100,7 @@ func TestTimelineCatalogEntryExpressionOverrides(t *testing.T) {
 func TestTimelineCatalogIntroExpressionOverrides(t *testing.T) {
 	catalog := DefaultTimelineCatalog()
 
-	timeline, err := catalog.ResolveForCast("bus.map", "weather:30s:10s,bus.progress")
+	timeline, err := catalog.ResolveForCast("bus.map", "weather:30s:10s,bus.progress", nil)
 	if err != nil {
 		t.Fatalf("ResolveForCast: %v", err)
 	}

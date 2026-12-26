@@ -15,12 +15,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
 
 const certValidity = 10 * 365 * 24 * time.Hour
 
-func EnsureServerCert(dataDir string) (certFile, keyFile, fingerprint string, err error) {
+func EnsureServerCert(dataDir, serverHostname string) (certFile, keyFile, fingerprint string, err error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return "", "", "", fmt.Errorf("creating data directory: %w", err)
 	}
@@ -43,7 +45,7 @@ func EnsureServerCert(dataDir string) (certFile, keyFile, fingerprint string, er
 		return "", "", "", errors.New("corrupt TLS state: certificate and key must both exist or neither")
 	}
 
-	if err := generateServerCert(certFile, keyFile); err != nil {
+	if err := generateServerCert(certFile, keyFile, serverHostname); err != nil {
 		return "", "", "", err
 	}
 
@@ -55,7 +57,7 @@ func EnsureServerCert(dataDir string) (certFile, keyFile, fingerprint string, er
 	return certFile, keyFile, fingerprint, nil
 }
 
-func generateServerCert(certFile, keyFile string) error {
+func generateServerCert(certFile, keyFile, serverHostname string) error {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return fmt.Errorf("generating TLS key: %w", err)
@@ -75,10 +77,7 @@ func generateServerCert(certFile, keyFile string) error {
 		NotAfter:    time.Now().Add(certValidity),
 		KeyUsage:    x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		DNSNames: []string{
-			"pi-alarm-clock.local",
-			"localhost",
-		},
+		DNSNames:    serverDNSNames(serverHostname),
 		IPAddresses: append(
 			localIPv4s(),
 			net.ParseIP("127.0.0.1"),
@@ -131,6 +130,33 @@ func fingerprintCertFile(certFile string) (string, error) {
 
 	sum := sha256.Sum256(cert.Raw)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+// serverDNSNames returns the certificate's DNS SANs: the fixed names plus
+// the server's own hostname in bare and .local forms. The phone app
+// connects to whatever hostname mDNS discovery reports, which is the bare
+// hostname on some devices and the .local form on others, so both are
+// covered whatever the machine is named.
+func serverDNSNames(serverHostname string) []string {
+	names := []string{"pi-alarm-clock.local", "localhost"}
+
+	hostname := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(serverHostname), "."))
+	if hostname == "" {
+		return names
+	}
+
+	candidates := []string{hostname}
+	if !strings.HasSuffix(hostname, ".local") {
+		candidates = append(candidates, hostname+".local")
+	}
+
+	for _, candidate := range candidates {
+		if !slices.Contains(names, candidate) {
+			names = append(names, candidate)
+		}
+	}
+
+	return names
 }
 
 func localIPv4s() []net.IP {

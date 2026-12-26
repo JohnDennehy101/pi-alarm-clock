@@ -6,8 +6,6 @@ import (
 	"log"
 	"math"
 	"time"
-
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/hue"
 )
 
 // Festive lighting: while the advent ceremony plays on the board, the
@@ -83,6 +81,11 @@ type festiveLightSnapshot struct {
 // the ceremony duration — one colour per calendar date, held statically —
 // then restores the prior state. Cancel the context to end early (the
 // restore still runs).
+//
+// The ceremony takes ownership of the lights for its whole run: a
+// wake-up ramp writing the same lights pauses its writes until the
+// ceremony restores their prior state and releases them, then resumes
+// where it left off.
 func (s *HueService) RunFestiveLighting(
 	ctx context.Context,
 	lightIDs []string,
@@ -102,11 +105,20 @@ func (s *HueService) RunFestiveLighting(
 		brightness = 100
 	}
 
+	release, err := s.acquireLights(ctx, lightIDs)
+	if err != nil {
+		return fmt.Errorf("waiting for Hue lights: %w", err)
+	}
+	defer release()
+
 	snaps, err := s.snapshotLights(ctx, lightIDs)
 	if err != nil {
 		return fmt.Errorf("snapshotting Hue lights: %w", err)
 	}
 
+	// Registered after the release so the restore runs first: the
+	// lights go back to their pre-ceremony state before a waiting ramp
+	// is allowed to write them again.
 	defer s.restoreLights(snaps)
 
 	colour := festiveColourForDay(day)
@@ -232,7 +244,7 @@ func clampKelvin(kelvin int) int {
 	return kelvin
 }
 
-func (s *HueService) connectedClient() (*hue.Client, error) {
+func (s *HueService) connectedClient() (hueBridge, error) {
 	s.mu.RLock()
 	client := s.client
 	available := s.available

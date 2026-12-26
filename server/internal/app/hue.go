@@ -20,11 +20,39 @@ type HueStatus struct {
 	Error     string `json:"error,omitempty"`
 }
 
+// hueBridge is the bridge behaviour the service drives. *hue.Client
+// satisfies it in production; tests inject a fake so the lighting
+// sequences (wake-up ramp, festive ceremony) run without hardware.
+type hueBridge interface {
+	IP() string
+	GetLights(ctx context.Context) (map[string]openhue.LightGet, error)
+	SetBrightness(ctx context.Context, brightness int) error
+	TurnOn(ctx context.Context) error
+	TurnOff(ctx context.Context) error
+	SetLightPower(ctx context.Context, lightID string, on bool) error
+	SetLightBrightness(ctx context.Context, lightID string, brightness int) error
+	SetLightColourTemperature(
+		ctx context.Context,
+		lightID string,
+		temperature int,
+	) error
+	SetLightColourXY(
+		ctx context.Context,
+		lightID string,
+		x, y float64,
+		brightness int,
+	) error
+}
+
 type HueService struct {
 	mu sync.RWMutex
 
 	apiKey string
-	client *hue.Client
+	client hueBridge
+
+	// arbiter serialises light ownership between the wake-up ramp and
+	// the festive ceremony; immutable once constructed.
+	arbiter *lightArbiter
 
 	available bool
 	lastError string
@@ -32,8 +60,41 @@ type HueService struct {
 
 func NewHueService(apiKey string) *HueService {
 	return &HueService{
-		apiKey: apiKey,
+		apiKey:  apiKey,
+		arbiter: newLightArbiter(),
 	}
+}
+
+// acquireLights takes ownership of the lights through the arbiter,
+// blocking while another writer (the wake-up ramp or the festive
+// ceremony) holds any of them. A service built without an arbiter -
+// tests that drive the bridge directly - skips arbitration.
+func (s *HueService) acquireLights(
+	ctx context.Context,
+	lightIDs []string,
+) (func(), error) {
+	if s.arbiter == nil {
+		return func() {}, nil
+	}
+
+	return s.arbiter.acquire(ctx, lightIDs)
+}
+
+// guardLights runs one write phase while owning the lights, so a phase
+// pauses for as long as the festive ceremony holds them and resumes
+// where it left off once they are released.
+func (s *HueService) guardLights(
+	ctx context.Context,
+	lightIDs []string,
+	write func() error,
+) error {
+	release, err := s.acquireLights(ctx, lightIDs)
+	if err != nil {
+		return fmt.Errorf("waiting for Hue lights: %w", err)
+	}
+	defer release()
+
+	return write()
 }
 
 func (s *HueService) Connect(ctx context.Context) error {
@@ -156,15 +217,34 @@ func (s *HueService) RunWakeUpLighting(
 		targetColourTemperature = dawnDefaultTargetColourTemperature
 	}
 
-	if err := s.SetLightsPower(ctx, settings.LightIDs, false); err != nil {
-		return fmt.Errorf("turning off Hue lights: %w", err)
-	}
+	// Each write phase runs under the arbiter's ownership of the lights:
+	// while the festive ceremony holds them the phase waits, then
+	// resumes where it paused once the ceremony releases them.
+	var colourLights, unsupported []string
 
-	colourLights, unsupported := s.applyColourTemperature(
-		ctx,
-		settings.LightIDs,
-		dawnStartColourTemperature,
-	)
+	if err := s.guardLights(ctx, settings.LightIDs, func() error {
+		if err := s.SetLightsPower(ctx, settings.LightIDs, false); err != nil {
+			return fmt.Errorf("turning off Hue lights: %w", err)
+		}
+
+		colourLights, unsupported = s.applyColourTemperature(
+			ctx,
+			settings.LightIDs,
+			dawnStartColourTemperature,
+		)
+
+		if err := s.SetLightsBrightness(
+			ctx,
+			settings.LightIDs,
+			settings.StartBrightness,
+		); err != nil {
+			return fmt.Errorf("setting starting brightness: %w", err)
+		}
+
+		return nil
+	}); err != nil {
+		return err
+	}
 
 	if len(unsupported) > 0 {
 		log.Printf(
@@ -173,32 +253,30 @@ func (s *HueService) RunWakeUpLighting(
 		)
 	}
 
-	if err := s.SetLightsBrightness(
-		ctx,
-		settings.LightIDs,
-		settings.StartBrightness,
-	); err != nil {
-		return fmt.Errorf("setting starting brightness: %w", err)
-	}
-
 	if !settings.GradualBrightness {
-		if _, failed := s.applyColourTemperature(
-			ctx,
-			colourLights,
-			targetColourTemperature,
-		); len(failed) > 0 {
-			log.Printf(
-				"Hue wake-up lighting: failed to set target colour for lights %s",
-				strings.Join(failed, ", "),
-			)
-		}
+		if err := s.guardLights(ctx, settings.LightIDs, func() error {
+			if _, failed := s.applyColourTemperature(
+				ctx,
+				colourLights,
+				targetColourTemperature,
+			); len(failed) > 0 {
+				log.Printf(
+					"Hue wake-up lighting: failed to set target colour for lights %s",
+					strings.Join(failed, ", "),
+				)
+			}
 
-		if err := s.SetLightsBrightness(
-			ctx,
-			settings.LightIDs,
-			settings.Brightness,
-		); err != nil {
-			return fmt.Errorf("setting target brightness: %w", err)
+			if err := s.SetLightsBrightness(
+				ctx,
+				settings.LightIDs,
+				settings.Brightness,
+			); err != nil {
+				return fmt.Errorf("setting target brightness: %w", err)
+			}
+
+			return nil
+		}); err != nil {
+			return err
 		}
 
 		return nil
@@ -227,31 +305,37 @@ func (s *HueService) RunWakeUpLighting(
 		brightness := settings.StartBrightness +
 			(settings.Brightness-settings.StartBrightness)*step/steps
 
-		if err := s.SetLightsBrightness(
-			ctx,
-			settings.LightIDs,
-			brightness,
-		); err != nil {
-			return fmt.Errorf(
-				"setting Hue brightness to %d%%: %w",
-				brightness,
-				err,
-			)
-		}
-
 		colourTemperature := dawnStartColourTemperature +
 			(targetColourTemperature-dawnStartColourTemperature)*step/steps
 
-		if _, failed := s.applyColourTemperature(
-			ctx,
-			colourLights,
-			colourTemperature,
-		); len(failed) > 0 {
-			log.Printf(
-				"Hue wake-up lighting: failed to set colour temperature to %dK for lights %s",
+		if err := s.guardLights(ctx, settings.LightIDs, func() error {
+			if err := s.SetLightsBrightness(
+				ctx,
+				settings.LightIDs,
+				brightness,
+			); err != nil {
+				return fmt.Errorf(
+					"setting Hue brightness to %d%%: %w",
+					brightness,
+					err,
+				)
+			}
+
+			if _, failed := s.applyColourTemperature(
+				ctx,
+				colourLights,
 				colourTemperature,
-				strings.Join(failed, ", "),
-			)
+			); len(failed) > 0 {
+				log.Printf(
+					"Hue wake-up lighting: failed to set colour temperature to %dK for lights %s",
+					colourTemperature,
+					strings.Join(failed, ", "),
+				)
+			}
+
+			return nil
+		}); err != nil {
+			return err
 		}
 	}
 

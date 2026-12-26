@@ -32,7 +32,7 @@ func TestTimelineWalkAlarmBoardSession(t *testing.T) {
 		t.Fatalf("preset: %v", err)
 	}
 
-	timeline, err := catalog.ResolveForCast("morning-commute", "weather:10m")
+	timeline, err := catalog.ResolveForCast("morning-commute", "weather:10m", nil)
 	if err != nil {
 		t.Fatalf("ResolveForCast: %v", err)
 	}

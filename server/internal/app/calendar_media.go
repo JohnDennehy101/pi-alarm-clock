@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"image"
-	"image/color"
 	"image/jpeg"
 	"os"
 	"path/filepath"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
-	"golang.org/x/image/draw"
 )
 
 const (
@@ -24,26 +22,19 @@ const (
 	mediaCacheMaxAge = 30 * 24 * time.Hour
 )
 
-// normalisedImage returns the advent image decoded as a 1280x720
+// normalisedImage returns the media file decoded as a 1280x720
 // contain-fit (letterboxed) JPEG, converting once per file version into a
 // disk cache.
-func (s *CalendarService) normalisedImage(name string) (image.Image, error) {
+func (s *CalendarService) normalisedImage(path string) (image.Image, error) {
 	s.mediaMu.Lock()
 	defer s.mediaMu.Unlock()
 
-	resolved, err := s.resolve()
+	info, err := os.Stat(path)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("media image %q: %w", path, err)
 	}
 
-	source := filepath.Join(resolved.AdventDir, name)
-
-	info, err := os.Stat(source)
-	if err != nil {
-		return nil, fmt.Errorf("advent image %q: %w", name, err)
-	}
-
-	key := mediaCacheKey(name, info)
+	key := mediaCacheKey(path, info)
 
 	cached, ok := s.mediaByID[key]
 	if ok && cached.modTime == info.ModTime() && cached.size == info.Size() {
@@ -59,7 +50,7 @@ func (s *CalendarService) normalisedImage(name string) (image.Image, error) {
 	target := filepath.Join(s.cacheDir, key)
 
 	if _, err := os.Stat(target); err != nil {
-		if err := normaliseAdventImage(source, target); err != nil {
+		if err := normaliseMediaFile(path, target); err != nil {
 			return nil, err
 		}
 	}
@@ -130,13 +121,13 @@ func sanitizeCacheName(name string) string {
 	return b.String()
 }
 
-func normaliseAdventImage(source, target string) error {
+func normaliseMediaFile(source, target string) error {
 	img, err := decodeImageFile(source)
 	if err != nil {
 		return fmt.Errorf("decoding %s: %w", source, err)
 	}
 
-	normalised := containFit(img, display.BoardWidth, display.BoardHeight)
+	normalised := display.ContainFit(img, display.BoardWidth, display.BoardHeight)
 
 	tmp := target + ".tmp"
 
@@ -159,57 +150,4 @@ func normaliseAdventImage(source, target string) error {
 	}
 
 	return os.Rename(tmp, target)
-}
-
-// containFit scales src to fit entirely inside width x height, centred on a
-// board-dark canvas. Unlike a cover crop, no part of the source image is
-// lost: off-aspect sources letterbox instead.
-func containFit(src image.Image, width, height int) image.Image {
-	if src == nil {
-		return nil
-	}
-
-	dst := image.NewRGBA(image.Rect(0, 0, width, height))
-	draw.Draw(
-		dst,
-		dst.Bounds(),
-		image.NewUniform(color.RGBA{R: 13, G: 15, B: 20, A: 255}),
-		image.Point{},
-		draw.Src,
-	)
-
-	srcBounds := src.Bounds()
-	srcW := srcBounds.Dx()
-	srcH := srcBounds.Dy()
-
-	if srcW <= 0 || srcH <= 0 {
-		return dst
-	}
-
-	scale := float64(width) / float64(srcW)
-	if float64(height)/float64(srcH) < scale {
-		scale = float64(height) / float64(srcH)
-	}
-
-	dstW := int(float64(srcW)*scale + 0.5)
-	dstH := int(float64(srcH)*scale + 0.5)
-
-	if dstW < 1 {
-		dstW = 1
-	}
-
-	if dstH < 1 {
-		dstH = 1
-	}
-
-	dstRect := image.Rect(
-		(width-dstW)/2,
-		(height-dstH)/2,
-		(width-dstW)/2+dstW,
-		(height-dstH)/2+dstH,
-	)
-
-	draw.ApproxBiLinear.Scale(dst, dstRect, src, srcBounds, draw.Over, nil)
-
-	return dst
 }

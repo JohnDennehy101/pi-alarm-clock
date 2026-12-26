@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
+import 'package:http_parser/http_parser.dart';
 import 'package:pi_alarm_clock_mobile/services/api/server_not_verified_exception.dart';
 import 'package:pi_alarm_clock_mobile/services/device_discovery/discovered_device.dart';
 part 'tls/server_identity.dart';
@@ -312,12 +313,15 @@ class ApiClient {
   Future<http.Response> _send(
     Future<http.Response> Function() attempt,
     _Handshake handshake,
-    int generation,
-  ) async {
+    int generation, {
+    Duration? timeout,
+  }) async {
     await _init();
 
+    final requestTimeout = timeout ?? _requestTimeout;
+
     try {
-      return await attempt().timeout(_requestTimeout);
+      return await attempt().timeout(requestTimeout);
     } catch (e) {
       if (handshake.invalidCertificate) {
         final reason =
@@ -390,7 +394,7 @@ class ApiClient {
       }
 
       try {
-        return await attempt().timeout(_requestTimeout);
+        return await attempt().timeout(requestTimeout);
       } catch (_) {
         if (handshake.invalidCertificate ||
             handshake.presentedFingerprint != null) {
@@ -433,7 +437,7 @@ class ApiClient {
     return Uri.parse(baseUrl).resolveUri(path);
   }
 
-  Future<http.Response> get(String endpoint) async {
+  Future<http.Response> get(String endpoint, {Duration? timeout}) async {
     final baseUrl = _serverBaseUrl;
 
     if (baseUrl == null) {
@@ -459,13 +463,18 @@ class ApiClient {
         },
         handshake,
         generation,
+        timeout: timeout,
       );
     } finally {
       client.close();
     }
   }
 
-  Future<http.Response> post(String endpoint, Map<String, dynamic> body) async {
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Duration? timeout,
+  }) async {
     final baseUrl = _serverBaseUrl;
 
     if (baseUrl == null) {
@@ -495,13 +504,73 @@ class ApiClient {
         },
         handshake,
         generation,
+        timeout: timeout,
       );
     } finally {
       client.close();
     }
   }
 
-  Future<http.Response> put(String endpoint, Map<String, dynamic> body) async {
+  /// Posts a multipart request carrying one file part, the shape the
+  /// media upload endpoint expects. The part's content type is passed
+  /// through; the server sniffs the bytes regardless.
+  Future<http.Response> postMultipartFile(
+    String endpoint, {
+    required String fileField,
+    required String filename,
+    required String contentType,
+    required List<int> bytes,
+    Duration? timeout,
+  }) async {
+    final baseUrl = _serverBaseUrl;
+
+    if (baseUrl == null) {
+      throw StateError('serverBaseUrl not set. Call setServerBaseUrl() first.');
+    }
+
+    final uri = _buildRequestUri(baseUrl, endpoint);
+    final identity = _ServerIdentity.fromUri(uri);
+    final generation = _pairingGeneration;
+
+    final handshake = _Handshake(identity);
+    final client = IOClient(_createPinnedClient(handshake));
+
+    try {
+      return await _send(
+        () async {
+          final token = await storage.read(key: _tokenKey);
+          final request = http.MultipartRequest('POST', uri)
+            ..files.add(
+              http.MultipartFile.fromBytes(
+                fileField,
+                bytes,
+                filename: filename,
+                contentType: MediaType.parse(contentType),
+              ),
+            );
+
+          if (token != null) {
+            request.headers['Authorization'] = 'Bearer $token';
+          }
+
+          final streamed = await client.send(request);
+
+          return http.Response.fromStream(streamed);
+        },
+        handshake,
+        generation,
+        timeout: timeout,
+      );
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<http.Response> put(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Duration? timeout,
+  }) async {
     final baseUrl = _serverBaseUrl;
 
     if (baseUrl == null) {
@@ -531,13 +600,14 @@ class ApiClient {
         },
         handshake,
         generation,
+        timeout: timeout,
       );
     } finally {
       client.close();
     }
   }
 
-  Future<http.Response> delete(String endpoint) async {
+  Future<http.Response> delete(String endpoint, {Duration? timeout}) async {
     final baseUrl = _serverBaseUrl;
 
     if (baseUrl == null) {
@@ -563,6 +633,7 @@ class ApiClient {
         },
         handshake,
         generation,
+        timeout: timeout,
       );
     } finally {
       client.close();
@@ -587,8 +658,19 @@ class ApiClient {
 
   static const _deviceIdKey = 'device_id';
 
+  /// Records the id the pairing flow assigned this device, so the
+  /// app can identify and revoke its own device entry.
+  Future<void> saveDeviceId(String deviceId) async {
+    await storage.write(key: _deviceIdKey, value: deviceId);
+  }
+
+  /// The id the pairing flow assigned this device, or null when it
+  /// has not been recorded (for example, paired before the app
+  /// started recording device ids).
+  Future<String?> readDeviceId() => storage.read(key: _deviceIdKey);
+
   Future<void> logout() async {
-    final deviceId = await storage.read(key: _deviceIdKey);
+    final deviceId = await readDeviceId();
 
     try {
       if (deviceId != null && _serverBaseUrl != null) {

@@ -274,6 +274,15 @@ func (c *Client) SetVolume(
 	)
 }
 
+func (c *Client) GetVolume(ctx context.Context) (int, error) {
+	volume, err := c.rendering.GetVolumeCtx(ctx, instanceID, channel)
+	if err != nil {
+		return 0, fmt.Errorf("getting volume: %w", err)
+	}
+
+	return int(volume), nil
+}
+
 func (c *Client) Stop(ctx context.Context) error {
 	if err := c.avTransport.StopCtx(ctx, instanceID); err != nil {
 		return fmt.Errorf("stopping playback: %w", err)

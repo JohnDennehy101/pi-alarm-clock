@@ -199,6 +199,18 @@ func Connect(ctx context.Context, device Device) (*Client, error) {
 	return &Client{app: app}, nil
 }
 
+// boardFramePlaybackDuration is how long one frame queue item plays
+// before REPEAT_ALL restarts it. The repeat keeps the media session
+// PLAYING between frame refreshes, so the device's backdrop timer
+// never arms even if a refresh is late.
+const boardFramePlaybackDuration = time.Minute
+
+// LoadImage loads a board frame as a repeating slideshow-queue item
+// rather than a plain media LOAD. The Default Media Receiver parks
+// plain image LOADs in a PAUSED media session, which lets the device's
+// backdrop timer arm and drop the board mid-window; a repeating queue
+// item reports PLAYING, so the receiver holds the frame for the whole
+// display window. Board frames are PNGs rendered by the board service.
 func (c *Client) LoadImage(ctx context.Context, uri string) error {
 	if uri == "" {
 		return fmt.Errorf("image URI cannot be empty")
@@ -208,7 +220,7 @@ func (c *Client) LoadImage(ctx context.Context, uri string) error {
 		return ctx.Err()
 	}
 
-	if err := c.app.Load(uri, 0, "", false, true, false); err != nil {
+	if err := c.app.QueueLoadURL(uri, "image/png", boardFramePlaybackDuration); err != nil {
 		return fmt.Errorf("loading image on Chromecast: %w", err)
 	}
 

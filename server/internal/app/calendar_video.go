@@ -168,11 +168,31 @@ func NewStoryboardEncoder() StoryboardEncoder {
 // for tests.
 var newStoryboardEncoder = NewStoryboardEncoder
 
-// prewarmEncodeTimeout bounds one background prewarm encode - including its
-// wait for the prewarm gate - so a hung encode cannot block the queue
-// forever. Generous versus the slowest clip (minutes on the Pi) but short
-// enough to reclaim the gate well inside the prewarm tick interval.
+// prewarmEncodeTimeout bounds one background encode - prewarm or
+// workbench render, including the wait for the prewarm gate - so a hung
+// encode cannot block the queue forever. Generous versus the slowest
+// clip (minutes on the Pi) but short enough to reclaim the gate well
+// inside the prewarm tick interval.
 const prewarmEncodeTimeout = 30 * time.Minute
+
+// videoEncodeClaim is a cache key already claimed in the video store's
+// single-flight set (see StartPreviewVideoRender): the render pipeline
+// encodes against the claimed key and reports through the claim's
+// completion callback instead of claiming the key itself. release hands
+// the key back when no encode ran.
+type videoEncodeClaim struct {
+	key     string
+	done    func(success bool)
+	release func()
+}
+
+// releaseClaim hands a claim back without encoding: no encode ran, so
+// the failure count must not move.
+func releaseClaim(claim *videoEncodeClaim) {
+	if claim != nil {
+		claim.release()
+	}
+}
 
 // videoStore caches encoded clips and single-flights encodes per cache key,
 // with a single global encode lock because the target hardware runs one
@@ -213,6 +233,34 @@ func (v *videoStore) encoderInstance() (StoryboardEncoder, error) {
 	}
 
 	return v.encoder, nil
+}
+
+// claimedEncoder resolves the encode's completion callback: a claim
+// whose key matches the clip being encoded is consumed, so the encode
+// reports through the callback that reserved the slot. A claim for a
+// different key — the calendar's inputs changed while the encode waited
+// for the gate — is released and the resolved key claimed fresh.
+func (v *videoStore) claimedEncoder(claim *videoEncodeClaim, key string) (func(success bool), error) {
+	if claim != nil && claim.key == key {
+		return claim.done, nil
+	}
+
+	if claim != nil {
+		claim.release()
+	}
+
+	return v.beginEncode(key)
+}
+
+// releaseEncode hands a claimed key back without encoding. Unlike
+// beginEncode's success callback, the consecutive-failure count does
+// not move: only real encode outcomes count toward the failure
+// threshold.
+func (v *videoStore) releaseEncode(key string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	delete(v.encoding, key)
 }
 
 func (v *videoStore) beginEncode(key string) (func(success bool), error) {
@@ -256,6 +304,17 @@ func (v *videoStore) beginEncode(key string) (func(success bool), error) {
 	}, nil
 }
 
+// encodeState reports the store's encode state for a key: inFlight is
+// true while the key is claimed in the single-flight set, and the
+// failure state (consecutive failures, and the disabled latch) explains
+// why a clip that is neither cached nor encoding will not appear.
+func (v *videoStore) encodeState(key string) (inFlight bool, failures int, unavailable bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	return v.encoding[key], v.failures, v.unavailable
+}
+
 // acquirePrewarmSlot blocks until this background encode may run or the
 // context ends.
 func (v *videoStore) acquirePrewarmSlot(ctx context.Context) error {
@@ -278,7 +337,7 @@ func (b *BoardService) BoardVideoURLForTimeline(
 	ctx context.Context,
 	req BoardRenderRequest,
 ) (string, error) {
-	return b.boardVideoURLForTimeline(ctx, req, false)
+	return b.boardVideoURLForTimeline(ctx, req, false, nil)
 }
 
 // PrewarmVideoForTimeline starts a background encode of today's video slots
@@ -302,7 +361,7 @@ func (b *BoardService) PrewarmVideoForTimeline(ctx context.Context, req BoardRen
 
 		defer b.video.releasePrewarmSlot()
 
-		if _, err := b.boardVideoURLForTimeline(prewarmCtx, req, true); err != nil {
+		if _, err := b.boardVideoURLForTimeline(prewarmCtx, req, true, nil); err != nil {
 			log.Printf("Calendar: prewarming board video: %v", err)
 		}
 	}()
@@ -314,9 +373,12 @@ func (b *BoardService) boardVideoURLForTimeline(
 	ctx context.Context,
 	req BoardRenderRequest,
 	background bool,
+	claim *videoEncodeClaim,
 ) (string, error) {
 	state, err := b.loadRenderState(req.Timeline)
 	if err != nil {
+		releaseClaim(claim)
+
 		return "", err
 	}
 
@@ -325,6 +387,8 @@ func (b *BoardService) boardVideoURLForTimeline(
 
 	slot := state.timeline.At(sessionStart, renderTime)
 	if slot.Kind != StepKindVideo {
+		releaseClaim(claim)
+
 		return "", fmt.Errorf(
 			"timeline slot %s at %s is not a video step",
 			slot.Panel,
@@ -339,6 +403,8 @@ func (b *BoardService) boardVideoURLForTimeline(
 	stepStart := renderTime.Add(-state.timeline.StepElapsed(sessionStart, renderTime, slot))
 
 	if err := ctx.Err(); err != nil {
+		releaseClaim(claim)
+
 		return "", err
 	}
 
@@ -346,22 +412,33 @@ func (b *BoardService) boardVideoURLForTimeline(
 
 	clip, err := storyboardForSlot(slot, duration)
 	if err != nil {
+		releaseClaim(claim)
+
 		return "", err
 	}
 
 	if b.calendar == nil {
+		releaseClaim(claim)
+
 		return "", fmt.Errorf("calendar service is not configured")
 	}
 
-	// Resolve the day content first: the first request of a date creates
-	// the ledger assignment, and the cache key must include it so the clip
-	// and its key agree.
-	if _, err := b.calendar.DayContent(ctx, stepStart); err != nil {
+	// Resolve the day content first: the recording variant writes the
+	// day's draw so the cache key and the clip agree, while a preview
+	// resolves transiently and records nothing. An empty reference
+	// resolves no content.
+	if req.Preview {
+		if _, err := b.calendar.DayContentTransient(req.CalendarID, stepStart); err != nil {
+			log.Printf("Calendar: resolving preview day content: %v", err)
+		}
+	} else if _, err := b.calendar.DayContent(ctx, req.CalendarID, stepStart); err != nil {
 		log.Printf("Calendar: resolving day content for video cache key: %v", err)
 	}
 
-	key, err := b.videoCacheKey(state, slot, clip, stepStart)
+	key, err := b.videoCacheKey(state, slot, clip, stepStart, req.CalendarID, req.Preview)
 	if err != nil {
+		releaseClaim(claim)
+
 		return "", err
 	}
 
@@ -369,10 +446,14 @@ func (b *BoardService) boardVideoURLForTimeline(
 	target := filepath.Join(videoDir, key+".mp4")
 
 	if _, err := os.Stat(target); err == nil {
+		releaseClaim(claim)
+
 		return videoURL(state.baseURL, key), nil
 	}
 
-	if background {
+	// A claim already holds the single-flight slot for its key, so the
+	// .tmp back-off below only guards unclaimed background encodes.
+	if background && claim == nil {
 		// A fresh .tmp means an encode is in flight (the in-memory
 		// single-flight map normally catches this first). An old .tmp is
 		// a corpse from a killed encode (container restart mid-write):
@@ -386,15 +467,17 @@ func (b *BoardService) boardVideoURLForTimeline(
 
 	encoder, err := b.video.encoderInstance()
 	if err != nil {
+		releaseClaim(claim)
+
 		return "", err
 	}
 
-	done, err := b.video.beginEncode(key)
+	done, err := b.video.claimedEncoder(claim, key)
 	if err != nil {
 		return "", err
 	}
 
-	render, renderErr := b.storyboardRender(ctx, state, stepStart, slot)
+	render, renderErr := b.storyboardRender(ctx, state, stepStart, slot, req.CalendarID, req.Preview)
 	if renderErr != nil {
 		done(true)
 
@@ -426,11 +509,14 @@ func videoURL(baseURL, key string) string {
 }
 
 // videoCacheKeyForRequest resolves the cache key a render request would
-// use, for tests and introspection.
+// use, for tests and introspection. A preview request resolves the day
+// content transiently, so computing the key records nothing.
 func (b *BoardService) videoCacheKeyForRequest(
 	ctx context.Context,
 	timeline *Timeline,
+	calendarID string,
 	at time.Time,
+	preview bool,
 ) (string, error) {
 	state, err := b.loadTimelineState(timeline)
 	if err != nil {
@@ -443,7 +529,11 @@ func (b *BoardService) videoCacheKeyForRequest(
 
 	stepStart := renderTime.Add(-state.timeline.StepElapsed(sessionStart, renderTime, slot))
 
-	if _, err := b.calendar.DayContent(ctx, stepStart); err != nil {
+	if preview {
+		if _, err := b.calendar.DayContentTransient(calendarID, stepStart); err != nil {
+			log.Printf("Calendar: resolving preview day content: %v", err)
+		}
+	} else if _, err := b.calendar.DayContent(ctx, calendarID, stepStart); err != nil {
 		log.Printf("Calendar: resolving day content for video cache key: %v", err)
 	}
 
@@ -452,37 +542,46 @@ func (b *BoardService) videoCacheKeyForRequest(
 		return "", err
 	}
 
-	return b.videoCacheKey(state, slot, clip, stepStart)
+	return b.videoCacheKey(state, slot, clip, stepStart, calendarID, preview)
 }
 
 // videoCacheKey identifies one clip: the step's start moment (the clip's
-// frames carry that clock), the panel, and the content/theme/recipe inputs.
+// frames carry that clock), the panel, the addressed calendar, and the
+// content/theme/recipe inputs. A preview clip's key carries a preview
+// marker, keeping workbench clips in their own namespace: an alarm
+// cast's key never carries the marker, so a cast never reuses or plays
+// a preview clip.
 func (b *BoardService) videoCacheKey(
 	state boardRenderState,
 	slot BoardSlot,
 	clip *StoryboardClip,
 	stepStart time.Time,
+	calendarID string,
+	preview bool,
 ) (string, error) {
-	resolved, err := b.calendar.resolve()
-	if err != nil {
-		return "", err
-	}
-
 	date := stepStart.Format("2006-01-02")
 
-	content := ""
-	if entry, ok := resolved.Entries[date]; ok {
-		content = entry.Image + "|" + entry.Message
-	} else if name, ok := b.calendar.assignmentFor(date); ok {
-		content = name
+	// The day content was resolved just before this key is computed —
+	// recorded for the cast, transient for the preview — so the content
+	// read reflects the clip.
+	var content string
+
+	if preview {
+		content = b.calendar.contentKeyTransientFor(calendarID, date)
+	} else {
+		content = b.calendar.contentKeyFor(calendarID, date)
 	}
 
-	grid := b.calendar.gridData(stepStart)
+	grid := b.calendar.gridData(calendarID, stepStart)
 	theme := b.calendar.themeFor(stepStart)
 
+	// The calendar is part of the key even when two calendars resolve
+	// identical content: a clip encoded for one calendar is never reused
+	// by another.
 	summary := fmt.Sprintf(
-		"%s|%d|%d-%d-%d|%d|%02x%02x%02x|%d|%s|%s|%s|%d",
+		"%s|%s|%d|%d-%d-%d|%d|%02x%02x%02x|%d|%s|%s|%s|%d",
 		slot.Panel.String(),
+		calendarID,
 		clip.FPS,
 		grid.Year,
 		grid.Month,
@@ -501,12 +600,18 @@ func (b *BoardService) videoCacheKey(
 	hash := fnv.New64a()
 	hash.Write([]byte(summary))
 
-	return fmt.Sprintf(
+	key := fmt.Sprintf(
 		"%s-%s-%s",
 		stepStart.Format("2006-01-02-150405"),
 		slot.Panel,
 		strconv.FormatUint(hash.Sum64(), 16),
-	), nil
+	)
+
+	if preview {
+		key = "preview-" + key
+	}
+
+	return key, nil
 }
 
 // storyboardRender builds per-frame CalendarViews from cached day data and
@@ -518,8 +623,10 @@ func (b *BoardService) storyboardRender(
 	state boardRenderState,
 	stepStart time.Time,
 	slot BoardSlot,
+	calendarID string,
+	preview bool,
 ) (func(FrameSpec) ([]byte, error), error) {
-	grid := b.calendar.gridData(stepStart)
+	grid := b.calendar.gridData(calendarID, stepStart)
 	theme := b.calendar.themeFor(stepStart)
 
 	var (
@@ -528,7 +635,18 @@ func (b *BoardService) storyboardRender(
 		message  string
 	)
 
-	if content, err := b.calendar.DayContent(ctx, stepStart); err != nil {
+	var (
+		content *DayContent
+		err     error
+	)
+
+	if preview {
+		content, err = b.calendar.DayContentTransient(calendarID, stepStart)
+	} else {
+		content, err = b.calendar.DayContent(ctx, calendarID, stepStart)
+	}
+
+	if err != nil {
 		log.Printf("Calendar: loading storyboard day content: %v", err)
 	} else if content != nil {
 		dayImage = content.Image

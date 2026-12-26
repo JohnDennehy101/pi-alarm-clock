@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
@@ -250,19 +251,26 @@ type BoardService struct {
 	renderer   *display.BoardRenderer
 	boardsRoot string
 	baseURL    string
-	calendar   *CalendarService
-	video      *videoStore
+	// previewBaseURL is the media server's base URL without a path
+	// suffix; preview URLs for the single-panel render endpoint are
+	// built from it.
+	previewBaseURL string
+	calendar       *CalendarService
+	video          *videoStore
 
 	timetable    *bus.Timetable
 	realtime     *BusRealtimeService
+	stopNumber   string
 	timeline     *Timeline
 	catalog      *TimelineCatalog
 	timelinePath string
+	presets      *database.BoardPresetRepository
 }
 
 type BoardProvider interface {
 	ResolveTimeline(order string) (*Timeline, error)
-	ResolveTimelineForCast(order, intro string) (*Timeline, error)
+	ResolveTimelineForCast(order, intro string, introDuration *time.Duration) (*Timeline, error)
+	ResolvePresetTimelineForCast(preset, intro string, introDuration *time.Duration) (*Timeline, error)
 	BoardURLForTimeline(context.Context, BoardRenderRequest, string) (string, error)
 	BoardVideoURLForTimeline(context.Context, BoardRenderRequest) (string, error)
 	PrewarmVideoForTimeline(context.Context, BoardRenderRequest) error
@@ -272,6 +280,7 @@ type BoardTimelineConfig struct {
 	Timeline     *Timeline
 	Catalog      *TimelineCatalog
 	TimelinePath string
+	Presets      *database.BoardPresetRepository
 }
 
 func NewBoardService(
@@ -292,6 +301,7 @@ func NewBoardService(
 		timeline:     timeline,
 		catalog:      cfg.Catalog,
 		timelinePath: cfg.TimelinePath,
+		presets:      cfg.Presets,
 		video:        newVideoStore(),
 	}
 }
@@ -309,7 +319,10 @@ func (b *BoardService) ResolveTimeline(order string) (*Timeline, error) {
 	return catalog.Resolve(order)
 }
 
-func (b *BoardService) ResolveTimelineForCast(order, intro string) (*Timeline, error) {
+func (b *BoardService) ResolveTimelineForCast(
+	order, intro string,
+	introDuration *time.Duration,
+) (*Timeline, error) {
 	b.mu.Lock()
 	catalog := b.catalog
 	timeline := b.timeline
@@ -326,7 +339,65 @@ func (b *BoardService) ResolveTimelineForCast(order, intro string) (*Timeline, e
 		catalog = DefaultTimelineCatalog()
 	}
 
-	return catalog.ResolveForCast(order, intro)
+	return catalog.ResolveForCast(order, intro, introDuration)
+}
+
+// ResolvePresetTimelineForCast resolves an alarm's stored preset
+// reference: the preset's composition is read from the board_presets
+// table and parsed as a timeline expression, so the cast follows the
+// preset the reference names without name-matching an order expression.
+// The intro keeps its expression semantics, including preset name
+// matching, and an optional intro duration rescales the resolved intro
+// steps so the intro totals it.
+func (b *BoardService) ResolvePresetTimelineForCast(
+	preset, intro string,
+	introDuration *time.Duration,
+) (*Timeline, error) {
+	b.mu.Lock()
+	catalog := b.catalog
+	store := b.presets
+	b.mu.Unlock()
+
+	normalizedName, err := normalizePresetName(strings.TrimSpace(preset))
+	if err != nil {
+		return nil, err
+	}
+
+	if store == nil {
+		return nil, fmt.Errorf("board preset store is not configured")
+	}
+
+	row, err := store.Get(normalizedName)
+	if err != nil {
+		return nil, err
+	}
+
+	if catalog == nil {
+		catalog = DefaultTimelineCatalog()
+	}
+
+	entries, err := entriesFromStrings(strings.Split(row.Composition, ","))
+	if err != nil {
+		return nil, fmt.Errorf("preset %q: parsing composition: %w", row.Name, err)
+	}
+
+	introEntries, err := catalog.introFromExpression(intro)
+	if err != nil {
+		return nil, fmt.Errorf("board intro %q: %w", intro, err)
+	}
+
+	timeline, err := catalog.build(entries, introEntries)
+	if err != nil {
+		return nil, err
+	}
+
+	if introDuration != nil {
+		if err := timeline.scaleIntroToDuration(*introDuration); err != nil {
+			return nil, err
+		}
+	}
+
+	return timeline, nil
 }
 
 func (b *BoardService) setRenderer(renderer *display.BoardRenderer) {
@@ -351,11 +422,15 @@ func (b *BoardService) Configure(renderer *display.BoardRenderer, baseURL string
 	b.baseURL = baseURL
 }
 
-func (b *BoardService) setBaseURL(url string) {
+// setBaseURL records the media server's base URL (no path suffix) and
+// derives both the board-render URL base and the single-panel render
+// preview base from it.
+func (b *BoardService) setBaseURL(mediaBaseURL string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	b.baseURL = url
+	b.baseURL = mediaBaseURL + "/display/boards"
+	b.previewBaseURL = mediaBaseURL
 }
 
 func (b *BoardService) Handler() http.Handler {
@@ -391,6 +466,13 @@ type BoardRenderRequest struct {
 	SessionStart time.Time
 	RenderTime   time.Time
 	Timeline     *Timeline
+	// CalendarID addresses the calendar the board renders; an empty
+	// reference renders the calendar panels' no-content state.
+	CalendarID string
+	// Preview marks a workbench render: the day content resolves
+	// transiently (no assignment is recorded) and the clip is keyed
+	// into the preview namespace, so an alarm cast never reuses it.
+	Preview bool
 }
 
 func (b *BoardService) BoardURLForTimeline(
@@ -416,7 +498,15 @@ func (b *BoardService) BoardURLForTimeline(
 
 	slot := state.timeline.At(sessionStart, renderTime)
 
-	view, err := b.buildBoardView(ctx, stopNumber, sessionStart, renderTime, slot, state.timeline)
+	view, err := b.buildBoardView(
+		ctx,
+		stopNumber,
+		sessionStart,
+		renderTime,
+		slot,
+		state.timeline,
+		req.CalendarID,
+	)
 	if err != nil {
 		return "", err
 	}
@@ -489,6 +579,7 @@ func (b *BoardService) buildBoardView(
 	renderTime time.Time,
 	slot BoardSlot,
 	timeline *Timeline,
+	calendarID string,
 ) (display.BoardView, error) {
 	view := display.BoardView{Panel: slot.Panel}
 
@@ -514,11 +605,11 @@ func (b *BoardService) buildBoardView(
 	case display.PanelCalendarCountdown:
 		if b.calendar != nil {
 			remaining := timeline.StepRemaining(sessionStart, renderTime, slot)
-			view.Calendar = b.calendar.CountdownView(renderTime, remaining)
+			view.Calendar = b.calendar.CountdownView(calendarID, renderTime, remaining)
 		}
 	case display.PanelCalendarGrid:
 		if b.calendar != nil {
-			view.Calendar = b.calendar.GridView(renderTime)
+			view.Calendar = b.calendar.GridView(calendarID, renderTime)
 		}
 	case display.PanelCalendarReveal:
 		if b.calendar != nil {
@@ -526,11 +617,11 @@ func (b *BoardService) buildBoardView(
 				int(timeline.StepElapsed(sessionStart, renderTime, slot)/degradedVideoRefresh),
 				calendarRevealStages-1,
 			)
-			view.Calendar = b.calendar.RevealView(ctx, renderTime, stage)
+			view.Calendar = b.calendar.RevealView(ctx, calendarID, renderTime, stage)
 		}
 	case display.PanelCalendarContent:
 		if b.calendar != nil {
-			view.Calendar = b.calendar.ContentView(ctx, renderTime)
+			view.Calendar = b.calendar.ContentView(ctx, calendarID, renderTime)
 		}
 	}
 
@@ -647,6 +738,59 @@ func mapCoordinates(coords []bus.MapCoordinate) []display.MapPoint {
 	}
 
 	return points
+}
+
+// setBusStopNumber records the configured bus stop the live preview
+// render loads its panels' data for.
+func (b *BoardService) setBusStopNumber(stopNumber string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.stopNumber = stopNumber
+}
+
+// LiveBusView loads one bus panel's payload for the media server's live
+// board endpoint, through the same loaders the cast path uses, with the
+// configured bus stop, so bus previews show what the board renders. With
+// no stop configured — or a load failure — the panel's payload stays zero
+// and it renders its no-data state instead of the request failing.
+func (b *BoardService) LiveBusView(
+	ctx context.Context,
+	now time.Time,
+	panel display.Panel,
+) ([]display.BusDeparture, *display.MapBoard, *display.BusProgress) {
+	b.mu.Lock()
+	stopNumber := b.stopNumber
+	b.mu.Unlock()
+
+	switch panel {
+	case display.PanelBus:
+		departures, err := b.loadBusDepartures(ctx, stopNumber, now)
+		if err != nil {
+			log.Printf("Bus departures preview load failed: %v", err)
+			return nil, nil, nil
+		}
+
+		return departures, nil, nil
+	case display.PanelBusMap:
+		mapBoard, err := b.loadBusMap(stopNumber, now)
+		if err != nil {
+			log.Printf("Bus map preview load failed: %v", err)
+			return nil, nil, nil
+		}
+
+		return nil, mapBoard, nil
+	case display.PanelBusProgress:
+		progress, err := b.loadBusProgress(stopNumber, now, 0)
+		if err != nil {
+			log.Printf("Bus progress preview load failed: %v", err)
+			return nil, nil, nil
+		}
+
+		return nil, nil, progress
+	default:
+		return nil, nil, nil
+	}
 }
 
 func (b *BoardService) loadBusDepartures(

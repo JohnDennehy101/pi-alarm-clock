@@ -30,9 +30,9 @@ class MainScaffold extends StatelessWidget {
             label: 'Alarms',
           ),
           NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
-            label: 'Settings',
+            icon: Icon(Icons.tune_outlined),
+            selectedIcon: Icon(Icons.tune),
+            label: 'Manage',
           ),
         ],
       ),

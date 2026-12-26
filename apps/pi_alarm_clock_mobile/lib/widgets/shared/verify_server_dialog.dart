@@ -22,63 +22,67 @@ Future<bool> showVerifyServerDialog(
   final confirmed = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (dialogContext) => AlertDialog(
-      icon: Icon(
-        identityChanged ? Icons.gpp_maybe : Icons.fingerprint,
-        size: 48,
-        color: identityChanged ? Colors.orange : Colors.deepPurple,
-      ),
-      title: Text(
-        identityChanged ? 'Server identity changed' : 'New server detected',
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (identityChanged) ...[
-            const Text(
-              'The certificate this server presented does NOT match the one '
-              'previously trusted. This happens after a Pi certificate '
-              'regeneration — but it can also mean someone is impersonating '
-              'your Pi. Only continue if you personally re-generated it.',
-            ),
+    builder: (dialogContext) {
+      final theme = Theme.of(dialogContext);
+
+      return AlertDialog(
+        icon: Icon(
+          identityChanged ? Icons.gpp_maybe : Icons.fingerprint,
+          size: 48,
+          color: identityChanged
+              ? theme.colorScheme.error
+              : theme.colorScheme.primary,
+        ),
+        title: Text(
+          identityChanged ? 'Server identity changed' : 'New server detected',
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (identityChanged) ...[
+              const Text(
+                'The certificate this server presented does NOT match the one '
+                'previously trusted. This happens after a Pi certificate '
+                'regeneration — but it can also mean someone is impersonating '
+                'your Pi. Only continue if you personally re-generated it.',
+              ),
+              const SizedBox(height: 16),
+            ] else
+              const Text(
+                'First contact with this server. Compare this fingerprint '
+                'with the "Cert SHA-256" line in the Raspberry Pi startup log:',
+              ),
             const SizedBox(height: 16),
-          ] else
-            const Text(
-              'First contact with this server. Compare this fingerprint '
-              'with the "Cert SHA-256" line in the Raspberry Pi startup log:',
-            ),
-          const SizedBox(height: 16),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.grey.shade100,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.grey.shade300),
-            ),
-            child: SelectableText(
-              _groupHex(fingerprint),
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: SelectableText(
+                _groupHex(fingerprint),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Refuse'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Verified, Trust & Connect'),
           ),
         ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: const Text('Refuse'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: const Text('Verified, Trust & Connect'),
-        ),
-      ],
-    ),
+      );
+    },
   );
 
   return confirmed ?? false;

@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import 'package:pi_alarm_clock_mobile/app/startup/startup_destination.dart';
 import 'package:pi_alarm_clock_mobile/app/startup/startup_service.dart';
+import 'package:pi_alarm_clock_mobile/features/alarms/application/alarm_controller.dart';
+import 'package:pi_alarm_clock_mobile/features/home/application/home_controller.dart';
 import 'package:pi_alarm_clock_mobile/services/api/server_not_verified_exception.dart';
 
 class StartupGate extends StatefulWidget {
@@ -44,6 +46,15 @@ class _StartupGateState extends State<StartupGate> {
   }
 
   void _navigateTo(StartupDestination destination) {
+    if (destination == StartupDestination.overview) {
+      // configureServer runs inside initialise(), so by the time the
+      // overview destination arrives the ApiClient has a server.
+      // Kick the dashboard loads here so no request can fire against
+      // an unconfigured client.
+      context.read<HomeController>().load();
+      context.read<AlarmController>().load();
+    }
+
     context.go(switch (destination) {
       StartupDestination.pairing => '/pairing',
       StartupDestination.overview => '/',
@@ -74,6 +85,8 @@ class _StartupGateState extends State<StartupGate> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
     return Scaffold(
       body: Center(
         child: Padding(
@@ -90,12 +103,16 @@ class _StartupGateState extends State<StartupGate> {
               : Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.wifi_off, size: 64, color: Colors.orange),
+                    Icon(
+                      Icons.wifi_off,
+                      size: 64,
+                      color: theme.colorScheme.error,
+                    ),
                     const SizedBox(height: 16),
                     Text(
                       _errorMessage ?? 'Connection error',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 16),
+                      style: theme.textTheme.bodyLarge,
                     ),
                     const SizedBox(height: 24),
                     ElevatedButton(
