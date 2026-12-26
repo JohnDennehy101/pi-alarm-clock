@@ -215,8 +215,8 @@ func calendarReferencedMessage(repo *database.CalendarRepository, id string) str
 // the pinned entry, else the existing assignment, else the would-draw
 // — the media the pool draw picks for an unassigned in-range date,
 // reported transiently so reading the day never records an assignment.
-// The recording draw belongs to the content resolution (the app
-// service), not to this read.
+// The orchestration lives in the application service; this handler
+// parses the request and projects the result.
 func (a *API) calendarDay(w http.ResponseWriter, r *http.Request) {
 	value := r.URL.Query().Get("date")
 	if value == "" {
@@ -230,14 +230,7 @@ func (a *API) calendarDay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	calendar, err := a.services.Calendars.Get(r.PathValue("id"))
-	if err != nil {
-		writeCalendarError(w, err, "")
-
-		return
-	}
-
-	resolution, err := a.services.Calendars.DayResolution(calendar.ID, date)
+	result, err := a.dayService().DayView(r.PathValue("id"), date)
 	if err != nil {
 		writeCalendarError(w, err, "")
 
@@ -245,35 +238,29 @@ func (a *API) calendarDay(w http.ResponseWriter, r *http.Request) {
 	}
 
 	view := calendarDayView{
-		Date:      date,
-		Available: calendar.StartDate <= date && date <= calendar.EndDate,
+		Date:      result.Date,
+		Available: result.StartDate <= result.Date && result.Date <= result.EndDate,
 	}
 
-	if resolution.HasEntry {
+	if result.Entry != nil {
 		view.Entry = &calendarEntryView{
-			Date:    date,
-			MediaID: resolution.Entry.MediaID,
-			Message: resolution.Entry.Message,
+			Date:    result.Date,
+			MediaID: result.Entry.MediaID,
+			Message: result.Entry.Message,
 		}
 	}
 
-	if resolution.HasAssignment {
+	if result.Assignment != nil {
 		view.Assignment = &calendarAssignmentView{
-			Date:    date,
-			MediaID: resolution.Assignment.MediaID,
+			Date:    result.Date,
+			MediaID: result.Assignment.MediaID,
 		}
 	}
 
-	if view.Available && view.Entry == nil && view.Assignment == nil {
-		mediaID, err := a.services.Calendar.WouldDraw(calendar.ID, date)
-		if err != nil {
-			writeCalendarError(w, err, "")
-
-			return
-		}
-
-		if mediaID != "" {
-			view.WouldDraw = &calendarAssignmentView{Date: date, MediaID: mediaID}
+	if result.WouldDraw != nil {
+		view.WouldDraw = &calendarAssignmentView{
+			Date:    result.Date,
+			MediaID: result.WouldDraw.MediaID,
 		}
 	}
 
@@ -418,24 +405,15 @@ func (a *API) proposeRandomAssignments(w http.ResponseWriter, r *http.Request) {
 // unknown-media refusal, which is identical across the pool, entry, and
 // assignment surfaces.
 func writeCalendarError(w http.ResponseWriter, err error, unknownMedia string) {
-	switch {
-	case errors.Is(err, database.ErrCalendarNotFound):
-		writeError(w, http.StatusNotFound, "calendar not found")
-	case errors.Is(err, database.ErrCalendarReferenced):
-		writeError(w, http.StatusConflict, "the calendar cannot be deleted while alarms reference it")
-	case errors.Is(err, database.ErrCalendarNameTaken):
-		writeError(w, http.StatusConflict, "name is already taken")
-	case errors.Is(err, database.ErrCalendarEmptyName):
-		writeError(w, http.StatusBadRequest, "name cannot be empty")
-	case errors.Is(err, database.ErrCalendarInvalidType):
-		writeError(w, http.StatusBadRequest, `type must be "advent" or "standard"`)
-	case errors.Is(err, database.ErrCalendarInvalidRange):
-		writeError(w, http.StatusBadRequest, "endDate must not precede startDate")
-	case errors.Is(err, database.ErrCalendarUnknownMedia):
-		writeError(w, http.StatusBadRequest, unknownMedia)
-	default:
-		writeError(w, http.StatusInternalServerError, err.Error())
-	}
+	writeMappedError(w, err, []errorMapping{
+		{err: database.ErrCalendarNotFound, status: http.StatusNotFound, message: "calendar not found"},
+		{err: database.ErrCalendarReferenced, status: http.StatusConflict, message: "the calendar cannot be deleted while alarms reference it"},
+		{err: database.ErrCalendarNameTaken, status: http.StatusConflict, message: "name is already taken"},
+		{err: database.ErrCalendarEmptyName, status: http.StatusBadRequest, message: "name cannot be empty"},
+		{err: database.ErrCalendarInvalidType, status: http.StatusBadRequest, message: `type must be "advent" or "standard"`},
+		{err: database.ErrCalendarInvalidRange, status: http.StatusBadRequest, message: "endDate must not precede startDate"},
+		{err: database.ErrCalendarUnknownMedia, status: http.StatusBadRequest, message: unknownMedia},
+	}, http.StatusInternalServerError, "")
 }
 
 // validateCalendarRange checks the payload's date fields before the
@@ -525,6 +503,26 @@ func calendarAssignmentViewsOf(assignments []database.CalendarAssignment) []cale
 	return views
 }
 
+// videoBoard returns the calendar video board seam when set, falling
+// back to the production BoardService.
+func (a *API) videoBoard() calendarVideoBoard {
+	if a.calendarVideoBoard != nil {
+		return a.calendarVideoBoard
+	}
+
+	return a.services.Board
+}
+
+// dayService returns the calendar day seam when set, falling back to
+// the production CalendarService.
+func (a *API) dayService() calendarDayService {
+	if a.calendarDaySvc != nil {
+		return a.calendarDaySvc
+	}
+
+	return a.services.Calendar
+}
+
 // renderCalendarVideo starts the encode of the addressed calendar's
 // workbench clip for the panel and date query parameters on a context
 // detached from the request, and answers 202 with the clip's status
@@ -546,7 +544,7 @@ func (a *API) renderCalendarVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, err := a.services.Board.StartPreviewVideoRender(
+	status, err := a.videoBoard().StartPreviewVideoRender(
 		r.Context(), calendar.ID, panel, at,
 	)
 	if err != nil {
@@ -580,7 +578,7 @@ func (a *API) calendarVideoStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, err := a.services.Board.VideoPreviewStatus(calendar.ID, panel, at)
+	status, err := a.videoBoard().VideoPreviewStatus(calendar.ID, panel, at)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 
@@ -611,14 +609,14 @@ func (a *API) castCalendarVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, err := a.services.Board.VideoPreviewStatus(calendar.ID, panel, at)
+	status, err := a.videoBoard().VideoPreviewStatus(calendar.ID, panel, at)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 
 		return
 	}
 
-	state, _ := status["state"].(string)
+	state := status.State
 	if state != "ready" {
 		writeError(w, http.StatusConflict, fmt.Sprintf(
 			"the clip is %s; only a ready clip can be cast", state,
@@ -627,7 +625,7 @@ func (a *API) castCalendarVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clipURL, _ := status["url"].(string)
+	clipURL := status.URL
 
 	deviceID, err := a.services.Chromecast.CastVideo(r.Context(), clipURL)
 	if err != nil {

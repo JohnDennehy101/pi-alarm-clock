@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,6 +21,49 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{
 		"error": message,
 	})
+}
+
+// errorMapping pairs a sentinel error with the HTTP status it
+// translates to. A non-empty message overrides the error's own text;
+// an empty message uses err.Error(). Mappings are checked in order via
+// errors.Is; the first match wins.
+type errorMapping struct {
+	err     error
+	status  int
+	message string
+}
+
+// writeMappedError translates err through the given mappings, writing
+// the first match's status and message. When no mapping matches, it
+// writes fallbackStatus with the error's own message (or
+// fallbackMessage when that is non-empty). This centralises the
+// errors.Is-switch boilerplate while leaving each endpoint's status
+// codes and messages exactly as they were.
+func writeMappedError(
+	w http.ResponseWriter,
+	err error,
+	mappings []errorMapping,
+	fallbackStatus int,
+	fallbackMessage string,
+) {
+	for _, m := range mappings {
+		if errors.Is(err, m.err) {
+			message := m.message
+			if message == "" {
+				message = err.Error()
+			}
+
+			writeError(w, m.status, message)
+			return
+		}
+	}
+
+	message := err.Error()
+	if fallbackMessage != "" {
+		message = fallbackMessage
+	}
+
+	writeError(w, fallbackStatus, message)
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {

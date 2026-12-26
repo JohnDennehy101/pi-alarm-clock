@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
@@ -81,10 +80,7 @@ func (a *API) deleteAlarm(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeAlarmError(w http.ResponseWriter, err error, fallbackStatus int) {
-	if errors.Is(err, alarm.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "alarm not found")
-		return
-	}
-
-	writeError(w, fallbackStatus, err.Error())
+	writeMappedError(w, err, []errorMapping{
+		{err: alarm.ErrNotFound, status: http.StatusNotFound, message: "alarm not found"},
+	}, fallbackStatus, "")
 }

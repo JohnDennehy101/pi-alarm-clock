@@ -834,12 +834,12 @@ func TestStartPreviewVideoRenderEncodesInBackground(t *testing.T) {
 		t.Fatalf("start preview render: %v", err)
 	}
 
-	if status["state"] != "encoding" {
+	if status.State != "encoding" {
 		t.Fatalf("status = %+v, want the encoding state", status)
 	}
 
-	if url, _ := status["url"].(string); !strings.Contains(url, "/videos/preview-") {
-		t.Fatalf("url = %v, want a preview-namespaced clip", status["url"])
+	if !strings.Contains(status.URL, "/videos/preview-") {
+		t.Fatalf("url = %v, want a preview-namespaced clip", status.URL)
 	}
 
 	encoder := board.video.encoder.(*fakeStoryboardEncoder)
@@ -851,7 +851,7 @@ func TestStartPreviewVideoRenderEncodesInBackground(t *testing.T) {
 		t.Fatalf("status: %v", err)
 	}
 
-	if final["state"] != "ready" {
+	if final.State != "ready" {
 		t.Fatalf("status = %+v, want ready after the background encode", final)
 	}
 
@@ -883,7 +883,7 @@ func TestSecondPreviewRenderTriggerJoinsTheInFlightEncode(t *testing.T) {
 		t.Fatalf("first trigger: %v", err)
 	}
 
-	if first["state"] != "encoding" {
+	if first.State != "encoding" {
 		t.Fatalf("first status = %+v, want encoding", first)
 	}
 
@@ -899,7 +899,7 @@ func TestSecondPreviewRenderTriggerJoinsTheInFlightEncode(t *testing.T) {
 		t.Fatalf("second trigger: %v", err)
 	}
 
-	if second["state"] != "encoding" {
+	if second.State != "encoding" {
 		t.Fatalf("second status = %+v, want encoding", second)
 	}
 
@@ -939,16 +939,16 @@ func TestVideoPreviewStatusAnswersCachedAlarmCastClip(t *testing.T) {
 		t.Fatalf("status: %v", err)
 	}
 
-	if status["state"] != "ready" {
+	if status.State != "ready" {
 		t.Fatalf("status = %+v, want ready from the cached alarm-cast clip", status)
 	}
 
-	if status["url"] != castURL {
-		t.Fatalf("url = %v, want the alarm cast's clip URL %q", status["url"], castURL)
+	if status.URL != castURL {
+		t.Fatalf("url = %v, want the alarm cast's clip URL %q", status.URL, castURL)
 	}
 
 	if strings.Contains(castURL, "/videos/preview-") {
-		t.Fatalf("url = %v, want the cast namespace", status["url"])
+		t.Fatalf("url = %v, want the cast namespace", status.URL)
 	}
 
 	// The cached clip needs no encode, and the ready clip is fetchable:
@@ -989,7 +989,7 @@ func TestVideoPreviewStatusReportsEncodingFromInFlightSet(t *testing.T) {
 		t.Fatalf("status: %v", err)
 	}
 
-	if status["state"] != "encoding" {
+	if status.State != "encoding" {
 		t.Fatalf("status = %+v, want encoding from the in-flight set", status)
 	}
 
@@ -1017,7 +1017,7 @@ func TestVideoPreviewStatusReportsFailedEncode(t *testing.T) {
 		t.Fatalf("status: %v", err)
 	}
 
-	if status["state"] != "failed" {
+	if status.State != "failed" {
 		t.Fatalf("status = %+v, want failed after one encode failure", status)
 	}
 
@@ -1030,7 +1030,7 @@ func TestVideoPreviewStatusReportsFailedEncode(t *testing.T) {
 		t.Fatalf("status: %v", err)
 	}
 
-	if status["state"] != "unavailable" {
+	if status.State != "unavailable" {
 		t.Fatalf("status = %+v, want unavailable after the failure threshold", status)
 	}
 }
@@ -1060,7 +1060,7 @@ func TestPreviewRenderEncodeOutlivesItsRequest(t *testing.T) {
 		t.Fatalf("status: %v", err)
 	}
 
-	if status["state"] != "ready" {
+	if status.State != "ready" {
 		t.Fatalf("status = %+v, want ready: the detached encode completed", status)
 	}
 }

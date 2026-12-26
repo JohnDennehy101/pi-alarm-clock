@@ -203,7 +203,10 @@ func newBasemapProvider(cfg *config.Config) display.BasemapProvider {
 func newMediaHandler(services *app.Services) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/audio/", http.StripPrefix("/audio/", audio.Handler()))
-	mux.Handle("/display/", services.Board.Handler())
+	mux.Handle(
+		"/display/",
+		display.Handler(services.Board.Renderer(), services.Board.BoardsRoot()),
+	)
 
 	if services.Media != nil {
 		mux.Handle(

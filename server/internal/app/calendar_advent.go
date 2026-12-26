@@ -195,6 +195,87 @@ func (s *CalendarService) WouldDraw(calendarID, date string) (string, error) {
 	return choice.mediaID, nil
 }
 
+// CalendarDayResult is the application-layer answer for one calendar
+// day: the calendar's range, the pinned entry, the recorded assignment,
+// and the transient would-draw. The transport layer projects this into
+// its response DTO.
+type CalendarDayResult struct {
+	CalendarID string
+	Date       string
+	StartDate  string
+	EndDate    string
+	Entry      *CalendarDayEntry
+	Assignment *CalendarDayAssignment
+	WouldDraw  *CalendarDayAssignment
+}
+
+// CalendarDayEntry is a pinned entry on a calendar day.
+type CalendarDayEntry struct {
+	MediaID string
+	Message string
+}
+
+// CalendarDayAssignment maps a date to a media item, used for both
+// recorded assignments and the transient would-draw.
+type CalendarDayAssignment struct {
+	MediaID string
+}
+
+// DayView resolves the addressed calendar's content for one date: the
+// pinned entry wins over the recorded assignment, and an in-range date
+// with neither reports the pool draw's would-pick without recording
+// it. This encapsulates the orchestration the HTTP handler previously
+// performed across the calendar repository and the calendar service.
+func (s *CalendarService) DayView(calendarID, date string) (*CalendarDayResult, error) {
+	if s.calendars == nil {
+		return nil, errors.New("calendar store unavailable")
+	}
+
+	calendar, err := s.calendars.Get(calendarID)
+	if err != nil {
+		return nil, err
+	}
+
+	resolution, err := s.calendars.DayResolution(calendar.ID, date)
+	if err != nil {
+		return nil, err
+	}
+
+	result := &CalendarDayResult{
+		CalendarID: calendar.ID,
+		Date:       date,
+		StartDate:  calendar.StartDate,
+		EndDate:    calendar.EndDate,
+	}
+
+	if resolution.HasEntry {
+		result.Entry = &CalendarDayEntry{
+			MediaID: resolution.Entry.MediaID,
+			Message: resolution.Entry.Message,
+		}
+	}
+
+	if resolution.HasAssignment {
+		result.Assignment = &CalendarDayAssignment{
+			MediaID: resolution.Assignment.MediaID,
+		}
+	}
+
+	available := calendar.StartDate <= date && date <= calendar.EndDate
+	if available && result.Entry == nil && result.Assignment == nil {
+		mediaID, err := s.WouldDraw(calendar.ID, date)
+		if err != nil {
+			return nil, err
+		}
+
+		if mediaID != "" {
+			result.WouldDraw = &CalendarDayAssignment{MediaID: mediaID}
+		}
+	}
+
+	return result, nil
+}
+
 // RandomAssignments proposes a date-to-media mapping for the addressed
 // calendar: every date in the calendar's range draws from the pool
 // without repeats until the pool is exhausted, leftover dates stay

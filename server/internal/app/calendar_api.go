@@ -71,6 +71,17 @@ func (b *BoardService) RenderPreviewVideo(
 	}, false, nil)
 }
 
+// VideoClipStatus is the typed result of a calendar video status query:
+// the panel and date addressed, the clip's cache state, and its URL.
+// State is one of "ready", "encoding", "unavailable", "failed", or
+// "missing".
+type VideoClipStatus struct {
+	Panel string `json:"panel"`
+	Date  string `json:"date"`
+	State string `json:"state"`
+	URL   string `json:"url"`
+}
+
 // StartPreviewVideoRender starts the addressed calendar's workbench clip
 // encode on a context detached from the caller — the encode outlives the
 // request that triggered it — and answers with the clip's status without
@@ -84,10 +95,10 @@ func (b *BoardService) StartPreviewVideoRender(
 	calendarID string,
 	panel display.Panel,
 	at time.Time,
-) (map[string]any, error) {
+) (VideoClipStatus, error) {
 	settings, err := b.viewSettingsForPanel(panel)
 	if err != nil {
-		return nil, err
+		return VideoClipStatus{}, err
 	}
 
 	timeline := &Timeline{Steps: []TimelineStep{settings}}
@@ -96,24 +107,24 @@ func (b *BoardService) StartPreviewVideoRender(
 
 	key, err := b.videoCacheKeyForRequest(ctx, timeline, calendarID, start, true)
 	if err != nil {
-		return nil, err
+		return VideoClipStatus{}, err
 	}
 
 	status := b.previewStatusFor(panel, at, key)
 
-	if status["state"] == "ready" {
+	if status.State == "ready" {
 		return status, nil
 	}
 
 	done, err := b.video.beginEncode(key)
 	if err != nil {
 		if errors.Is(err, ErrVideoEncoding) {
-			status["state"] = "encoding"
+			status.State = "encoding"
 
 			return status, nil
 		}
 
-		return nil, err
+		return VideoClipStatus{}, err
 	}
 
 	req := BoardRenderRequest{
@@ -152,7 +163,7 @@ func (b *BoardService) StartPreviewVideoRender(
 		}
 	}()
 
-	status["state"] = "encoding"
+	status.State = "encoding"
 
 	return status, nil
 }
@@ -166,10 +177,10 @@ func (b *BoardService) VideoPreviewStatus(
 	calendarID string,
 	panel display.Panel,
 	at time.Time,
-) (map[string]any, error) {
+) (VideoClipStatus, error) {
 	settings, err := b.viewSettingsForPanel(panel)
 	if err != nil {
-		return nil, err
+		return VideoClipStatus{}, err
 	}
 
 	timeline := &Timeline{Steps: []TimelineStep{settings}}
@@ -178,17 +189,17 @@ func (b *BoardService) VideoPreviewStatus(
 
 	key, err := b.videoCacheKeyForRequest(context.Background(), timeline, calendarID, start, true)
 	if err != nil {
-		return nil, err
+		return VideoClipStatus{}, err
 	}
 
 	return b.previewStatusFor(panel, at, key), nil
 }
 
-// previewStatusFor builds the clip's status object for a resolved
-// preview cache key. The target resolves in the cast namespace first:
-// a cached clip the alarm's board cast rendered for the same calendar,
-// panel, and date answers ready with its URL — the cast cache retains
-// clips for 24 hours, so the morning's render stays viewable after its
+// previewStatusFor builds the clip's status for a resolved preview
+// cache key. The target resolves in the cast namespace first: a cached
+// clip the alarm's board cast rendered for the same calendar, panel,
+// and date answers ready with its URL — the cast cache retains clips
+// for 24 hours, so the morning's render stays viewable after its
 // alarm — and only when none exists does the status describe the
 // preview clip. The preview clip's state derives from the cache files
 // as well as the store's in-flight set, and gains failed/unavailable
@@ -198,15 +209,15 @@ func (b *BoardService) previewStatusFor(
 	panel display.Panel,
 	at time.Time,
 	key string,
-) map[string]any {
+) VideoClipStatus {
 	b.mu.Lock()
 	boardsRoot := b.boardsRoot
 	baseURL := b.baseURL
 	b.mu.Unlock()
 
-	status := map[string]any{
-		"panel": panel.String(),
-		"date":  at.Format("2006-01-02"),
+	status := VideoClipStatus{
+		Panel: panel.String(),
+		Date:  at.Format("2006-01-02"),
 	}
 
 	// The cast's recording content read and the transient read agree
@@ -217,29 +228,29 @@ func (b *BoardService) previewStatusFor(
 
 	castTarget := filepath.Join(boardsRoot, "videos", castKey+".mp4")
 	if fileExists(castTarget) {
-		status["state"] = "ready"
-		status["url"] = videoURL(baseURL, castKey)
+		status.State = "ready"
+		status.URL = videoURL(baseURL, castKey)
 
 		return status
 	}
 
 	target := filepath.Join(boardsRoot, "videos", key+".mp4")
 
-	status["url"] = videoURL(baseURL, key)
+	status.URL = videoURL(baseURL, key)
 
 	inFlight, failures, unavailable := b.video.encodeState(key)
 
 	switch {
 	case fileExists(target):
-		status["state"] = "ready"
+		status.State = "ready"
 	case inFlight || fileExists(target+".tmp"):
-		status["state"] = "encoding"
+		status.State = "encoding"
 	case unavailable:
-		status["state"] = "unavailable"
+		status.State = "unavailable"
 	case failures > 0:
-		status["state"] = "failed"
+		status.State = "failed"
 	default:
-		status["state"] = "missing"
+		status.State = "missing"
 	}
 
 	return status

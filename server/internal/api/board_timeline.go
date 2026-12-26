@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -213,15 +212,9 @@ func (a *API) deleteBoardTimelinePreset(w http.ResponseWriter, r *http.Request) 
 }
 
 func writeBoardError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, app.ErrBoardTimelinePresetExists),
-		errors.Is(err, app.ErrBoardTimelinePresetInUse):
-		writeError(w, http.StatusConflict, err.Error())
-
-	case errors.Is(err, app.ErrBoardTimelinePresetNotFound):
-		writeError(w, http.StatusNotFound, err.Error())
-
-	default:
-		writeError(w, http.StatusBadRequest, err.Error())
-	}
+	writeMappedError(w, err, []errorMapping{
+		{err: app.ErrBoardTimelinePresetExists, status: http.StatusConflict},
+		{err: app.ErrBoardTimelinePresetInUse, status: http.StatusConflict},
+		{err: app.ErrBoardTimelinePresetNotFound, status: http.StatusNotFound},
+	}, http.StatusBadRequest, "")
 }

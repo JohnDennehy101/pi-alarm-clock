@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -433,13 +432,22 @@ func (b *BoardService) setBaseURL(mediaBaseURL string) {
 	b.previewBaseURL = mediaBaseURL
 }
 
-func (b *BoardService) Handler() http.Handler {
+// Renderer returns the board renderer, or nil when none is configured.
+// The transport layer uses this to construct the display handler.
+func (b *BoardService) Renderer() *display.BoardRenderer {
 	b.mu.Lock()
-	renderer := b.renderer
-	boardsRoot := b.boardsRoot
-	b.mu.Unlock()
+	defer b.mu.Unlock()
 
-	return display.Handler(renderer, boardsRoot)
+	return b.renderer
+}
+
+// BoardsRoot returns the root directory for stored board files. The
+// transport layer uses this to construct the display handler.
+func (b *BoardService) BoardsRoot() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.boardsRoot
 }
 
 func (b *BoardService) BoardURL(
