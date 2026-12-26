@@ -98,17 +98,26 @@ drag-to-reorder and timing edit actions.
 ### Requirement: Preset usage is visible
 
 The board screen's preset list SHALL show, for each preset, which
-alarms reference it through their Chromecast board timeline.
+alarms reference it through their Chromecast board timeline preset or
+their Chromecast board intro.
 
 #### Scenario: An alarm uses a preset
 
 - **WHEN** a preset is referenced by one or more alarms' Chromecast
-  settings
+  settings, as their board timeline preset or as their board intro
 - **THEN** the preset's entry names those alarms
+
+#### Scenario: An alarm uses a preset only as its intro
+
+- **WHEN** a preset is referenced by an alarm's board intro and by no
+  alarm's board timeline preset
+- **THEN** the preset's entry names that alarm rather than indicating
+  the preset is unused
 
 #### Scenario: No alarm uses a preset
 
-- **WHEN** no alarm references a preset
+- **WHEN** no alarm references a preset through either Chromecast
+  reference
 - **THEN** the preset's entry indicates it is not in use by any alarm
 
 ### Requirement: Preset builder composes from the full view catalog
@@ -197,32 +206,6 @@ and add action, and SHALL NOT block composing or saving.
 - **THEN** the composed list shows each segment's preview next to
   its reorder and timing actions
 
-### Requirement: Tapping a preset activates it
-
-The board window's preset list SHALL activate a preset when the
-user taps it: the preset's views and timing become what the display
-cycles through when no alarm is running. The list SHALL identify
-the currently active preset and SHALL NOT offer a separate apply
-action per preset.
-
-#### Scenario: Activating a preset
-
-- **WHEN** the user taps a preset in the board window's preset list
-- **THEN** the live board takes the preset's composition and the
-  list identifies that preset as active
-
-#### Scenario: The active preset is identified after reload
-
-- **WHEN** the board window loads and the live board is a preset
-  activated earlier
-- **THEN** that preset is identified as active in the list
-
-#### Scenario: A live timeline that matches no preset
-
-- **WHEN** the live board's composition matches no preset (for
-  example an order set by another client)
-- **THEN** no preset is identified as active
-
 ### Requirement: Presets referenced by alarms cannot be deleted
 
 The server SHALL reject deleting a preset that any alarm references
@@ -261,3 +244,55 @@ content.
 
 - **WHEN** an alarm that names no calendar casts its board timeline
 - **THEN** the cast's calendar panels render their no-content state
+
+### Requirement: Preset list is manage-only
+
+The board window's preset list SHALL offer viewing, editing, deleting,
+and previewing presets, and SHALL NOT apply a preset to the live board
+when a preset row is tapped or identify an active preset. Presets SHALL
+be applied to a real display only through an alarm's Chromecast
+settings in the alarm editor or through the preview's explicit test
+cast.
+
+#### Scenario: Tapping a preset row in the board window
+
+- **WHEN** the user taps a preset row in the board window's preset list
+- **THEN** the live board is unchanged and no preset is identified as
+  active
+
+#### Scenario: Applying a preset to an alarm
+
+- **WHEN** the user picks a preset in an alarm editor's Chromecast
+  settings and saves
+- **THEN** that alarm's board cast uses the preset's composition
+
+### Requirement: Preset preview steps through the composition
+
+The board window SHALL offer a preview for each preset that steps
+through the composition on the phone: every step shows its view's
+live-rendered preview with its duration and refresh labels, and the
+user can move between steps.
+
+#### Scenario: Stepping through a preset's steps
+
+- **WHEN** the user opens a preset's preview and moves to the next step
+- **THEN** the preview shows that step's view render with its duration
+  and refresh labels, and the step position within the composition
+
+#### Scenario: A step with default timing
+
+- **WHEN** a step carries no duration or refresh override
+- **THEN** the preview labels it with the view's default timing from the
+  catalog
+
+### Requirement: Preset preview offers an explicit test cast
+
+The preset preview SHALL offer an explicit test action that casts the
+preset to the paired Chromecast so the user can watch it cycle on the
+device between alarms.
+
+#### Scenario: Testing a preset on the Chromecast
+
+- **WHEN** the user triggers the preview's test cast
+- **THEN** the paired Chromecast shows the preset cycling, as an
+  explicit user action rather than a side effect of browsing the list

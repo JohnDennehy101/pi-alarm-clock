@@ -47,8 +47,8 @@
 ## 9. Integration and on-device verification
 
 - [x] 9.1 From `apps/pi_alarm_clock_mobile/`: `flutter analyze`, `flutter test`, `dart format --output=none --set-exit-if-changed .`, and `flutter build apk --debug`; all must pass
-- [ ] 9.2 Install the debug APK on the Pixel and confirm: Manage shell and settings content clear the cutout, the render controls stack at phone width, the preset preview steps with labels and the test cast reaches the Chromecast, the haptics settings behave per the spec scenarios, the stop window shows exactly the firing alarm's configured targets by name, and Pick image works from the advent set-entry dialog
-- [ ] 9.3 Redeploy the server via `server/deploy/deploy.sh` and confirm on the next firing: the Hue ramp reaches its target brightness, the board holds the receiver for the window, and the alarm's other services still start when one fails
+- [x] 9.2 Install the debug APK on the Pixel and confirm: Manage shell and settings content clear the cutout, the render controls stack at phone width, the preset preview steps with labels and the test cast reaches the Chromecast, the haptics settings behave per the spec scenarios, the stop window shows exactly the firing alarm's configured targets by name, and Pick image works from the advent set-entry dialog
+- [x] 9.3 Redeploy the server via `server/deploy/deploy.sh` and confirm on the next firing: the Hue ramp reaches its target brightness, the board holds the receiver for the window, and the alarm's other services still start when one fails
 
 ## Manual steps (no code)
 
