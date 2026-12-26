@@ -2,7 +2,6 @@ package api
 
 import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/audio"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecastapp"
@@ -11,6 +10,12 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/media"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonosapp"
 )
+
+// AudioURLResolver resolves a media filename to a playable URL.
+// *audio.AudioManager satisfies this port in production.
+type AudioURLResolver interface {
+	GetAudioURL(filename string) (string, error)
+}
 
 // Services is the dependency container for the API handlers. The
 // composition root (cmd/api) constructs and wires all services, then
@@ -23,7 +28,7 @@ type Services struct {
 	Board        *board.BoardService
 	Calendar     *calendar.Service
 	MediaService *media.Service
-	Audio        *audio.AudioManager
+	Audio        AudioURLResolver
 	Alarm        *alarmapp.Service
 	Executor     *alarmapp.Executor
 

@@ -658,17 +658,15 @@ func calendarVideoTarget(r *http.Request) (display.Panel, time.Time, error) {
 		raw = "calendar.reveal"
 	}
 
-	if raw != "calendar.reveal" && raw != "calendar.countdown" {
+	switch raw {
+	case "calendar.reveal":
+		return display.PanelCalendarReveal, at, nil
+	case "calendar.countdown":
+		return display.PanelCalendarCountdown, at, nil
+	default:
 		return display.PanelCalendarReveal, at, fmt.Errorf(
 			"panel %q does not render a calendar video",
 			raw,
 		)
 	}
-
-	panel, err := display.ParsePanel(raw)
-	if err != nil {
-		return display.PanelCalendarReveal, at, err
-	}
-
-	return panel, at, nil
 }
