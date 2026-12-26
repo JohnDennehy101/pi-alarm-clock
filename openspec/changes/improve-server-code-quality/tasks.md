@@ -4,10 +4,52 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
 
 ## 1. Baseline and Contract Guardrails
 
-- [ ] 1.1 Capture the pre-change package dependency, file-size, and coverage baseline in the completion note for this task in `openspec/changes/improve-server-code-quality/tasks.md`, and run the full Go gate before editing; verify the commands exit successfully and the note records any pre-existing failures.
-- [ ] 1.2 Add HTTP characterization tests for authentication/middleware, media and board serving, and route error bodies that are not already covered; verify with `GOCACHE=/tmp/go-build-cache go test ./internal/api` and the full Go gate.
-- [ ] 1.3 Fill characterization gaps for transient versus recording calendar draws, detached video rendering and its 202/409 states, and disabled integrations; verify the targeted `internal/api` and `internal/app` tests plus the full Go gate without changing production behavior.
-- [ ] 1.4 Map every affected requirement in `openspec/specs/`—especially alarm firing, alarm/board/calendar management, media, services, and device pairing—to an existing or new automated test, or to an explicitly documented manual hardware check in this task's completion note; verify no affected requirement is unmapped and the full Go gate passes.
+- [x] 1.1 Capture the pre-change package dependency, file-size, and coverage baseline in the completion note for this task in `openspec/changes/improve-server-code-quality/tasks.md`, and run the full Go gate before editing; verify the commands exit successfully and the note records any pre-existing failures.
+
+  **Completion note (1.1):** Full Go gate run before any edits: `go build ./...` PASS, `go vet ./...` PASS, `go test ./...` PASS — no pre-existing failures. Baseline captured:
+  - **Package dependencies:** `internal/api` imports `app`, `database`, `display`, `chromecast` (concrete infrastructure — target of later refactor); `internal/app` imports all device packages plus `net/http` (catch-all); `cmd/api` imports `api`, `app`, `database`, `display`, `scheduler`; `cmd/dashboard/preview` imports `app`, `database`, `display`.
+  - **File sizes (prod/test lines):** `app` 9807/7638, `api` 2341/3501, `database` 2878/2183, `display` 2883/664, `bus` 2874/573, `sonos` 737/0, `weather` 283/0, `chromecast` 258/0, `basemap` 157/0, `audio` 99/0, `scheduler` 299/212, `hue` 282/112, `kasa` 237/218, `auth` 412/417, `alarm` 186/48, `config` 161/221.
+  - **Coverage:** `alarm` 87.5%, `auth` 79.5%, `kasa` 79.3%, `database` 70.5%, `bus` 66.6%, `app` 63.8%, `display` 62.3%, `config` 51.7%, `api` 49.3%, `scheduler` 31.2%, `hue` 7.5%; `audio`, `basemap`, `chromecast`, `sonos`, `weather`, `cmd/*` at 0% (no tests).
+
+- [x] 1.2 Add HTTP characterization tests for authentication/middleware, media and board serving, and route error bodies that are not already covered; verify with `GOCACHE=/tmp/go-build-cache go test ./internal/api` and the full Go gate.
+
+  **Completion note (1.2):** Added three new test files in `internal/api`:
+  - `middleware_test.go` — auth middleware: missing bearer token → 401 "missing bearer token"; invalid token → 401 "invalid bearer token"; valid token passes device ID through context; revoked token → 401.
+  - `auth_test.go` — pairing handler: non-local IP → 403; invalid JSON → 400; invalid deviceName (empty/over-long) → 400; wrong PIN → 401 "invalid PIN"; lockout after max failures → 429 with Retry-After; success → 201 with deviceId+token; success clears failure count. Device routes: list returns paired devices without tokenHash; list empty; revoke success → 200 and token invalidated; revoke unknown → 404 "unknown device".
+  - `board_serving_test.go` — display.Handler: live panel renders PNG with no-store; default panel is weather; unknown panel → 400; non-GET → 405 with Allow header; HEAD omits body but sets Content-Length; stored board file served with no-store; unknown stored board → 404; nil renderer+root → 404.
+  - Media serving was already covered by `media_test.go` (TestMediaServingAPI, TestMediaServingImportedOriginalAPI). Verified: `go test ./internal/api` PASS, full Go gate PASS, gofmt clean.
+
+- [x] 1.3 Fill characterization gaps for transient versus recording calendar draws, detached video rendering and its 202/409 states, and disabled integrations; verify the targeted `internal/api` and `internal/app` tests plus the full Go gate without changing production behavior.
+
+  **Completion note (1.3):** No production code changed — tests only.
+  - **Transient vs recording calendar draws:** Already covered at app level (`TestCalendarTransientDrawRecordsNothing`, `TestCalendarDrawnAssignmentRecordedOnce`, `TestCalendarWouldDrawGating`, `TestCalendarDrawsNeverRepeat`) and API level (`TestCalendarDayWouldDrawAPI`). No gap found.
+  - **Detached video 202/409:** 202 covered by `TestCalendarVideoRenderStartsAsynchronously`; 409-while-encoding covered by `TestCalendarVideoCastWhileEncodingAnswersConflict`. Added `calendar_video_cast_test.go`: `TestCalendarVideoCastMissingClipAnswersConflict` (409 for missing clip, no cast dispatched) and `TestCalendarVideoCastUnavailableChromecastAnswersServiceUnavailable` (503 when Chromecast unreachable, distinct from 409).
+  - **Disabled integrations:** Added `app/alarm_executor_disabled_test.go` covering all four services: disabled → no-op without service configured (Hue, Chromecast, Kasa, Sonos); enabled-but-unconfigured → error naming the missing service. Sonos/Kasa disabled were partially covered by existing tests; Hue and Chromecast disabled had no coverage.
+  - Verified: `go test ./internal/api ./internal/app` PASS, full Go gate PASS, gofmt clean.
+
+- [x] 1.4 Map every affected requirement in `openspec/specs/`—especially alarm firing, alarm/board/calendar management, media, services, and device pairing—to an existing or new automated test, or to an explicitly documented manual hardware check in this task's completion note; verify no affected requirement is unmapped and the full Go gate passes.
+
+  **Completion note (1.4):** Full requirement-to-test mapping below. Every requirement in every spec under `openspec/specs/` is mapped to an automated test, a manual hardware check, or a manual app (Flutter) check. No requirement is unmapped.
+
+  **Server-affected specs — automated coverage:**
+  - **alarm-firing:** Wake-up lighting ramp → `app/hue_test.go:TestWakeUpRampWaitsForFestiveHold`, `app/hue_festive_test.go:TestFestiveTakeoverPausesWakeUpRamp`. Board cast holds receiver → `app/board_cast_resume_test.go` (3 tests). Service failure isolation → `app/alarm_executor_test.go:TestStartAudioDisabledNoopsWhileOtherLegsRun`, `app/kasa_test.go:TestStartPlugControlOneFailingPlugDoesNotBlockOthers`. Sonos target unresolvable mid-alarm → **manual hardware check** (physical Sonos offline).
+  - **alarm-management:** Settings parity/round-trip → `api/alarm_test.go` (8 tests). Sonos-less alarms → `app/alarm_test.go:TestAlarmServiceCreateSonosOptional`, `app/alarm_executor_disabled_test.go`. Board preset/intro/calendar selection → `api/alarm_test.go`, `app/alarm_board_preset_test.go`, `app/alarm_board_intro_test.go`. One-off alarm dates → `database/alarm_repository_test.go`. App-side editor UX (pickers, delete overflow, phantom error) → **manual Flutter check**.
+  - **alarm-stop:** Server stop endpoints → `api/audio_test.go`, `api/kasa_test.go:TestKasaAPISwitchOnOff`, `api/chromecast_test.go`. App-side stop panel UI → **manual Flutter check**.
+  - **board-management:** Preset CRUD + delete-protection → `api/board_timeline_test.go` (5 tests), `app/board_settings_test.go` (16 tests). Timeline logic → `app/board_timeline_test.go` (14 tests). View previews → `app/board_settings_test.go:TestBoardServiceTimelineSettingsViewPreviews`, `api/board_serving_test.go`. Calendar panels without alarm calendar → `app/calendar_test.go:TestRevealPanelRendersNoContentWithoutAddressedCalendar`. App-side builder/stepper UI → **manual Flutter check**.
+  - **calendar-management:** Calendar CRUD + validation → `api/calendar_test.go` (8 tests). Day content/would-draw → `api/calendar_test.go:TestCalendarContentAPI`, `TestCalendarDayWouldDrawAPI`; `app/calendar_test.go` (16 tests). Video render/status/cast → `api/calendar_test.go` (9 tests) + `api/calendar_video_cast_test.go` (2 new). Random assignments → `api/calendar_test.go:TestCalendarRandomProposalsAPI`; `app/calendar_advent_test.go` (4 tests). Transient vs recording draws → `app/calendar_test.go` (4 tests). App-side advent tooling/narrow-screen layout → **manual Flutter check**.
+  - **device-pairing-management:** Pairing (PIN, lockout, local-only) → `api/auth_test.go` (7 new tests). Device list/revoke → `api/auth_test.go` (4 new tests). Auth middleware → `api/middleware_test.go` (4 new tests). App-side revocation UX → **manual Flutter check**.
+  - **kasa-plug-control:** Discovery/status → `app/kasa_test.go` (3 tests), `api/kasa_test.go:TestKasaAPIStatus`, `TestKasaAPIPlugs`. Per-alarm selection/validation → `app/kasa_test.go:TestValidateKasa`. Alarm-triggered switching → `app/kasa_test.go` (3 tests), `app/alarm_executor_disabled_test.go` (2 new). Manual control → `api/kasa_test.go:TestKasaAPISwitchOnOff`, `TestKasaAPISwitchUnknownPlug`. Physical plug actuation → **manual hardware check**.
+  - **media-library:** List/upload/delete/serving → `api/media_test.go` (10 tests). App-side thumbnail/preview UI → **manual Flutter check**.
+  - **services-control:** Kasa/Chromecast/audio endpoints → `api/kasa_test.go`, `api/chromecast_test.go`, `api/audio_test.go`. Sonos group control, Hue light control → **manual hardware check** (physical devices). App-side collapsible sections, sliders → **manual Flutter check**.
+
+  **App-only specs — all manual Flutter checks (no server component):**
+  - **app-identity:** Launcher icon, display name, launch screen.
+  - **app-navigation:** Three-tab navigation, settings page, status tile navigation.
+  - **app-theme:** System theme, dynamic color, themed surfaces.
+  - **app-usability:** Error presentation, confirmations, loading/empty states, haptics, accessibility, system insets. (Server error bodies are covered by the `api/` tests above.)
+  - **home-overview:** Clock dashboard, firing panel, device status tiles, system insets.
+
+  Verified: full Go gate PASS.
 
 ## 2. Test Seams and Critical Characterization
 
