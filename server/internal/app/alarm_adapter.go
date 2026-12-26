@@ -5,6 +5,7 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasaapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonosapp"
 )
 
@@ -67,8 +68,8 @@ func (a *calendarStoreAdapter) Get(id string) (alarmapp.Calendar, error) {
 }
 
 // The device service adapters rely on structural typing: the concrete
-// *sonosapp.SonosService, *HueService, *KasaService, and *ChromecastService
-// types already satisfy the alarmapp port interfaces. These constructor
+// *sonosapp.SonosService, *HueService, *kasaapp.KasaService, and
+// *ChromecastService types already satisfy the alarmapp port interfaces. These constructor
 // helpers handle the nil case, returning a nil interface when the concrete
 // service is nil so the executor's nil checks work correctly.
 
@@ -92,9 +93,9 @@ func NewHueLightingPort(svc *HueService) alarmapp.HueLighting {
 	return svc
 }
 
-// NewKasaPlugControlPort adapts a *KasaService to the
+// NewKasaPlugControlPort adapts a *kasaapp.KasaService to the
 // alarmapp.KasaPlugControl port. Returns nil for a nil service.
-func NewKasaPlugControlPort(svc *KasaService) alarmapp.KasaPlugControl {
+func NewKasaPlugControlPort(svc *kasaapp.KasaService) alarmapp.KasaPlugControl {
 	if svc == nil {
 		return nil
 	}

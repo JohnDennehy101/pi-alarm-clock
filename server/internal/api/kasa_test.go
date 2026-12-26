@@ -11,11 +11,12 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasa"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasaapp"
 )
 
 // fakeKasaClient implements the app package's kasaClient interface
 // (structurally: Go interfaces are satisfied by method sets, so this
-// package can inject a fake into app.NewKasaService without seeing
+// package can inject a fake into kasaapp.NewKasaService without seeing
 // the unexported interface type). It records switch calls so handler
 // tests can assert dispatch without hardware.
 type fakeKasaClient struct {
@@ -53,10 +54,10 @@ func (f *fakeKasaClient) SetRelayState(
 	return nil
 }
 
-func newKasaTestAPI(t *testing.T, client *fakeKasaClient) (*app.KasaService, http.Handler) {
+func newKasaTestAPI(t *testing.T, client *fakeKasaClient) (*kasaapp.KasaService, http.Handler) {
 	t.Helper()
 
-	service := app.NewKasaService(client)
+	service := kasaapp.NewKasaService(client)
 	a := &API{services: &app.Services{Kasa: service}}
 
 	mux := http.NewServeMux()
@@ -100,7 +101,7 @@ func TestKasaAPIStatus(t *testing.T) {
 		t.Fatalf("GET status = %d, body %s", rec.Code, rec.Body)
 	}
 
-	var status app.KasaStatus
+	var status kasaapp.KasaStatus
 	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
 		t.Fatalf("decode status: %v", err)
 	}
@@ -122,7 +123,7 @@ func TestKasaAPIStatus(t *testing.T) {
 		t, handler, http.MethodGet, "/api/v1/devices/kasa", "",
 	)
 
-	var failedStatus app.KasaStatus
+	var failedStatus kasaapp.KasaStatus
 	if err := json.Unmarshal(rec.Body.Bytes(), &failedStatus); err != nil {
 		t.Fatalf("decode status: %v", err)
 	}
@@ -146,7 +147,7 @@ func TestKasaAPIStatus(t *testing.T) {
 		t.Fatalf("connect = %d, body %s", rec.Code, rec.Body)
 	}
 
-	var connectedStatus app.KasaStatus
+	var connectedStatus kasaapp.KasaStatus
 	if err := json.Unmarshal(rec.Body.Bytes(), &connectedStatus); err != nil {
 		t.Fatalf("decode status: %v", err)
 	}

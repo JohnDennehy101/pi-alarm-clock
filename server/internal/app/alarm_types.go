@@ -3,6 +3,7 @@ package app
 import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasaapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonosapp"
 )
 
@@ -32,7 +33,7 @@ func NewAlarmService(
 func NewAlarmExecutor(
 	sonos *sonosapp.SonosService,
 	hue *HueService,
-	kasa *KasaService,
+	kasa *kasaapp.KasaService,
 	chromecast *ChromecastService,
 ) *AlarmExecutor {
 	return alarmapp.NewExecutor(

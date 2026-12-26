@@ -1,4 +1,4 @@
-package app
+package kasaapp
 
 import (
 	"context"
@@ -268,7 +268,7 @@ func discoveredKasaService(t *testing.T, ids ...string) (*KasaService, *fakeKasa
 
 func TestStartPlugControlSwitchesAllPlugsWhenEnabled(t *testing.T) {
 	service, fake := discoveredKasaService(t, "plug-1", "plug-2")
-	executor := NewAlarmExecutor(nil, nil, service, nil)
+	executor := alarmapp.NewExecutor(nil, nil, service, nil)
 
 	a := alarm.Alarm{
 		ID:   "alarm-1",
@@ -284,7 +284,7 @@ func TestStartPlugControlSwitchesAllPlugsWhenEnabled(t *testing.T) {
 
 func TestStartPlugControlDisabledDoesNothing(t *testing.T) {
 	service, fake := discoveredKasaService(t, "plug-1")
-	executor := NewAlarmExecutor(nil, nil, service, nil)
+	executor := alarmapp.NewExecutor(nil, nil, service, nil)
 
 	a := alarm.Alarm{
 		ID:   "alarm-1",
@@ -310,7 +310,7 @@ func TestStartPlugControlOneFailingPlugDoesNotBlockOthers(t *testing.T) {
 	fake.failPlugIDs = map[string]bool{"plug-1": true}
 	fake.mu.Unlock()
 
-	executor := NewAlarmExecutor(nil, nil, service, nil)
+	executor := alarmapp.NewExecutor(nil, nil, service, nil)
 
 	a := alarm.Alarm{
 		ID:   "alarm-1",

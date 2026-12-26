@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasaapp"
 )
 
 // kasaPlugResponse is the wire shape of a discovered plug: the
@@ -87,7 +87,7 @@ func (a *API) switchKasaPlug(
 	}
 
 	if err != nil {
-		if errors.Is(err, app.ErrKasaPlugNotFound) {
+		if errors.Is(err, kasaapp.ErrKasaPlugNotFound) {
 			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}

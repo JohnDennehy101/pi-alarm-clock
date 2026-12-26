@@ -3,12 +3,16 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasa"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasaapp"
 )
 
 // errStopCast halts a cast at its first provider request, so a test can
@@ -103,7 +107,6 @@ func (p *recordingBoardProvider) firstRequest(t *testing.T) BoardRenderRequest {
 
 		time.Sleep(10 * time.Millisecond)
 	}
-
 	t.Fatal("no board render request within 3s")
 
 	return BoardRenderRequest{}
@@ -139,11 +142,59 @@ func TestStartBoardDisplayCarriesAlarmCalendarReference(t *testing.T) {
 	}
 }
 
+// fakeExecutorKasaClient is a minimal hardware-free kasa client for the
+// executor integration test below.
+type fakeExecutorKasaClient struct {
+	mu           sync.Mutex
+	plugs        []kasa.Plug
+	relayChanges []string
+}
+
+func (f *fakeExecutorKasaClient) Discover(ctx context.Context) ([]kasa.Plug, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.plugs), nil
+}
+
+func (f *fakeExecutorKasaClient) SetRelayState(
+	ctx context.Context,
+	plug kasa.Plug,
+	on bool,
+) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	state := "off"
+	if on {
+		state = "on"
+	}
+
+	f.relayChanges = append(f.relayChanges, plug.ID+":"+state)
+
+	return nil
+}
+
+func (f *fakeExecutorKasaClient) changes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.relayChanges)
+}
+
 // A disabled Sonos setting makes StartAudio a no-op even without a Sonos
 // service, while the alarm's other legs still run.
 func TestStartAudioDisabledNoopsWhileOtherLegsRun(t *testing.T) {
-	service, fake := discoveredKasaService(t, "plug-1")
-	executor := NewAlarmExecutor(nil, nil, service, nil)
+	fake := &fakeExecutorKasaClient{
+		plugs: []kasa.Plug{{ID: "plug-1", Alias: "Lights", Model: "HS100", IP: "127.0.0.1"}},
+	}
+
+	service := kasaapp.NewKasaService(fake)
+	if err := service.Discover(context.Background()); err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+
+	executor := alarmapp.NewExecutor(nil, nil, service, nil)
 
 	a := alarm.Alarm{
 		ID:    "alarm-1",
@@ -159,5 +210,15 @@ func TestStartAudioDisabledNoopsWhileOtherLegsRun(t *testing.T) {
 		t.Fatalf("StartPlugControl error = %v, want nil", err)
 	}
 
-	waitForRelayChanges(t, fake, []string{"plug-1:on"})
+	// Poll for the relay change since StartPlugControl runs async.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if slices.Contains(fake.changes(), "plug-1:on") {
+			return
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	t.Fatal("plug-1:on not recorded within 3s")
 }
