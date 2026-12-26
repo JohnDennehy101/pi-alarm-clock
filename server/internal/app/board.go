@@ -254,11 +254,11 @@ type BoardService struct {
 	// suffix; preview URLs for the single-panel render endpoint are
 	// built from it.
 	previewBaseURL string
-	calendar       *CalendarService
+	calendar       BoardCalendarView
 	video          *videoStore
 
-	timetable    *bus.Timetable
-	realtime     *bus.RealtimeService
+	timetable    BoardTimetable
+	realtime     BoardRealtime
 	stopNumber   string
 	timeline     *Timeline
 	catalog      *TimelineCatalog
@@ -293,10 +293,22 @@ func NewBoardService(
 		timeline, _ = DefaultTimelineCatalog().Resolve("")
 	}
 
+	// Convert nil concrete pointers to nil interfaces so the nil checks
+	// in the render path work correctly.
+	var timetablePort BoardTimetable
+	if timetable != nil {
+		timetablePort = timetable
+	}
+
+	var realtimePort BoardRealtime
+	if realtime != nil {
+		realtimePort = realtime
+	}
+
 	return &BoardService{
 		boardsRoot:   boardsRoot,
-		timetable:    timetable,
-		realtime:     realtime,
+		timetable:    timetablePort,
+		realtime:     realtimePort,
 		timeline:     timeline,
 		catalog:      cfg.Catalog,
 		timelinePath: cfg.TimelinePath,
@@ -406,7 +418,7 @@ func (b *BoardService) setRenderer(renderer *display.BoardRenderer) {
 	b.renderer = renderer
 }
 
-func (b *BoardService) SetCalendar(calendar *CalendarService) {
+func (b *BoardService) SetCalendar(calendar BoardCalendarView) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 

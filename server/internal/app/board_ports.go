@@ -1,0 +1,57 @@
+package app
+
+import (
+	"context"
+	"time"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+)
+
+// Compile-time assertions that infrastructure adapters satisfy the
+// consumer-owned ports.
+var (
+	_ BoardRenderer     = (*display.BoardRenderer)(nil)
+	_ BoardTimetable    = (*bus.Timetable)(nil)
+	_ BoardRealtime     = (*bus.RealtimeService)(nil)
+	_ BoardCalendarView = (*calendar.Service)(nil)
+)
+
+// BoardRenderer is the consumer-owned port for rendering board frames.
+// The display.BoardRenderer infrastructure adapter implements this.
+type BoardRenderer interface {
+	RenderBoard(ctx context.Context, at time.Time, view display.BoardView) ([]byte, error)
+}
+
+// BoardTimetable is the consumer-owned port for bus timetable data.
+// The bus.Timetable infrastructure adapter implements this.
+type BoardTimetable interface {
+	MapTrips(stopNumber string, now time.Time, windowMinutes int, updates map[string]map[string]time.Time) ([]bus.MapTrip, error)
+	StopPosition(stopNumber string) (bus.MapCoordinate, error)
+	GetDepartures(stopNumber string, now time.Time, limit int) ([]bus.Departure, error)
+}
+
+// BoardRealtime is the consumer-owned port for realtime bus updates.
+// The bus.RealtimeService infrastructure adapter implements this.
+type BoardRealtime interface {
+	Updates() map[string]map[string]time.Time
+	Refresh(ctx context.Context, stopNumber string) error
+	Enrich(scheduled []bus.Departure) []bus.Departure
+}
+
+// BoardCalendarView is the consumer-owned port for calendar view
+// construction. The calendar.Service application service implements this.
+type BoardCalendarView interface {
+	GridView(calendarID string, now time.Time) *display.CalendarView
+	CountdownView(calendarID string, now time.Time, remaining time.Duration) *display.CalendarView
+	RevealView(ctx context.Context, calendarID string, now time.Time, stage int) *display.CalendarView
+	ContentView(ctx context.Context, calendarID string, now time.Time) *display.CalendarView
+	GridData(calendarID string, now time.Time) *display.CalendarGrid
+	ThemeFor(now time.Time) *display.CalendarTheme
+	DayContent(ctx context.Context, calendarID string, now time.Time) (*calendar.DayContent, error)
+	DayContentTransient(calendarID string, now time.Time) (*calendar.DayContent, error)
+	ContentKeyFor(calendarID, date string) string
+	ContentKeyTransientFor(calendarID, date string) string
+	FestiveLightingFor(now time.Time) ([]string, int, bool)
+}
