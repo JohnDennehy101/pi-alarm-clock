@@ -179,7 +179,7 @@ func (b *BoardService) prewarmTimelineCycle(
 	})
 }
 
-// prewarmVideoSlots walks one full timeline cycle starting at start and
+// PrewarmVideoSlots walks one full timeline cycle starting at start and
 // kicks off a background encode for each distinct video panel. errLog
 // receives prewarm failures so callers keep their exact log wording.
 func PrewarmVideoSlots(

@@ -176,7 +176,7 @@ func (s *ChromecastService) pairedClipDevice() string {
 	return ""
 }
 
-// setFestiveLighting wires the optional Hue ceremony lighting: when a board
+// SetFestiveLighting wires the optional Hue ceremony lighting: when a board
 // session starts whose intro includes calendar steps, the active theme's
 // configured lights glow for the intro duration.
 func (s *ChromecastService) SetFestiveLighting(

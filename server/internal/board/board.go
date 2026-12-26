@@ -446,7 +446,7 @@ func (b *BoardService) Configure(renderer *display.BoardRenderer, baseURL string
 	b.baseURL = baseURL
 }
 
-// setBaseURL records the media server's base URL (no path suffix) and
+// SetBaseURL records the media server's base URL (no path suffix) and
 // derives both the board-render URL base and the single-panel render
 // preview base from it.
 func (b *BoardService) SetBaseURL(mediaBaseURL string) {
@@ -773,7 +773,7 @@ func mapCoordinates(coords []bus.MapCoordinate) []display.MapPoint {
 	return points
 }
 
-// setBusStopNumber records the configured bus stop the live preview
+// SetBusStopNumber records the configured bus stop the live preview
 // render loads its panels' data for.
 func (b *BoardService) SetBusStopNumber(stopNumber string) {
 	b.mu.Lock()
