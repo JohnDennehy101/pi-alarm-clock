@@ -298,7 +298,16 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
 
 ## 6. Final Integration and Cleanup
 
-- [ ] 6.1 Remove the temporary `internal/app` facade and obsolete compatibility adapters after all callers—including `cmd/api` and `cmd/dashboard/preview`—are migrated; verify `go list ./...` shows no remaining dependency on the catch-all package and the full Go gate passes.
+- [x] 6.1 Remove the temporary `internal/app` facade and obsolete compatibility adapters after all callers—including `cmd/api` and `cmd/dashboard/preview`—are migrated; verify `go list ./...` shows no remaining dependency on the catch-all package and the full Go gate passes.
+
+  **Completion note (6.1):** The `internal/app` catch-all package is fully removed. Completed in sub-tasks:
+  - **6.1a** (commit `053d466`): SonosService → `internal/sonosapp`
+  - **6.1b** (commit `4dfd644`): KasaService → `internal/kasaapp`
+  - **6.1c** (commit `de4bf59`): HueService → `internal/hueapp`
+  - **6.1d** (commit `4fb1b62`): BoardService + Timeline → `internal/board` (12 production + 15 test files); calendar repository/content adapters moved into `internal/calendar/adapter.go` to break import cycle
+  - **6.1e** (commit `3cd2a5a`): ChromecastService → `internal/chromecastapp` (1003 lines + 8 test files); exported `SetBusStopNumber`, `SetFestiveLighting`, `SetBoardProvider`, `TimelineHasCalendarIntro`
+  - **6.1f+6.1g** (commit `4bdf18c`): Services composition moved to `cmd/api/main.go` (`newServices` + `startServices`); `Services` dependency container defined in `internal/api/services.go`; port adapters moved into their respective packages (`calendar/adapter.go`, `media/adapter.go`, `alarmapp/adapter.go`); `internal/app/` deleted (6 files)
+  - **Verified:** `go list -deps ./... | grep 'internal/app$'` returns nothing — zero dependencies on the catch-all package. Full Go gate PASS, gofmt clean.
 - [ ] 6.2 Check the final dependency rules with `go list` and targeted source inspection: no infrastructure imports from `internal/api`, no `net/http` in feature application logic, no construction or behavioral use of infrastructure implementations by feature application code, and only the explicitly approved type-only shared DTO imports from design Decision 1; verify board/weather/realtime consumers use ports, the inspection is clean, and the full Go gate passes.
 - [ ] 6.3 Review every touched file for cohesive naming, focused responsibilities, typed contracts, and the repository comment policy, removing only stale or obvious narration; verify the diff review is complete, `gofmt -l` prints nothing, and the full Go gate passes.
 - [ ] 6.4 Verify the final integration with the full Go gate and `GOCACHE=/tmp/go-build-cache go test -race ./...` (or document any environment-specific exclusion), and confirm every preceding checkbox has direct test or command evidence.
