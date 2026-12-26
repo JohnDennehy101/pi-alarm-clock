@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
@@ -96,27 +97,27 @@ func (f *alwaysFailClient) loads() int {
 // load path; video lookups fail so video slots fall back to frames.
 type fakeBoardProvider struct{}
 
-func (f *fakeBoardProvider) ResolveTimeline(order string) (*Timeline, error) {
+func (f *fakeBoardProvider) ResolveTimeline(order string) (*board.Timeline, error) {
 	return nil, errors.New("not used")
 }
 
 func (f *fakeBoardProvider) ResolveTimelineForCast(
 	order, intro string,
 	introDuration *time.Duration,
-) (*Timeline, error) {
+) (*board.Timeline, error) {
 	return nil, errors.New("not used")
 }
 
 func (f *fakeBoardProvider) ResolvePresetTimelineForCast(
 	preset, intro string,
 	introDuration *time.Duration,
-) (*Timeline, error) {
+) (*board.Timeline, error) {
 	return nil, errors.New("not used")
 }
 
 func (f *fakeBoardProvider) BoardURLForTimeline(
 	ctx context.Context,
-	req BoardRenderRequest,
+	req board.BoardRenderRequest,
 	stopNumber string,
 ) (string, error) {
 	return "http://example.test/frame.png", nil
@@ -124,23 +125,23 @@ func (f *fakeBoardProvider) BoardURLForTimeline(
 
 func (f *fakeBoardProvider) BoardVideoURLForTimeline(
 	ctx context.Context,
-	req BoardRenderRequest,
+	req board.BoardRenderRequest,
 ) (string, error) {
 	return "", errors.New("no video")
 }
 
 func (f *fakeBoardProvider) PrewarmVideoForTimeline(
 	ctx context.Context,
-	req BoardRenderRequest,
+	req board.BoardRenderRequest,
 ) error {
 	return nil
 }
 
 // refreshTestTimeline is a frames-only timeline whose 20ms refresh makes
 // the session loop iterate quickly in tests.
-func refreshTestTimeline() *Timeline {
-	return &Timeline{
-		Steps: []TimelineStep{
+func refreshTestTimeline() *board.Timeline {
+	return &board.Timeline{
+		Steps: []board.TimelineStep{
 			{
 				Panel:    display.PanelWeather,
 				Duration: 10 * time.Minute,

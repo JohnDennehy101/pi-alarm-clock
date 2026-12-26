@@ -1,4 +1,4 @@
-package app
+package board
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
@@ -59,7 +60,7 @@ func (f *fakeStoryboardEncoder) invocations() int {
 	return f.calls
 }
 
-func videoBoardService(t *testing.T) (*BoardService, *CalendarService) {
+func videoBoardService(t *testing.T) (*BoardService, *calendar.Service) {
 	t.Helper()
 
 	dataDir := t.TempDir()
@@ -81,11 +82,11 @@ func videoBoardService(t *testing.T) (*BoardService, *CalendarService) {
 
 	board.Configure(renderer, "http://boards.local/display/boards")
 
-	calendar := NewCalendarService(dataDir)
-	board.SetCalendar(calendar)
+	calendarSvc := calendar.NewService(dataDir)
+	board.SetCalendar(calendarSvc)
 	board.video.encoder = &fakeStoryboardEncoder{}
 
-	return board, calendar
+	return board, calendarSvc
 }
 
 func countdownTimeline() *Timeline {

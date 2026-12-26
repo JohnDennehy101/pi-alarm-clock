@@ -10,6 +10,7 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasa"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasaapp"
@@ -23,39 +24,39 @@ var errStopCast = errors.New("stop cast")
 // and stops the cast at its first request.
 type recordingBoardProvider struct {
 	mu       sync.Mutex
-	requests []BoardRenderRequest
-	timeline *Timeline
+	requests []board.BoardRenderRequest
+	timeline *board.Timeline
 }
 
 func newRecordingBoardProvider() *recordingBoardProvider {
 	return &recordingBoardProvider{
-		timeline: &Timeline{Steps: []TimelineStep{
+		timeline: &board.Timeline{Steps: []board.TimelineStep{
 			{Panel: display.PanelWeather, Duration: time.Minute, Refresh: time.Minute},
 		}},
 	}
 }
 
-func (p *recordingBoardProvider) ResolveTimeline(order string) (*Timeline, error) {
+func (p *recordingBoardProvider) ResolveTimeline(order string) (*board.Timeline, error) {
 	return p.timeline, nil
 }
 
 func (p *recordingBoardProvider) ResolveTimelineForCast(
 	order, intro string,
 	introDuration *time.Duration,
-) (*Timeline, error) {
+) (*board.Timeline, error) {
 	return p.timeline, nil
 }
 
 func (p *recordingBoardProvider) ResolvePresetTimelineForCast(
 	preset, intro string,
 	introDuration *time.Duration,
-) (*Timeline, error) {
+) (*board.Timeline, error) {
 	return p.timeline, nil
 }
 
 func (p *recordingBoardProvider) BoardURLForTimeline(
 	ctx context.Context,
-	req BoardRenderRequest,
+	req board.BoardRenderRequest,
 	stopNumber string,
 ) (string, error) {
 	p.record(req)
@@ -65,7 +66,7 @@ func (p *recordingBoardProvider) BoardURLForTimeline(
 
 func (p *recordingBoardProvider) BoardVideoURLForTimeline(
 	ctx context.Context,
-	req BoardRenderRequest,
+	req board.BoardRenderRequest,
 ) (string, error) {
 	p.record(req)
 
@@ -74,21 +75,21 @@ func (p *recordingBoardProvider) BoardVideoURLForTimeline(
 
 func (p *recordingBoardProvider) PrewarmVideoForTimeline(
 	ctx context.Context,
-	req BoardRenderRequest,
+	req board.BoardRenderRequest,
 ) error {
 	p.record(req)
 
 	return errStopCast
 }
 
-func (p *recordingBoardProvider) record(req BoardRenderRequest) {
+func (p *recordingBoardProvider) record(req board.BoardRenderRequest) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	p.requests = append(p.requests, req)
 }
 
-func (p *recordingBoardProvider) firstRequest(t *testing.T) BoardRenderRequest {
+func (p *recordingBoardProvider) firstRequest(t *testing.T) board.BoardRenderRequest {
 	t.Helper()
 
 	deadline := time.Now().Add(3 * time.Second)
@@ -109,7 +110,7 @@ func (p *recordingBoardProvider) firstRequest(t *testing.T) BoardRenderRequest {
 	}
 	t.Fatal("no board render request within 3s")
 
-	return BoardRenderRequest{}
+	return board.BoardRenderRequest{}
 }
 
 // The executor hands the firing alarm's stored calendar reference to the

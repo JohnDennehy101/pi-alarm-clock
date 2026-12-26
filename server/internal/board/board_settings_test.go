@@ -1,4 +1,4 @@
-package app
+package board
 
 import (
 	"context"
@@ -695,7 +695,7 @@ func TestBoardServiceTimelineSettingsViewPreviews(t *testing.T) {
 		Catalog:      nil,
 		TimelinePath: filepath.Join(t.TempDir(), "board-timeline.yml"),
 	})
-	board.setBaseURL("http://10.0.0.5:8080")
+	board.SetBaseURL("http://10.0.0.5:8080")
 
 	settings := board.TimelineSettings()
 

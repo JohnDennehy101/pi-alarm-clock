@@ -1,4 +1,4 @@
-package app
+package board
 
 import (
 	"context"
@@ -174,7 +174,7 @@ func (b *BoardService) prewarmTimelineCycle(
 	timeline *Timeline,
 	calendarID string,
 ) {
-	prewarmVideoSlots(ctx, b, start, timeline, calendarID, func(panel display.Panel, err error) {
+	PrewarmVideoSlots(ctx, b, start, timeline, calendarID, func(panel display.Panel, err error) {
 		log.Printf("Board prewarm: prewarming %s: %v", panel, err)
 	})
 }
@@ -182,7 +182,7 @@ func (b *BoardService) prewarmTimelineCycle(
 // prewarmVideoSlots walks one full timeline cycle starting at start and
 // kicks off a background encode for each distinct video panel. errLog
 // receives prewarm failures so callers keep their exact log wording.
-func prewarmVideoSlots(
+func PrewarmVideoSlots(
 	ctx context.Context,
 	provider BoardProvider,
 	start time.Time,

@@ -1,4 +1,4 @@
-package app
+package board
 
 import (
 	"bytes"
@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	calpkg "github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
@@ -61,7 +62,7 @@ func writeCalendarConfig(t *testing.T, dataDir, content string) {
 
 // contentCalendarService builds a calendar service against a fresh
 // database: content resolves from the calendar rows, not the YAML file.
-func contentCalendarService(t *testing.T) (*CalendarService, *database.Database) {
+func contentCalendarService(t *testing.T) (*calpkg.Service, *database.Database) {
 	t.Helper()
 
 	dataDir := t.TempDir()
@@ -72,10 +73,10 @@ func contentCalendarService(t *testing.T) (*CalendarService, *database.Database)
 	}
 	t.Cleanup(func() { db.Close() })
 
-	service := NewCalendarServiceWithContent(
+	service := calpkg.NewServiceWithContent(
 		dataDir,
-		db.CalendarRepository,
-		db.MediaRepository,
+		calpkg.NewRepositoryPort(db.CalendarRepository),
+		calpkg.NewContentPort(db.MediaRepository),
 	)
 
 	return service, db
@@ -245,10 +246,10 @@ func TestCalendarDrawnAssignmentRecordedOnce(t *testing.T) {
 	}
 
 	// A second service over the same rows re-reads the assignment.
-	reread := NewCalendarServiceWithContent(
+	reread := calpkg.NewServiceWithContent(
 		t.TempDir(),
-		db.CalendarRepository,
-		db.MediaRepository,
+		calpkg.NewRepositoryPort(db.CalendarRepository),
+		calpkg.NewContentPort(db.MediaRepository),
 	)
 
 	again, err := reread.DayContent(context.Background(), calendar.ID, now)
@@ -676,7 +677,7 @@ func abs(value int) int {
 // Without a content store the doors grid keeps its historic December
 // default: doors inside December 1-24, month outside.
 func TestCalendarGridStyleByMonth(t *testing.T) {
-	service := NewCalendarService(t.TempDir())
+	service := calpkg.NewService(t.TempDir())
 
 	january := service.GridData("", time.Date(2026, 1, 14, 7, 0, 0, 0, time.UTC))
 	if january.Style != display.CalendarGridMonth {
@@ -722,7 +723,7 @@ func TestCalendarGridDoorsInsideCalendarRange(t *testing.T) {
 // it back from disk.
 func renderRevealFrame(
 	t *testing.T,
-	calendar *CalendarService,
+	calendar *calpkg.Service,
 	timeline *Timeline,
 	start, render time.Time,
 ) image.Image {
@@ -801,7 +802,7 @@ func TestRevealPanelRendersNoContentWithoutAddressedCalendar(t *testing.T) {
 
 	control := renderRevealFrame(
 		t,
-		NewCalendarService(t.TempDir()),
+		calpkg.NewService(t.TempDir()),
 		timeline,
 		start,
 		render,
@@ -823,7 +824,7 @@ themes:
     accent: "#ff0000"
 `)
 
-	service := NewCalendarService(dataDir)
+	service := calpkg.NewService(dataDir)
 
 	december := service.ThemeFor(time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC))
 	if december.Accent.R != 255 || december.Accent.G != 0 {
@@ -849,7 +850,7 @@ themes:
     style: christmas
 `)
 
-	service := NewCalendarService(dataDir)
+	service := calpkg.NewService(dataDir)
 
 	december := service.ThemeFor(time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC))
 	if december.Style != display.CalendarStyleChristmas {
@@ -876,7 +877,7 @@ themes:
     style: halloween
 `)
 
-	service := NewCalendarService(dataDir)
+	service := calpkg.NewService(dataDir)
 
 	theme := service.ThemeFor(time.Date(2026, 7, 1, 7, 0, 0, 0, time.UTC))
 	if theme.Style != display.CalendarStylePlain {

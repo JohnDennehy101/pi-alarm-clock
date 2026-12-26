@@ -11,6 +11,7 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 )
 
@@ -26,11 +27,11 @@ func newBoardTimelineTestAPI(t *testing.T) (http.Handler, *database.Database) {
 
 	t.Cleanup(func() { db.Close() })
 
-	board := app.NewBoardService(
+	boardSvc := board.NewBoardService(
 		"",
 		nil,
 		nil,
-		app.BoardTimelineConfig{
+		board.BoardTimelineConfig{
 			Timeline:     nil,
 			Catalog:      nil,
 			TimelinePath: filepath.Join(dataDir, "board-timeline.yml"),
@@ -38,7 +39,7 @@ func newBoardTimelineTestAPI(t *testing.T) (http.Handler, *database.Database) {
 		},
 	)
 
-	a := &API{services: &app.Services{Board: board}}
+	a := &API{services: &app.Services{Board: boardSvc}}
 
 	mux := http.NewServeMux()
 
@@ -88,7 +89,7 @@ func TestBoardTimelineAPIGetAndUpdateView(t *testing.T) {
 		t.Fatalf("GET timeline status = %d, body %s", rec.Code, rec.Body)
 	}
 
-	var settings app.BoardTimelineSettings
+	var settings board.BoardTimelineSettings
 	if err := json.Unmarshal(rec.Body.Bytes(), &settings); err != nil {
 		t.Fatalf("decode settings: %v", err)
 	}
@@ -349,7 +350,7 @@ func newPresetAlarm(t *testing.T, db *database.Database, name, preset string) *a
 func TestBoardTimelineAPIIntro(t *testing.T) {
 	handler, _ := newBoardTimelineTestAPI(t)
 
-	var settings app.BoardTimelineSettings
+	var settings board.BoardTimelineSettings
 
 	rec := performBoardRequest(
 		t,

@@ -9,6 +9,7 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/audio"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
@@ -25,7 +26,7 @@ type Services struct {
 	Hue          *hueapp.HueService
 	Kasa         *kasaapp.KasaService
 	Chromecast   *ChromecastService
-	Board        *BoardService
+	Board        *board.BoardService
 	Calendar     *CalendarService
 	MediaService *media.Service
 	Audio        *audio.AudioManager
@@ -89,7 +90,7 @@ func NewServices(
 		)
 	}
 
-	boardTimeline, boardCatalog, err := OpenBoardTimeline(
+	boardTimeline, boardCatalog, err := board.OpenBoardTimeline(
 		cfg.DataDir,
 		cfg.BusBoard.BoardScheduleSpec,
 	)
@@ -117,11 +118,11 @@ func NewServices(
 		Hue:        hueapp.NewHueService(cfg.Devices.HueAPIKey),
 		Kasa:       kasaapp.NewKasaService(&kasa.Client{}),
 		Chromecast: NewChromecastService(filepath.Join(cfg.DataDir, "chromecast.json")),
-		Board: NewBoardService(
+		Board: board.NewBoardService(
 			filepath.Join(cfg.DataDir, "boards"),
 			cfg.BusBoard.Timetable,
 			bus.NewRealtimeService(realtimeClient),
-			BoardTimelineConfig{
+			board.BoardTimelineConfig{
 				Timeline:     boardTimeline,
 				Catalog:      boardCatalog,
 				TimelinePath: filepath.Join(cfg.DataDir, "board-timeline.yml"),
@@ -144,7 +145,7 @@ func NewServices(
 
 	services.Board.SetCalendar(calendar)
 	services.Chromecast.setBusStopNumber(cfg.BusBoard.StopNumber)
-	services.Board.setBusStopNumber(cfg.BusBoard.StopNumber)
+	services.Board.SetBusStopNumber(cfg.BusBoard.StopNumber)
 	services.Chromecast.setFestiveLighting(services.Hue, calendar.FestiveLightingFor)
 	services.Chromecast.setBoardProvider(services.Board)
 
@@ -224,7 +225,7 @@ func (s *Services) startMedia(ctx context.Context) {
 		return
 	}
 
-	s.Board.setRenderer(boardRenderer)
+	s.Board.SetRenderer(boardRenderer)
 	boardRenderer.SetCalendarSource(s.Board.LiveCalendarView)
 	boardRenderer.SetBusSource(s.Board.LiveBusView)
 	boardRenderer.SetPreviewCache(display.NewPreviewCache(display.PreviewCacheTTL, time.Now))
@@ -240,7 +241,7 @@ func (s *Services) startBoardURL() {
 	}
 
 	s.mediaBaseURL = fmt.Sprintf("http://%s:%d", ip, s.config.MediaPort)
-	s.Board.setBaseURL(s.mediaBaseURL)
+	s.Board.SetBaseURL(s.mediaBaseURL)
 }
 
 // MediaURL resolves a media-server path (for example

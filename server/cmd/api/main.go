@@ -17,6 +17,7 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/audio"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/auth"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/basemap"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/config"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
@@ -41,7 +42,7 @@ type application struct {
 	fingerprint  string
 	db           *database.Database
 	scheduler    *scheduler.Scheduler
-	prewarmer    *app.BoardPrewarmer
+	prewarmer    *board.BoardPrewarmer
 	timetable    *bus.Timetable
 }
 
@@ -120,9 +121,9 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 
 	// Overnight (lookahead) prewarming of the calendar clips each alarm's
 	// board session will play, so the alarm never races an encode.
-	var prewarmer *app.BoardPrewarmer
+	var prewarmer *board.BoardPrewarmer
 	if cfg.ChromecastEnabled {
-		prewarmer = app.NewBoardPrewarmer(services.Alarm, services.Board, time.Local)
+		prewarmer = board.NewBoardPrewarmer(services.Alarm, services.Board, time.Local)
 	}
 
 	deviceStore, err := auth.OpenStore(filepath.Join(cfg.DataDir, "devices.json"))

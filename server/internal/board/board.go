@@ -1,4 +1,4 @@
-package app
+package board
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
@@ -282,6 +283,18 @@ type BoardTimelineConfig struct {
 	Presets      *database.BoardPresetRepository
 }
 
+// boardIntroDuration converts an alarm's stored intro duration (whole
+// seconds, nullable) to the duration form the timeline resolution takes.
+func boardIntroDuration(settings alarm.ChromecastSettings) *time.Duration {
+	if settings.BoardIntroDuration == nil {
+		return nil
+	}
+
+	seconds := time.Duration(*settings.BoardIntroDuration) * time.Second
+
+	return &seconds
+}
+
 func NewBoardService(
 	boardsRoot string,
 	timetable *bus.Timetable,
@@ -411,7 +424,7 @@ func (b *BoardService) ResolvePresetTimelineForCast(
 	return timeline, nil
 }
 
-func (b *BoardService) setRenderer(renderer *display.BoardRenderer) {
+func (b *BoardService) SetRenderer(renderer *display.BoardRenderer) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -436,7 +449,7 @@ func (b *BoardService) Configure(renderer *display.BoardRenderer, baseURL string
 // setBaseURL records the media server's base URL (no path suffix) and
 // derives both the board-render URL base and the single-panel render
 // preview base from it.
-func (b *BoardService) setBaseURL(mediaBaseURL string) {
+func (b *BoardService) SetBaseURL(mediaBaseURL string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -762,7 +775,7 @@ func mapCoordinates(coords []bus.MapCoordinate) []display.MapPoint {
 
 // setBusStopNumber records the configured bus stop the live preview
 // render loads its panels' data for.
-func (b *BoardService) setBusStopNumber(stopNumber string) {
+func (b *BoardService) SetBusStopNumber(stopNumber string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 

@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecast"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/fsutil"
@@ -43,7 +43,7 @@ type ChromecastService struct {
 	lastError        string
 	persistPath      string
 
-	boardProvider BoardProvider
+	boardProvider board.BoardProvider
 	busStopNumber string
 
 	hue           *hueapp.HueService
@@ -190,7 +190,7 @@ func (s *ChromecastService) setFestiveLighting(
 	s.festiveLights = resolver
 }
 
-func (s *ChromecastService) setBoardProvider(provider BoardProvider) {
+func (s *ChromecastService) setBoardProvider(provider board.BoardProvider) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -458,7 +458,7 @@ func (s *ChromecastService) RunBoardCast(
 func (s *ChromecastService) timelineFor(
 	preset, order, intro string,
 	introDuration *time.Duration,
-) (*Timeline, error) {
+) (*board.Timeline, error) {
 	s.mu.Lock()
 	provider := s.boardProvider
 	s.mu.Unlock()
@@ -472,18 +472,6 @@ func (s *ChromecastService) timelineFor(
 	}
 
 	return provider.ResolveTimelineForCast(order, intro, introDuration)
-}
-
-// boardIntroDuration converts an alarm's stored intro duration (whole
-// seconds, nullable) to the duration form the timeline resolution takes.
-func boardIntroDuration(settings alarm.ChromecastSettings) *time.Duration {
-	if settings.BoardIntroDuration == nil {
-		return nil
-	}
-
-	seconds := time.Duration(*settings.BoardIntroDuration) * time.Second
-
-	return &seconds
 }
 
 // boardSessionClient is the cast-client behaviour the board session loop
@@ -504,7 +492,7 @@ func (s *ChromecastService) refreshBoardCast(
 	start time.Time,
 	windowMinutes int,
 	stopNumber string,
-	timeline *Timeline,
+	timeline *board.Timeline,
 	calendarID string,
 ) error {
 	if timeline == nil {
@@ -554,7 +542,7 @@ func (s *ChromecastService) refreshBoardCast(
 		// Frame loads go out as repeating queue items (Client.LoadImage),
 		// so the media session reports PLAYING between refreshes and the
 		// receiver holds the board without periodic app restarts.
-		if slot.Kind == StepKindVideo &&
+		if slot.Kind == board.StepKindVideo &&
 			s.loadBoardVideo(ctx, client, start, now, timeline, calendarID) {
 			continue
 		}
@@ -606,7 +594,7 @@ func (s *ChromecastService) playInitialBoardVideo(
 	ctx context.Context,
 	client boardSessionClient,
 	start time.Time,
-	timeline *Timeline,
+	timeline *board.Timeline,
 	calendarID string,
 ) {
 	s.mu.Lock()
@@ -620,11 +608,11 @@ func (s *ChromecastService) playInitialBoardVideo(
 	now := time.Now()
 
 	slot := timeline.At(start, now)
-	if slot.Kind != StepKindVideo {
+	if slot.Kind != board.StepKindVideo {
 		return
 	}
 
-	videoURL, err := provider.BoardVideoURLForTimeline(ctx, BoardRenderRequest{
+	videoURL, err := provider.BoardVideoURLForTimeline(ctx, board.BoardRenderRequest{
 		SessionStart: start,
 		RenderTime:   now,
 		Timeline:     timeline,
@@ -652,7 +640,7 @@ func (s *ChromecastService) loadBoardVideo(
 	client boardSessionClient,
 	start time.Time,
 	now time.Time,
-	timeline *Timeline,
+	timeline *board.Timeline,
 	calendarID string,
 ) bool {
 	s.mu.Lock()
@@ -663,7 +651,7 @@ func (s *ChromecastService) loadBoardVideo(
 		return false
 	}
 
-	videoURL, err := provider.BoardVideoURLForTimeline(ctx, BoardRenderRequest{
+	videoURL, err := provider.BoardVideoURLForTimeline(ctx, board.BoardRenderRequest{
 		SessionStart: start,
 		RenderTime:   now,
 		Timeline:     timeline,
@@ -692,7 +680,7 @@ func (s *ChromecastService) loadBoardVideo(
 // encodes for every video slot so the alarm hot path hits a warm cache.
 func (s *ChromecastService) prewarmBoardVideos(ctx context.Context,
 	start time.Time,
-	timeline *Timeline,
+	timeline *board.Timeline,
 	calendarID string,
 ) {
 	s.mu.Lock()
@@ -703,7 +691,7 @@ func (s *ChromecastService) prewarmBoardVideos(ctx context.Context,
 		return
 	}
 
-	prewarmVideoSlots(ctx, provider, start, timeline, calendarID, func(panel display.Panel, err error) {
+	board.PrewarmVideoSlots(ctx, provider, start, timeline, calendarID, func(panel display.Panel, err error) {
 		log.Printf("Chromecast: prewarming board video failed: %v", err)
 	})
 }
@@ -717,7 +705,7 @@ func (s *ChromecastService) prewarmBoardVideos(ctx context.Context,
 func (s *ChromecastService) startFestiveLighting(
 	ctx context.Context,
 	start time.Time,
-	timeline *Timeline,
+	timeline *board.Timeline,
 ) {
 	s.mu.Lock()
 	hue := s.hue
@@ -748,7 +736,7 @@ func (s *ChromecastService) startFestiveLighting(
 	}()
 }
 
-func timelineHasCalendarIntro(timeline *Timeline) bool {
+func timelineHasCalendarIntro(timeline *board.Timeline) bool {
 	if timeline == nil {
 		return false
 	}
@@ -767,7 +755,7 @@ func (s *ChromecastService) boardURL(
 	sessionStart time.Time,
 	renderTime time.Time,
 	stopNumber string,
-	timeline *Timeline,
+	timeline *board.Timeline,
 	calendarID string,
 ) (string, error) {
 	if timeline == nil {
@@ -785,7 +773,7 @@ func (s *ChromecastService) boardURL(
 		return "", fmt.Errorf("board provider is not configured")
 	}
 
-	return provider.BoardURLForTimeline(ctx, BoardRenderRequest{
+	return provider.BoardURLForTimeline(ctx, board.BoardRenderRequest{
 		SessionStart: sessionStart,
 		RenderTime:   renderTime,
 		Timeline:     timeline,

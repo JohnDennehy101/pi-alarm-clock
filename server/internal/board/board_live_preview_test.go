@@ -1,4 +1,4 @@
-package app
+package board
 
 import (
 	"context"
@@ -53,7 +53,7 @@ func livePreviewBoard(t *testing.T, timetable *bus.Timetable) *BoardService {
 
 func TestBoardServiceLiveBusViewLoadsConfiguredStop(t *testing.T) {
 	board := livePreviewBoard(t, livePreviewTimetable(t))
-	board.setBusStopNumber("000001")
+	board.SetBusStopNumber("000001")
 
 	now := time.Date(2026, 3, 2, 7, 50, 0, 0, livePreviewLocation(t))
 	ctx := context.Background()
@@ -143,7 +143,7 @@ func TestBoardServiceLiveBusViewWithoutStopAnswersNoData(t *testing.T) {
 	// A stop configured against no timetable fails the same way: the
 	// loaders error and the preview keeps its no-data state.
 	board = livePreviewBoard(t, nil)
-	board.setBusStopNumber("000001")
+	board.SetBusStopNumber("000001")
 
 	for _, panel := range []display.Panel{
 		display.PanelBus,

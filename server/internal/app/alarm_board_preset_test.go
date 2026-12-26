@@ -8,6 +8,7 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
@@ -124,13 +125,13 @@ func TestChromecastTimelineForCastResolvesPresetReference(t *testing.T) {
 		t.Fatalf("Create preset: %v", err)
 	}
 
-	board := NewBoardService("", nil, nil, BoardTimelineConfig{
-		Catalog: DefaultTimelineCatalog(),
+	boardSvc := board.NewBoardService("", nil, nil, board.BoardTimelineConfig{
+		Catalog: board.DefaultTimelineCatalog(),
 		Presets: db.BoardPresetRepository,
 	})
 
 	cast := NewChromecastService("")
-	cast.setBoardProvider(board)
+	cast.setBoardProvider(boardSvc)
 
 	// "morning" is not a catalog preset, so the cast follows the stored
 	// reference's composition directly rather than name-matching an
@@ -180,13 +181,13 @@ func TestMigratedPresetAlarmCastsItsPreset(t *testing.T) {
 		t.Fatalf("get alarm: %v", err)
 	}
 
-	board := NewBoardService("", nil, nil, BoardTimelineConfig{
-		Catalog: DefaultTimelineCatalog(),
+	boardSvc := board.NewBoardService("", nil, nil, board.BoardTimelineConfig{
+		Catalog: board.DefaultTimelineCatalog(),
 		Presets: db.BoardPresetRepository,
 	})
 
 	cast := NewChromecastService("")
-	cast.setBoardProvider(board)
+	cast.setBoardProvider(boardSvc)
 
 	timeline, err := cast.timelineFor(
 		got.Chromecast.BoardTimelinePreset,

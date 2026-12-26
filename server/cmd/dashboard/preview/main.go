@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/basemap"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/config"
@@ -77,7 +77,7 @@ func run(minutes int, stop string, order string, video string, date string) erro
 		log.Printf("Bus timetable unavailable: %v", err)
 	}
 
-	timeline, catalog, err := app.OpenBoardTimeline(cfg.DataDir, cfg.BoardSchedule)
+	timeline, catalog, err := board.OpenBoardTimeline(cfg.DataDir, cfg.BoardSchedule)
 	if err != nil {
 		log.Printf("Board timeline config invalid, using built-in default: %v", err)
 
@@ -86,7 +86,7 @@ func run(minutes int, stop string, order string, video string, date string) erro
 
 	if order != "" {
 		if catalog == nil {
-			catalog = app.DefaultTimelineCatalog()
+			catalog = board.DefaultTimelineCatalog()
 		}
 
 		resolved, err := catalog.Resolve(order)
@@ -103,11 +103,11 @@ func run(minutes int, stop string, order string, video string, date string) erro
 
 	boardsRoot := filepath.Join(cfg.DataDir, "boards")
 
-	board := app.NewBoardService(
+	boardSvc := board.NewBoardService(
 		boardsRoot,
 		timetable,
 		bus.NewRealtimeService(realtimeClient(cfg)),
-		app.BoardTimelineConfig{
+		board.BoardTimelineConfig{
 			Timeline:     timeline,
 			Catalog:      catalog,
 			TimelinePath: filepath.Join(cfg.DataDir, "board-timeline.yml"),
@@ -126,12 +126,12 @@ func run(minutes int, stop string, order string, video string, date string) erro
 
 		calendarSvc = calendar.NewServiceWithContent(
 			cfg.DataDir,
-			app.NewCalendarRepositoryPort(db.CalendarRepository),
-			app.NewCalendarContentPort(db.MediaRepository),
+			calendar.NewRepositoryPort(db.CalendarRepository),
+			calendar.NewContentPort(db.MediaRepository),
 		)
 	}
 
-	board.SetCalendar(calendarSvc)
+	boardSvc.SetCalendar(calendarSvc)
 
 	var basemapProvider display.BasemapProvider
 	if cfg.MapboxToken != "" {
@@ -159,14 +159,14 @@ func run(minutes int, stop string, order string, video string, date string) erro
 
 	// The base URL is only used in the URLs that would be handed to a
 	// Chromecast; nothing fetches it here.
-	board.Configure(renderer, "http://preview.invalid/display/boards")
+	boardSvc.Configure(renderer, "http://preview.invalid/display/boards")
 
 	if timeline == nil {
-		timeline, _ = app.DefaultTimelineCatalog().Resolve("")
+		timeline, _ = board.DefaultTimelineCatalog().Resolve("")
 	}
 
 	if video != "" {
-		return renderVideoClip(ctx, board, cfg.DataDir, video, date)
+		return renderVideoClip(ctx, boardSvc, cfg.DataDir, video, date)
 	}
 
 	start := sessionStart(date)
@@ -178,7 +178,7 @@ func run(minutes int, stop string, order string, video string, date string) erro
 	for renderAt.Before(end) {
 		slot := timeline.At(start, renderAt)
 
-		_, err := board.BoardURL(ctx, start, renderAt, stop)
+		_, err := boardSvc.BoardURL(ctx, start, renderAt, stop)
 		if err != nil {
 			log.Printf("Rendering frame at %s failed: %v", renderAt.Format("15:04:05"), err)
 		} else {
@@ -218,7 +218,7 @@ func sessionStart(date string) time.Time {
 
 func renderVideoClip(
 	ctx context.Context,
-	board *app.BoardService,
+	boardSvc *board.BoardService,
 	dataDir string,
 	video string,
 	date string,
@@ -233,7 +233,7 @@ func renderVideoClip(
 		at = time.Now().Truncate(time.Minute)
 	}
 
-	url, err := board.RenderPreviewVideo(ctx, "", panel, at)
+	url, err := boardSvc.RenderPreviewVideo(ctx, "", panel, at)
 	if err != nil {
 		return fmt.Errorf("rendering %s: %w", video, err)
 	}

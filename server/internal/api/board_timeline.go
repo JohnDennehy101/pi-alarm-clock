@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 )
 
 func (a *API) getBoardTimeline(w http.ResponseWriter, r *http.Request) {
@@ -213,8 +213,8 @@ func (a *API) deleteBoardTimelinePreset(w http.ResponseWriter, r *http.Request) 
 
 func writeBoardError(w http.ResponseWriter, err error) {
 	writeMappedError(w, err, []errorMapping{
-		{err: app.ErrBoardTimelinePresetExists, status: http.StatusConflict},
-		{err: app.ErrBoardTimelinePresetInUse, status: http.StatusConflict},
-		{err: app.ErrBoardTimelinePresetNotFound, status: http.StatusNotFound},
+		{err: board.ErrBoardTimelinePresetExists, status: http.StatusConflict},
+		{err: board.ErrBoardTimelinePresetInUse, status: http.StatusConflict},
+		{err: board.ErrBoardTimelinePresetNotFound, status: http.StatusNotFound},
 	}, http.StatusBadRequest, "")
 }

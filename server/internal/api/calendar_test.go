@@ -13,6 +13,8 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
+	calpkg "github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 )
 
@@ -42,24 +44,26 @@ func newCalendarTestAPIWithChromecast(
 	}
 	t.Cleanup(func() { db.Close() })
 
-	board := app.NewBoardService(
+	boardSvc := board.NewBoardService(
 		filepath.Join(dataDir, "boards"),
 		nil,
 		nil,
-		app.BoardTimelineConfig{TimelinePath: filepath.Join(dataDir, "board-timeline.yml")},
+		board.BoardTimelineConfig{TimelinePath: filepath.Join(dataDir, "board-timeline.yml")},
 	)
 
 	// The day endpoint's would-draw answer and the video endpoints'
 	// cache keys resolve day content, so the API keeps a
 	// content-backed calendar service.
-	calendar := app.NewCalendarServiceWithContent(
-		dataDir, db.CalendarRepository, db.MediaRepository,
+	calendarSvc := calpkg.NewServiceWithContent(
+		dataDir,
+		calpkg.NewRepositoryPort(db.CalendarRepository),
+		calpkg.NewContentPort(db.MediaRepository),
 	)
-	board.SetCalendar(calendar)
+	boardSvc.SetCalendar(calendarSvc)
 
 	a := &API{services: &app.Services{
-		Board:      board,
-		Calendar:   calendar,
+		Board:      boardSvc,
+		Calendar:   calendarSvc,
 		Chromecast: cast,
 	}}
 

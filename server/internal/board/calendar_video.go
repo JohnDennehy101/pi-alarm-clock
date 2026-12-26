@@ -1,4 +1,4 @@
-package app
+package board
 
 import (
 	"bytes"
@@ -637,7 +637,7 @@ func (b *BoardService) storyboardRender(
 	)
 
 	var (
-		content *DayContent
+		content *calendar.DayContent
 		err     error
 	)
 

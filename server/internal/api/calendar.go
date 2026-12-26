@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
@@ -548,7 +548,7 @@ func (a *API) renderCalendarVideo(w http.ResponseWriter, r *http.Request) {
 		r.Context(), calendar.ID, panel, at,
 	)
 	if err != nil {
-		if errors.Is(err, app.ErrVideoUnavailable) {
+		if errors.Is(err, board.ErrVideoUnavailable) {
 			writeError(w, http.StatusServiceUnavailable, err.Error())
 		} else {
 			writeError(w, http.StatusInternalServerError, err.Error())
