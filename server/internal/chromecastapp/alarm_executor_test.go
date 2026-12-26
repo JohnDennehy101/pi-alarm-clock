@@ -1,4 +1,4 @@
-package app
+package chromecastapp
 
 import (
 	"context"
@@ -119,9 +119,9 @@ func TestStartBoardDisplayCarriesAlarmCalendarReference(t *testing.T) {
 	provider := newRecordingBoardProvider()
 
 	cast := NewChromecastService("")
-	cast.setBoardProvider(provider)
+	cast.SetBoardProvider(provider)
 
-	executor := NewAlarmExecutor(nil, nil, nil, cast)
+	executor := alarmapp.NewExecutor(nil, nil, nil, cast)
 
 	a := alarm.Alarm{
 		ID: "alarm-1",

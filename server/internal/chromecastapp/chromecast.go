@@ -1,4 +1,4 @@
-package app
+package chromecastapp
 
 import (
 	"context"
@@ -179,7 +179,7 @@ func (s *ChromecastService) pairedClipDevice() string {
 // setFestiveLighting wires the optional Hue ceremony lighting: when a board
 // session starts whose intro includes calendar steps, the active theme's
 // configured lights glow for the intro duration.
-func (s *ChromecastService) setFestiveLighting(
+func (s *ChromecastService) SetFestiveLighting(
 	hue *hueapp.HueService,
 	resolver func(time.Time) ([]string, int, bool),
 ) {
@@ -190,14 +190,14 @@ func (s *ChromecastService) setFestiveLighting(
 	s.festiveLights = resolver
 }
 
-func (s *ChromecastService) setBoardProvider(provider board.BoardProvider) {
+func (s *ChromecastService) SetBoardProvider(provider board.BoardProvider) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.boardProvider = provider
 }
 
-func (s *ChromecastService) setBusStopNumber(stopNumber string) {
+func (s *ChromecastService) SetBusStopNumber(stopNumber string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -712,7 +712,7 @@ func (s *ChromecastService) startFestiveLighting(
 	resolver := s.festiveLights
 	s.mu.Unlock()
 
-	if hue == nil || resolver == nil || !timelineHasCalendarIntro(timeline) {
+	if hue == nil || resolver == nil || !TimelineHasCalendarIntro(timeline) {
 		return
 	}
 
@@ -736,7 +736,7 @@ func (s *ChromecastService) startFestiveLighting(
 	}()
 }
 
-func timelineHasCalendarIntro(timeline *board.Timeline) bool {
+func TimelineHasCalendarIntro(timeline *board.Timeline) bool {
 	if timeline == nil {
 		return false
 	}

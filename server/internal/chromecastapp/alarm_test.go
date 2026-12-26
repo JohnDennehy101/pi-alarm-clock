@@ -1,10 +1,11 @@
-package app
+package chromecastapp
 
 import (
 	"context"
 	"testing"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 )
 
 // fakeAlarmRepository records the alarm handed to Create.
@@ -85,7 +86,7 @@ func TestAlarmServiceCreateSonosOptional(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeAlarmRepository{}
-			service := NewAlarmService(repo, nil, nil)
+			service := alarmapp.NewService(repo, nil, nil)
 
 			a := &alarm.Alarm{
 				Name:    "test",

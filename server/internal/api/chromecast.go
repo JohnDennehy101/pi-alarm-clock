@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecast"
 )
 
@@ -74,10 +74,10 @@ func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if request.WindowMinutes < 0 || request.WindowMinutes > app.MaxChromecastDisplayDurationMinutes {
+	if request.WindowMinutes < 0 || request.WindowMinutes > alarmapp.MaxChromecastDisplayDurationMinutes {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf(
 			"windowMinutes must be between 0 and %d",
-			app.MaxChromecastDisplayDurationMinutes,
+			alarmapp.MaxChromecastDisplayDurationMinutes,
 		))
 		return
 	}

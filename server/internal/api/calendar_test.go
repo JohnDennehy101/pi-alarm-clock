@@ -15,6 +15,7 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	calpkg "github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecastapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 )
 
@@ -24,7 +25,7 @@ import (
 func newCalendarTestAPI(t *testing.T) (http.Handler, *database.Database, string) {
 	t.Helper()
 
-	return newCalendarTestAPIWithChromecast(t, app.NewChromecastService(""))
+	return newCalendarTestAPIWithChromecast(t, chromecastapp.NewChromecastService(""))
 }
 
 // newCalendarTestAPIWithChromecast builds the calendar routes over a
@@ -32,7 +33,7 @@ func newCalendarTestAPI(t *testing.T) (http.Handler, *database.Database, string)
 // handler tests can inject a recording backend.
 func newCalendarTestAPIWithChromecast(
 	t *testing.T,
-	cast *app.ChromecastService,
+	cast *chromecastapp.ChromecastService,
 ) (http.Handler, *database.Database, string) {
 	t.Helper()
 
@@ -1044,7 +1045,7 @@ func TestCalendarVideoStatusAnswersCachedAlarmCastClip(t *testing.T) {
 func TestCalendarVideoCastReadyClip(t *testing.T) {
 	recorder := &calendarCastRecorder{deviceID: "device-1"}
 	handler, _, dataDir := newCalendarTestAPIWithChromecast(
-		t, app.NewChromecastServiceWithClipCast("", recorder),
+		t, chromecastapp.NewChromecastServiceWithClipCast("", recorder),
 	)
 
 	listing := calendarListGET(t, handler)
@@ -1117,7 +1118,7 @@ func TestCalendarVideoCastReadyClip(t *testing.T) {
 func TestCalendarVideoCastWhileEncodingAnswersConflict(t *testing.T) {
 	recorder := &calendarCastRecorder{deviceID: "device-1"}
 	handler, _, dataDir := newCalendarTestAPIWithChromecast(
-		t, app.NewChromecastServiceWithClipCast("", recorder),
+		t, chromecastapp.NewChromecastServiceWithClipCast("", recorder),
 	)
 
 	listing := calendarListGET(t, handler)

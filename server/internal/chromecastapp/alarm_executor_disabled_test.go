@@ -1,4 +1,4 @@
-package app
+package chromecastapp
 
 import (
 	"context"
@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 )
 
 // A disabled Hue setting makes StartLighting a no-op even without a Hue
 // service, while the alarm's other legs still run.
 func TestStartLightingDisabledNoops(t *testing.T) {
-	executor := NewAlarmExecutor(nil, nil, nil, nil)
+	executor := alarmapp.NewExecutor(nil, nil, nil, nil)
 
 	a := alarm.Alarm{
 		ID:  "alarm-1",
@@ -26,7 +27,7 @@ func TestStartLightingDisabledNoops(t *testing.T) {
 // An enabled Hue setting without a configured Hue service answers an
 // error naming the missing service.
 func TestStartLightingEnabledWithoutServiceErrors(t *testing.T) {
-	executor := NewAlarmExecutor(nil, nil, nil, nil)
+	executor := alarmapp.NewExecutor(nil, nil, nil, nil)
 
 	a := alarm.Alarm{
 		ID:  "alarm-1",
@@ -46,7 +47,7 @@ func TestStartLightingEnabledWithoutServiceErrors(t *testing.T) {
 // A disabled Chromecast setting makes StartBoardDisplay a no-op even
 // without a Chromecast service.
 func TestStartBoardDisplayDisabledNoops(t *testing.T) {
-	executor := NewAlarmExecutor(nil, nil, nil, nil)
+	executor := alarmapp.NewExecutor(nil, nil, nil, nil)
 
 	a := alarm.Alarm{
 		ID:         "alarm-1",
@@ -61,7 +62,7 @@ func TestStartBoardDisplayDisabledNoops(t *testing.T) {
 // An enabled Chromecast setting without a configured Chromecast service
 // answers an error naming the missing service.
 func TestStartBoardDisplayEnabledWithoutServiceErrors(t *testing.T) {
-	executor := NewAlarmExecutor(nil, nil, nil, nil)
+	executor := alarmapp.NewExecutor(nil, nil, nil, nil)
 
 	a := alarm.Alarm{
 		ID:         "alarm-1",
@@ -81,7 +82,7 @@ func TestStartBoardDisplayEnabledWithoutServiceErrors(t *testing.T) {
 // A disabled Kasa setting makes StartPlugControl a no-op even without a
 // Kasa service.
 func TestStartPlugControlDisabledNoopsWithoutService(t *testing.T) {
-	executor := NewAlarmExecutor(nil, nil, nil, nil)
+	executor := alarmapp.NewExecutor(nil, nil, nil, nil)
 
 	a := alarm.Alarm{
 		ID:   "alarm-1",
@@ -96,7 +97,7 @@ func TestStartPlugControlDisabledNoopsWithoutService(t *testing.T) {
 // An enabled Kasa setting without a configured Kasa service answers an
 // error naming the missing service.
 func TestStartPlugControlEnabledWithoutServiceErrors(t *testing.T) {
-	executor := NewAlarmExecutor(nil, nil, nil, nil)
+	executor := alarmapp.NewExecutor(nil, nil, nil, nil)
 
 	a := alarm.Alarm{
 		ID:   "alarm-1",
@@ -116,7 +117,7 @@ func TestStartPlugControlEnabledWithoutServiceErrors(t *testing.T) {
 // A disabled Sonos setting makes StartAudio a no-op even without a
 // Sonos service.
 func TestStartAudioDisabledNoopsWithoutService(t *testing.T) {
-	executor := NewAlarmExecutor(nil, nil, nil, nil)
+	executor := alarmapp.NewExecutor(nil, nil, nil, nil)
 
 	a := alarm.Alarm{
 		ID:    "alarm-1",
@@ -131,7 +132,7 @@ func TestStartAudioDisabledNoopsWithoutService(t *testing.T) {
 // An enabled Sonos setting without a configured Sonos service answers
 // an error naming the missing service.
 func TestStartAudioEnabledWithoutServiceErrors(t *testing.T) {
-	executor := NewAlarmExecutor(nil, nil, nil, nil)
+	executor := alarmapp.NewExecutor(nil, nil, nil, nil)
 
 	a := alarm.Alarm{
 		ID:    "alarm-1",

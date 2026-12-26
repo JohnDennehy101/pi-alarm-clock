@@ -1,4 +1,4 @@
-package app
+package chromecastapp
 
 import (
 	"context"
@@ -202,7 +202,7 @@ func TestBoardSessionResumesWhenReceiverAppExits(t *testing.T) {
 	var resumeDeviceID, resumeURL string
 
 	s := NewChromecastService("")
-	s.setBoardProvider(&fakeBoardProvider{})
+	s.SetBoardProvider(&fakeBoardProvider{})
 	s.resumeBoardSession = func(
 		ctx context.Context,
 		deviceID, imageURL string,
@@ -262,7 +262,7 @@ func TestBoardSessionKeepsBoundedWhenResumeFails(t *testing.T) {
 	resumeErr := errors.New("device unreachable")
 
 	s := NewChromecastService("")
-	s.setBoardProvider(&fakeBoardProvider{})
+	s.SetBoardProvider(&fakeBoardProvider{})
 
 	var mu sync.Mutex
 	var resumeCalls int
@@ -315,7 +315,7 @@ func TestBoardSessionHoldsReceiverWithoutBlindRestart(t *testing.T) {
 	client := &fakeBoardSessionClient{}
 
 	s := NewChromecastService("")
-	s.setBoardProvider(&fakeBoardProvider{})
+	s.SetBoardProvider(&fakeBoardProvider{})
 
 	var resumeCalls int
 

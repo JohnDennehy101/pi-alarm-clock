@@ -11,6 +11,7 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/audio"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecastapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/hueapp"
@@ -25,7 +26,7 @@ type Services struct {
 	Sonos        *sonosapp.SonosService
 	Hue          *hueapp.HueService
 	Kasa         *kasaapp.KasaService
-	Chromecast   *ChromecastService
+	Chromecast   *chromecastapp.ChromecastService
 	Board        *board.BoardService
 	Calendar     *CalendarService
 	MediaService *media.Service
@@ -117,7 +118,7 @@ func NewServices(
 		Sonos:      sonosapp.NewSonosService(filepath.Join(cfg.DataDir, "sonos.json")),
 		Hue:        hueapp.NewHueService(cfg.Devices.HueAPIKey),
 		Kasa:       kasaapp.NewKasaService(&kasa.Client{}),
-		Chromecast: NewChromecastService(filepath.Join(cfg.DataDir, "chromecast.json")),
+		Chromecast: chromecastapp.NewChromecastService(filepath.Join(cfg.DataDir, "chromecast.json")),
 		Board: board.NewBoardService(
 			filepath.Join(cfg.DataDir, "boards"),
 			cfg.BusBoard.Timetable,
@@ -144,10 +145,10 @@ func NewServices(
 	}
 
 	services.Board.SetCalendar(calendar)
-	services.Chromecast.setBusStopNumber(cfg.BusBoard.StopNumber)
+	services.Chromecast.SetBusStopNumber(cfg.BusBoard.StopNumber)
 	services.Board.SetBusStopNumber(cfg.BusBoard.StopNumber)
-	services.Chromecast.setFestiveLighting(services.Hue, calendar.FestiveLightingFor)
-	services.Chromecast.setBoardProvider(services.Board)
+	services.Chromecast.SetFestiveLighting(services.Hue, calendar.FestiveLightingFor)
+	services.Chromecast.SetBoardProvider(services.Board)
 
 	services.Executor = NewAlarmExecutor(
 		services.Sonos,

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecastapp"
 )
 
 // errCastUnavailable stands in for a Chromecast that cannot be reached.
@@ -21,7 +21,7 @@ var errCastUnavailable = errors.New("no paired Chromecast device")
 func TestCalendarVideoCastMissingClipAnswersConflict(t *testing.T) {
 	recorder := &calendarCastRecorder{deviceID: "device-1"}
 	handler, _, _ := newCalendarTestAPIWithChromecast(
-		t, app.NewChromecastServiceWithClipCast("", recorder),
+		t, chromecastapp.NewChromecastServiceWithClipCast("", recorder),
 	)
 
 	listing := calendarListGET(t, handler)
@@ -79,7 +79,7 @@ func TestCalendarVideoCastMissingClipAnswersConflict(t *testing.T) {
 func TestCalendarVideoCastUnavailableChromecastAnswersServiceUnavailable(t *testing.T) {
 	recorder := &calendarCastRecorder{err: errCastUnavailable}
 	handler, _, dataDir := newCalendarTestAPIWithChromecast(
-		t, app.NewChromecastServiceWithClipCast("", recorder),
+		t, chromecastapp.NewChromecastServiceWithClipCast("", recorder),
 	)
 
 	listing := calendarListGET(t, handler)

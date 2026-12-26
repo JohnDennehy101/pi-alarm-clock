@@ -1,4 +1,4 @@
-package app
+package chromecastapp
 
 import (
 	"testing"
@@ -16,18 +16,18 @@ func TestTimelineHasCalendarIntro(t *testing.T) {
 		{Panel: display.PanelCalendarCountdown, Kind: board.StepKindVideo},
 		{Panel: display.PanelWeather},
 	}}
-	if !timelineHasCalendarIntro(withCalendar) {
+	if !TimelineHasCalendarIntro(withCalendar) {
 		t.Fatal("intro with a calendar step not detected")
 	}
 
 	without := &board.Timeline{Intro: []board.TimelineStep{
 		{Panel: display.PanelWeather},
 	}}
-	if timelineHasCalendarIntro(without) {
+	if TimelineHasCalendarIntro(without) {
 		t.Fatal("intro without calendar steps reported as calendar intro")
 	}
 
-	if timelineHasCalendarIntro(nil) {
+	if TimelineHasCalendarIntro(nil) {
 		t.Fatal("nil timeline reported as calendar intro")
 	}
 }

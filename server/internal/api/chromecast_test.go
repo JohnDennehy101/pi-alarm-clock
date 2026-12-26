@@ -8,6 +8,7 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecast"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecastapp"
 )
 
 func TestParseBoardSessionStart(t *testing.T) {
@@ -156,7 +157,7 @@ func TestResolveChromecastDeviceID(t *testing.T) {
 // over a fresh service: no devices discovered and nothing selected.
 func newChromecastTestAPI() http.Handler {
 	a := &API{services: &app.Services{
-		Chromecast: app.NewChromecastService(""),
+		Chromecast: chromecastapp.NewChromecastService(""),
 	}}
 
 	mux := http.NewServeMux()

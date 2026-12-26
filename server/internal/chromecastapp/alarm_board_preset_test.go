@@ -1,4 +1,4 @@
-package app
+package chromecastapp
 
 import (
 	"context"
@@ -91,7 +91,7 @@ func TestAlarmServiceBoardTimelinePreset(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeAlarmRepository{}
-			service := NewAlarmService(repo, store, nil)
+			service := alarmapp.NewService(repo, store, nil)
 
 			err := service.Create(context.Background(), boardPresetAlarm(tt.preset, tt.order))
 
@@ -131,7 +131,7 @@ func TestChromecastTimelineForCastResolvesPresetReference(t *testing.T) {
 	})
 
 	cast := NewChromecastService("")
-	cast.setBoardProvider(boardSvc)
+	cast.SetBoardProvider(boardSvc)
 
 	// "morning" is not a catalog preset, so the cast follows the stored
 	// reference's composition directly rather than name-matching an
@@ -187,7 +187,7 @@ func TestMigratedPresetAlarmCastsItsPreset(t *testing.T) {
 	})
 
 	cast := NewChromecastService("")
-	cast.setBoardProvider(boardSvc)
+	cast.SetBoardProvider(boardSvc)
 
 	timeline, err := cast.timelineFor(
 		got.Chromecast.BoardTimelinePreset,
@@ -213,7 +213,7 @@ func TestRunBoardCastCarriesCalendarReference(t *testing.T) {
 	provider := newRecordingBoardProvider()
 
 	cast := NewChromecastService("")
-	cast.setBoardProvider(provider)
+	cast.SetBoardProvider(provider)
 
 	err := cast.RunBoardCast(
 		context.Background(),
@@ -246,7 +246,7 @@ func TestManualBoardCastRendersNoCalendarContent(t *testing.T) {
 	provider := newRecordingBoardProvider()
 
 	cast := NewChromecastService("")
-	cast.setBoardProvider(provider)
+	cast.SetBoardProvider(provider)
 
 	err := cast.CastBoard(
 		context.Background(),
