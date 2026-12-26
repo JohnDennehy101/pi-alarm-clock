@@ -254,7 +254,18 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
   - **Defect found and fixed (test-protected):** The fuzzer discovered that `decodeCacheBytes`' mmap rows loader panicked with `index out of range [0] with length 0` when `rowsCount == 0` — `unsafe.Slice((*stopDeparture)(unsafe.Pointer(&b[0])), 0)` dereferences an empty slice. Fixed by returning `nil, nil` early when `rows == 0`. The fuzz target now protects this fix.
   - **No codec cleanups made** — the existing code is already clean; the fuzz targets and golden tests serve as the protection layer for any future changes.
   - **Verified:** All fuzz smoke runs PASS, `go test ./internal/bus` PASS (12 tests + 4 fuzz seeds), full Go gate PASS, gofmt clean.
-- [ ] 5.4 Add deterministic display golden-image tests and then split the largest rendering functions by responsibility without changing pixels or fallback behavior; verify the display golden/tests and the full Go gate.
+- [x] 5.4 Add deterministic display golden-image tests and then split the largest rendering functions by responsibility without changing pixels or fallback behavior; verify the display golden/tests and the full Go gate.
+
+  **Completion note (5.4):** 
+  - **Golden-image tests:** Created `golden_test.go` with 10 deterministic golden-image tests covering: weather panel (with fake forecast), weather unavailable, bus departures (populated + empty), bus map (with trips + empty), calendar doors grid, calendar month grid, calendar countdown, and calendar content (no image). Golden PNGs stored in `testdata/golden/`. Supports `UPDATE_GOLDEN=1` to regenerate. All fixtures use fixed timestamps and deterministic data.
+  - **Function split:** Refactored `drawMapBuses` (the largest rendering function at ~142 lines) into five focused functions:
+    - `drawMapBusGhost` (~23 lines) — dashed trail + faded circle at previous position
+    - `placeMapBusBadge` (~46 lines) — collision-avoiding badge placement algorithm
+    - `drawMapBusBadge` (~40 lines) — leader line, badge background, route text
+    - `drawMapBusMinutes` (~36 lines) — minutes-away label above/below badge
+    - `drawMapBuses` (~44 lines, down from ~142) — orchestrates the per-trip rendering loop
+  - **Pixels unchanged:** All 10 golden tests pass byte-for-byte after refactoring, proving zero pixel changes. All 27 display tests PASS.
+  - **Verified:** `go test ./internal/display` PASS (27 tests), full Go gate PASS, gofmt clean.
 - [ ] 5.5 Separate schema migration from data-seed imports while preserving migration order and imported data, or stop and report if the current coupling cannot be separated without a behavior change; verify database migration/import tests and the full Go gate.
 - [ ] 5.6 Add auth-store characterization tests for persistence and random-source failure paths and document any discovered defect for a separate change rather than fixing it silently; verify `GOCACHE=/tmp/go-build-cache go test ./internal/auth` and the full Go gate.
 

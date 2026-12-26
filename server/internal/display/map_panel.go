@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fogleman/gg"
+	"golang.org/x/image/font"
 )
 
 type BasemapProvider interface {
@@ -367,6 +368,153 @@ func (r mapRect) overlaps(other mapRect) bool {
 		r.y0 < other.y1 && r.y1 > other.y0
 }
 
+// drawMapBusGhost draws the dashed trail from the previous position to
+// the current position, plus a faded circle at the previous position.
+func (r *BoardRenderer) drawMapBusGhost(
+	dc *gg.Context,
+	prevX, prevY, x, y float64,
+	ghostColor color.RGBA,
+) {
+	if x == prevX && y == prevY {
+		return
+	}
+
+	dc.SetColor(ghostColor)
+	dc.SetLineWidth(2)
+	dc.SetDash(6, 5)
+	dc.DrawLine(prevX, prevY, x, y)
+	dc.Stroke()
+	dc.SetDash()
+
+	dc.SetColor(ghostColor)
+	dc.DrawCircle(prevX, prevY, 7)
+	dc.Fill()
+}
+
+// placeMapBusBadge finds a non-overlapping rect for the route badge,
+// trying progressively larger vertical offsets. Returns the chosen rect.
+func placeMapBusBadge(
+	x, y float64,
+	badgeWidth float64,
+	placed []mapRect,
+) mapRect {
+	var chosenRect mapRect
+
+	for attempt := 0; attempt < badgeMaxAttempts; attempt++ {
+		offset := 0.0
+		if attempt > 0 {
+			offset = float64((attempt+1)/2) * badgeHStep
+			if attempt%2 == 0 {
+				offset = -offset
+			}
+		}
+
+		candidate := mapRect{
+			x0: x - badgeWidth/2,
+			y0: y + offset - badgeHeight/2 - badgeStandoff,
+			x1: x + badgeWidth/2,
+			y1: y + offset + badgeHeight/2 - badgeStandoff,
+		}
+
+		free := true
+		for _, taken := range placed {
+			if candidate.overlaps(taken) {
+				free = false
+				break
+			}
+		}
+
+		if free {
+			chosenRect = candidate
+			break
+		}
+
+		if attempt == badgeMaxAttempts-1 {
+			chosenRect = candidate
+		}
+	}
+
+	return chosenRect
+}
+
+// drawMapBusBadge draws the leader line, badge background, and route text
+// for a single bus.
+func (r *BoardRenderer) drawMapBusBadge(
+	dc *gg.Context,
+	trip MapTrip,
+	x, y float64,
+	chosenRect mapRect,
+	badgeWidth float64,
+	markerColor color.RGBA,
+	routeFace font.Face,
+) {
+	badgeX := (chosenRect.x0 + chosenRect.x1) / 2
+	badgeY := (chosenRect.y0 + chosenRect.y1) / 2
+
+	leaderY := chosenRect.y1
+	if badgeY < y {
+		leaderY = chosenRect.y0
+	}
+
+	if leaderY != y {
+		dc.SetColor(color.RGBA{R: 154, G: 164, B: 178, A: 200})
+		dc.SetLineWidth(2)
+		dc.DrawLine(x, y, badgeX, leaderY)
+		dc.Stroke()
+	}
+
+	dc.SetColor(markerColor)
+	dc.DrawRoundedRectangle(
+		chosenRect.x0,
+		chosenRect.y0,
+		badgeWidth,
+		badgeHeight,
+		7,
+	)
+	dc.Fill()
+
+	dc.SetFontFace(routeFace)
+	dc.SetColor(color.RGBA{R: 13, G: 15, B: 20, A: 255})
+	dc.DrawStringAnchored(trip.Route, badgeX, badgeY, 0.5, 0.46)
+}
+
+// drawMapBusMinutes draws the minutes-away label above or below the badge.
+func (r *BoardRenderer) drawMapBusMinutes(
+	dc *gg.Context,
+	trip MapTrip,
+	x, y float64,
+	chosenRect mapRect,
+) {
+	badgeY := (chosenRect.y0 + chosenRect.y1) / 2
+	badgeX := (chosenRect.x0 + chosenRect.x1) / 2
+
+	label := "due"
+	if trip.MinutesToStop > 0 {
+		label = fmt.Sprintf("%d min", trip.MinutesToStop)
+	}
+
+	dc.SetFontFace(r.face(26))
+	dc.SetColor(color.RGBA{R: 154, G: 164, B: 178, A: 255})
+
+	if badgeY < y {
+		dc.DrawStringAnchored(
+			label,
+			badgeX,
+			chosenRect.y0-minutesLabelOffset,
+			0.5,
+			0.5,
+		)
+	} else {
+		dc.DrawStringAnchored(
+			label,
+			badgeX,
+			chosenRect.y1+minutesLabelOffset,
+			0.5,
+			0.5,
+		)
+	}
+}
+
 func (r *BoardRenderer) drawMapBuses(
 	dc *gg.Context,
 	trips []MapTrip,
@@ -389,18 +537,7 @@ func (r *BoardRenderer) drawMapBuses(
 		markerColor := status.statusColor()
 		ghostColor := withAlpha(markerColor, 90)
 
-		if x != prevX || y != prevY {
-			dc.SetColor(ghostColor)
-			dc.SetLineWidth(2)
-			dc.SetDash(6, 5)
-			dc.DrawLine(prevX, prevY, x, y)
-			dc.Stroke()
-			dc.SetDash()
-
-			dc.SetColor(ghostColor)
-			dc.DrawCircle(prevX, prevY, 7)
-			dc.Fill()
-		}
+		r.drawMapBusGhost(dc, prevX, prevY, x, y, ghostColor)
 
 		dc.SetColor(markerColor)
 		dc.DrawCircle(x, y, 5)
@@ -414,98 +551,11 @@ func (r *BoardRenderer) drawMapBuses(
 			textWidth+22,
 		)
 
-		var chosenRect mapRect
-
-		for attempt := 0; attempt < badgeMaxAttempts; attempt++ {
-			offset := 0.0
-			if attempt > 0 {
-				offset = float64((attempt+1)/2) * badgeHStep
-				if attempt%2 == 0 {
-					offset = -offset
-				}
-			}
-
-			candidate := mapRect{
-				x0: x - badgeWidth/2,
-				y0: y + offset - badgeHeight/2 - badgeStandoff,
-				x1: x + badgeWidth/2,
-				y1: y + offset + badgeHeight/2 - badgeStandoff,
-			}
-
-			free := true
-			for _, taken := range placed {
-				if candidate.overlaps(taken) {
-					free = false
-					break
-				}
-			}
-
-			if free {
-				chosenRect = candidate
-				break
-			}
-
-			if attempt == badgeMaxAttempts-1 {
-				chosenRect = candidate
-			}
-		}
-
+		chosenRect := placeMapBusBadge(x, y, badgeWidth, placed)
 		placed = append(placed, chosenRect)
 
-		badgeX := (chosenRect.x0 + chosenRect.x1) / 2
-		badgeY := (chosenRect.y0 + chosenRect.y1) / 2
-
-		leaderY := chosenRect.y1
-		if badgeY < y {
-			leaderY = chosenRect.y0
-		}
-
-		if leaderY != y {
-			dc.SetColor(color.RGBA{R: 154, G: 164, B: 178, A: 200})
-			dc.SetLineWidth(2)
-			dc.DrawLine(x, y, badgeX, leaderY)
-			dc.Stroke()
-		}
-
-		dc.SetColor(markerColor)
-		dc.DrawRoundedRectangle(
-			chosenRect.x0,
-			chosenRect.y0,
-			badgeWidth,
-			badgeHeight,
-			7,
-		)
-		dc.Fill()
-
-		dc.SetFontFace(routeFace)
-		dc.SetColor(color.RGBA{R: 13, G: 15, B: 20, A: 255})
-		dc.DrawStringAnchored(trip.Route, badgeX, badgeY, 0.5, 0.46)
-
-		label := "due"
-		if trip.MinutesToStop > 0 {
-			label = fmt.Sprintf("%d min", trip.MinutesToStop)
-		}
-
-		dc.SetFontFace(r.face(26))
-		dc.SetColor(color.RGBA{R: 154, G: 164, B: 178, A: 255})
-
-		if badgeY < y {
-			dc.DrawStringAnchored(
-				label,
-				badgeX,
-				chosenRect.y0-minutesLabelOffset,
-				0.5,
-				0.5,
-			)
-		} else {
-			dc.DrawStringAnchored(
-				label,
-				badgeX,
-				chosenRect.y1+minutesLabelOffset,
-				0.5,
-				0.5,
-			)
-		}
+		r.drawMapBusBadge(dc, trip, x, y, chosenRect, badgeWidth, markerColor, routeFace)
+		r.drawMapBusMinutes(dc, trip, x, y, chosenRect)
 	}
 }
 
