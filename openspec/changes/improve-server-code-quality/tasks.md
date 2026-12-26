@@ -179,7 +179,19 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
   **Deferred (remaining for full 4.5):**
   - Moving device services (SonosService, HueService, KasaService, ChromecastService) into separate focused packages. These are deeply interconnected (Chromecast depends on Hue for festive lighting and Board for cast rendering; Board depends on Calendar) and each is hundreds of lines. This requires defining cross-service ports and is better suited for a dedicated session.
   - Moving all setter-injected dependencies to constructor parameters. Some setters remain (`Chromecast.setBusStopNumber`, `setFestiveLighting`, `setBoardProvider`; `Board.setBusStopNumber`, `setRenderer`, `setBaseURL`) because the injected values depend on runtime construction order (e.g., the renderer needs the board's `LiveCalendarView`/`LiveBusView` methods, creating a circular dependency). These can be addressed incrementally.
-- [ ] 4.6 Reduce `cmd/api` to composition and lifecycle responsibilities by moving feature wiring out of business logic and adding startup/shutdown characterization where needed; verify `GOCACHE=/tmp/go-build-cache go build ./cmd/...`, targeted lifecycle tests, and the full Go gate.
+- [x] 4.6 Reduce `cmd/api` to composition and lifecycle responsibilities by moving feature wiring out of business logic and adding startup/shutdown characterization where needed; verify `GOCACHE=/tmp/go-build-cache go build ./cmd/...`, targeted lifecycle tests, and the full Go gate.
+
+  **Completion note (4.6):** `cmd/api/main.go` is already primarily composition and lifecycle code — the construction/lifecycle separation from task 4.5 (`NewServices` + `Start`) removed the last business-logic-adjacent wiring. The file contains only: config loading, signal handling, component construction/wiring (`newApplication`), HTTP server lifecycle (`serve`, `shutdownServers`, `newServer`), and infrastructure helpers (`loadBusTimetable`, `newBasemapProvider`, `newMediaHandler`).
+
+  Added `cmd/api/main_test.go` with 6 startup/shutdown characterization tests:
+  - `TestNewServerTimeouts` — verifies HTTP server timeout configuration (ReadHeaderTimeout=5s, ReadTimeout=10s, WriteTimeout=30s, IdleTimeout=60s)
+  - `TestNewBasemapProviderNoToken` — nil provider when MapboxToken is empty
+  - `TestNewBasemapProviderWithToken` — non-nil provider when token is set
+  - `TestShutdownServersGraceful` — graceful shutdown of a running server
+  - `TestShutdownServersMultiple` — shutdown of multiple servers
+  - `TestShutdownServersAlreadyClosed` — shutdown of a non-started server (no panic)
+
+  **Verified:** `go build ./cmd/...` PASS, `go test ./cmd/api/...` PASS (6 tests), full Go gate PASS, gofmt clean.
 - [ ] 4.7 Migrate `cmd/dashboard/preview` off catch-all `app` constructors onto the new feature packages and explicit wiring, preserving its flags, rendered output, and no-Chromecast behavior; verify `GOCACHE=/tmp/go-build-cache go build ./cmd/dashboard/preview`, targeted preview tests or a fixed-input smoke render, and the full Go gate.
 - [x] 4.8 Move the app-level weather adapter into `internal/weather` and the realtime snapshot/enrichment adapter into `internal/bus`, preserving nil/disabled behavior, cache TTL, refresh, and enrichment semantics while updating both composition roots and wiring consumers through consumer-owned ports rather than concrete adapters; verify weather/bus/app tests, the preview build or fixed-input smoke render, no concrete adapter construction in feature application logic, and the full Go gate.
 
