@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
@@ -567,13 +568,13 @@ func (b *BoardService) videoCacheKey(
 	var content string
 
 	if preview {
-		content = b.calendar.contentKeyTransientFor(calendarID, date)
+		content = b.calendar.ContentKeyTransientFor(calendarID, date)
 	} else {
-		content = b.calendar.contentKeyFor(calendarID, date)
+		content = b.calendar.ContentKeyFor(calendarID, date)
 	}
 
-	grid := b.calendar.gridData(calendarID, stepStart)
-	theme := b.calendar.themeFor(stepStart)
+	grid := b.calendar.GridData(calendarID, stepStart)
+	theme := b.calendar.ThemeFor(stepStart)
 
 	// The calendar is part of the key even when two calendars resolve
 	// identical content: a clip encoded for one calendar is never reused
@@ -591,7 +592,7 @@ func (b *BoardService) videoCacheKey(
 		theme.Accent.G,
 		theme.Accent.B,
 		theme.Style,
-		normaliserVersion,
+		calendar.NormaliserVersion,
 		stepStart.Format(time.RFC3339),
 		content,
 		len(clip.Frames),
@@ -626,8 +627,8 @@ func (b *BoardService) storyboardRender(
 	calendarID string,
 	preview bool,
 ) (func(FrameSpec) ([]byte, error), error) {
-	grid := b.calendar.gridData(calendarID, stepStart)
-	theme := b.calendar.themeFor(stepStart)
+	grid := b.calendar.GridData(calendarID, stepStart)
+	theme := b.calendar.ThemeFor(stepStart)
 
 	var (
 		dayImage image.Image

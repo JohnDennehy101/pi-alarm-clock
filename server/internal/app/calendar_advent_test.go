@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 )
 
 // The sweep covers every date in the calendar's range, drawing each
@@ -149,7 +149,7 @@ func TestCalendarRandomSweepUnknownCalendar(t *testing.T) {
 		t.Fatal("expected an error for an unknown calendar reference")
 	}
 
-	if !errors.Is(err, database.ErrCalendarNotFound) {
+	if !errors.Is(err, calendar.ErrNotFound) {
 		t.Fatalf("error = %v, want the calendar-not-found error", err)
 	}
 }

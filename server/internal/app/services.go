@@ -24,7 +24,6 @@ type Services struct {
 	Chromecast   *ChromecastService
 	Board        *BoardService
 	Calendar     *CalendarService
-	Calendars    *database.CalendarRepository
 	Media        *database.MediaRepository
 	MediaService *media.Service
 	Audio        *audio.AudioManager
@@ -107,9 +106,8 @@ func NewServices(
 				Presets:      cfg.BoardPresets,
 			},
 		),
-		Alarm:     NewAlarmService(cfg.AlarmRepository, cfg.BoardPresets, cfg.CalendarRepository),
-		Media:     cfg.MediaRepository,
-		Calendars: cfg.CalendarRepository,
+		Alarm: NewAlarmService(cfg.AlarmRepository, cfg.BoardPresets, cfg.CalendarRepository),
+		Media: cfg.MediaRepository,
 	}
 
 	if cfg.MediaRepository != nil {

@@ -599,7 +599,7 @@ func TestVideoCacheKeyIncludesGridStyle(t *testing.T) {
 
 	// Same service, but the config forces the month grid for December: the
 	// clip backs onto a different backdrop, so the key must change.
-	dataDir := filepath.Dir(filepath.Dir(calendar.configPath))
+	dataDir := filepath.Dir(filepath.Dir(calendar.ConfigPath()))
 	writeCalendarConfig(t, dataDir, `
 grid:
   style: month

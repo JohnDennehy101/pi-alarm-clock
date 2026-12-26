@@ -6,6 +6,8 @@ import (
 	"log"
 	"math"
 	"time"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 )
 
 // Festive lighting: while the advent ceremony plays on the board, the
@@ -37,7 +39,7 @@ var festivePalette = []festiveColour{
 // festiveColourForDay picks the day's festive colour: one palette colour
 // per calendar date, deterministic across restarts and renders.
 func festiveColourForDay(day time.Time) festiveColour {
-	index := int(sumHash(day.Format("2006-01-02"))) % len(festivePalette)
+	index := int(calendar.SumHash(day.Format("2006-01-02"))) % len(festivePalette)
 
 	return festivePalette[index]
 }

@@ -678,12 +678,12 @@ func abs(value int) int {
 func TestCalendarGridStyleByMonth(t *testing.T) {
 	service := NewCalendarService(t.TempDir())
 
-	january := service.gridData("", time.Date(2026, 1, 14, 7, 0, 0, 0, time.UTC))
+	january := service.GridData("", time.Date(2026, 1, 14, 7, 0, 0, 0, time.UTC))
 	if january.Style != display.CalendarGridMonth {
 		t.Errorf("january style = %v, want month", january.Style)
 	}
 
-	december := service.gridData("", time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC))
+	december := service.GridData("", time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC))
 	if december.Style != display.CalendarGridDoors {
 		t.Errorf("december style = %v, want doors", december.Style)
 	}
@@ -712,7 +712,7 @@ func TestCalendarGridDoorsInsideCalendarRange(t *testing.T) {
 		t.Fatal("expected content inside the calendar's range")
 	}
 
-	if grid := service.gridData(calendar.ID, november); grid.Style != display.CalendarGridDoors {
+	if grid := service.GridData(calendar.ID, november); grid.Style != display.CalendarGridDoors {
 		t.Fatalf("november grid style = %v, want doors inside the range", grid.Style)
 	}
 }
@@ -825,7 +825,7 @@ themes:
 
 	service := NewCalendarService(dataDir)
 
-	december := service.themeFor(time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC))
+	december := service.ThemeFor(time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC))
 	if december.Accent.R != 255 || december.Accent.G != 0 {
 		t.Fatalf(
 			"december accent = %+v, want the christmas red",
@@ -833,7 +833,7 @@ themes:
 		)
 	}
 
-	june := service.themeFor(time.Date(2026, 6, 1, 7, 0, 0, 0, time.UTC))
+	june := service.ThemeFor(time.Date(2026, 6, 1, 7, 0, 0, 0, time.UTC))
 	if june.Accent.R == 255 && june.Accent.G == 0 {
 		t.Fatal("june picked up the christmas accent outside its active range")
 	}
@@ -851,12 +851,12 @@ themes:
 
 	service := NewCalendarService(dataDir)
 
-	december := service.themeFor(time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC))
+	december := service.ThemeFor(time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC))
 	if december.Style != display.CalendarStyleChristmas {
 		t.Fatalf("december style = %v, want christmas", december.Style)
 	}
 
-	june := service.themeFor(time.Date(2026, 6, 1, 7, 0, 0, 0, time.UTC))
+	june := service.ThemeFor(time.Date(2026, 6, 1, 7, 0, 0, 0, time.UTC))
 	if june.Style != display.CalendarStylePlain {
 		t.Fatalf("june style = %v, want plain outside the active range", june.Style)
 	}
@@ -878,7 +878,7 @@ themes:
 
 	service := NewCalendarService(dataDir)
 
-	theme := service.themeFor(time.Date(2026, 7, 1, 7, 0, 0, 0, time.UTC))
+	theme := service.ThemeFor(time.Date(2026, 7, 1, 7, 0, 0, 0, time.UTC))
 	if theme.Style != display.CalendarStylePlain {
 		t.Fatalf("style = %v, want plain fallback for an unknown style", theme.Style)
 	}
