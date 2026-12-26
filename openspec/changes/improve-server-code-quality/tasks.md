@@ -336,7 +336,13 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
   No migration narration, task references, or obvious narration found in any touched file. Missing doc comments on some exported identifiers in `board/` and `chromecastapp/` are pre-existing (verified via git history — they existed before the `app/` → package moves) and are out of scope for this task, which specifies "removing only stale or obvious narration."
 
   Verified: `gofmt -l` prints nothing, full Go gate PASS.
-- [ ] 6.4 Verify the final integration with the full Go gate and `GOCACHE=/tmp/go-build-cache go test -race ./...` (or document any environment-specific exclusion), and confirm every preceding checkbox has direct test or command evidence.
+- [x] 6.4 Verify the final integration with the full Go gate and `GOCACHE=/tmp/go-build-cache go test -race ./...` (or document any environment-specific exclusion), and confirm every preceding checkbox has direct test or command evidence.
+
+  **Completion note (6.4):** Full integration verified:
+  - `go build ./...` PASS, `go vet ./...` PASS
+  - `go test -race ./...` PASS — all 24 packages with tests pass under the race detector, no data races detected. No environment-specific exclusions needed.
+  - `gofmt -l` on all touched files prints nothing.
+  - All 34 preceding checkboxes have direct completion notes with test/command evidence in this file. The catch-all `internal/app` package is fully removed (`go list -deps ./...` shows zero dependencies).
 
 ## Workflow follow-up
 
