@@ -60,7 +60,6 @@ func newCalendarTestAPIWithChromecast(
 	a := &API{services: &app.Services{
 		Board:      board,
 		Calendar:   calendar,
-		Media:      db.MediaRepository,
 		Chromecast: cast,
 	}}
 

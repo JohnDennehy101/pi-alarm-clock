@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/media"
 )
 
 // maxMediaUploadBytes caps an upload body: the library stores stills
@@ -41,7 +41,7 @@ type mediaItem struct {
 }
 
 func (a *API) listMedia(w http.ResponseWriter, r *http.Request) {
-	items, err := a.services.Media.List()
+	items, err := a.services.MediaService.List()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 
@@ -98,9 +98,9 @@ func (a *API) uploadMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item, err := a.services.Media.Insert(uploadName(header.Filename), data)
+	item, err := a.services.MediaService.Insert(uploadName(header.Filename), data)
 	if err != nil {
-		if errors.Is(err, database.ErrUnsupportedMedia) {
+		if errors.Is(err, media.ErrUnsupported) {
 			writeError(w, http.StatusBadRequest, "unsupported image: only JPEG and PNG images are stored")
 
 			return
@@ -121,12 +121,12 @@ func (a *API) uploadMedia(w http.ResponseWriter, r *http.Request) {
 func (a *API) deleteMedia(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	err := a.services.Media.Delete(id)
+	err := a.services.MediaService.Delete(id)
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
-	case errors.Is(err, database.ErrMediaInUse):
-		names, namesErr := a.services.Media.CalendarsReferencingMedia(id)
+	case errors.Is(err, media.ErrInUse):
+		names, namesErr := a.services.MediaService.CalendarsReferencingMedia(id)
 		if namesErr != nil {
 			writeError(w, http.StatusInternalServerError, namesErr.Error())
 
@@ -136,14 +136,14 @@ func (a *API) deleteMedia(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, fmt.Sprintf(
 			"delete refused: media item is referenced by %s", strings.Join(names, ", "),
 		))
-	case errors.Is(err, database.ErrMediaNotFound):
+	case errors.Is(err, media.ErrNotFound):
 		writeError(w, http.StatusNotFound, "media item not found")
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	}
 }
 
-func (a *API) newMediaItem(item database.MediaItem) mediaItem {
+func (a *API) newMediaItem(item media.Item) mediaItem {
 	return mediaItem{
 		ID:           item.ID,
 		Name:         item.Name,

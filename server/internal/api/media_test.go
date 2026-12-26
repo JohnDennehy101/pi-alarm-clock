@@ -29,7 +29,9 @@ func newMediaTestAPI(t *testing.T) (http.Handler, *database.Database) {
 
 	t.Cleanup(func() { db.Close() })
 
-	a := &API{services: &app.Services{Media: db.MediaRepository}}
+	a := &API{services: &app.Services{
+		MediaService: media.NewService(app.NewMediaRepositoryPort(db.MediaRepository)),
+	}}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/media", a.listMedia)

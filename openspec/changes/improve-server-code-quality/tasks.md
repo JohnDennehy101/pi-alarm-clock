@@ -127,21 +127,19 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
   - `app/calendar_video.go`, `app/hue_festive.go` — updated to use exported method names (`GridData`, `ThemeFor`, `ContentKeyFor`, `ContentKeyTransientFor`, `calendar.SumHash`, `calendar.NormaliserVersion`).
   - **Verified:** `go list` confirms `api/calendar.go` imports `calendar` (not `database`); no handler calls `services.Calendars` or `CalendarRepository` directly. Full Go gate PASS, gofmt clean.
   - **Note:** `api/media.go` still imports `database` (tracked under partial task 4.2). The `display` import in `internal/calendar` is the approved type-only shared-contract exception per design Decision 1.
-- [ ] 4.2 Extract media use cases and stored-path resolution into a focused media application/transport boundary with a narrow repository port, then move `NewMediaHandler` out of `internal/app` using that port; verify media API/app/database tests, no concrete database import in `internal/api`, and the full Go gate.
+- [x] 4.2 Extract media use cases and stored-path resolution into a focused media application/transport boundary with a narrow repository port, then move `NewMediaHandler` out of `internal/app` using that port; verify media API/app/database tests, no concrete database import in `internal/api`, and the full Go gate.
 
-  **Completion note (4.2, partial):** Created `internal/media` package with:
+  **Completion note (4.2):** Created `internal/media` package with:
   - `media.go` — `Item` type, `Repository` port interface (List, Insert, Delete, CalendarsReferencingMedia, StoredPaths), `Service` implementing use cases, and sentinel errors (`ErrNotFound`, `ErrInUse`, `ErrUnsupported`).
   - `handler.go` — `NewHandler(repo Repository) http.Handler` moved from `app.NewMediaHandler`, plus `resolveMediaPath` for stored-path resolution.
   - `media_test.go` + `handler_test.go` — 13 tests covering service use cases and HTTP handler behavior (serving originals/thumbnails, 404s, method rejection, HEAD).
   - `app/media_adapter.go` — temporary facade `mediaRepositoryAdapter` bridging `*database.MediaRepository` to `media.Repository`, with exported `NewMediaRepositoryPort` constructor.
   - `app/media.go` (old `NewMediaHandler`) removed.
   - `cmd/api/main.go` updated to use `media.NewHandler(services.MediaService)`.
-  - `app/services.go` — added `MediaService *media.Service` field, initialized in `NewServices`.
-  - `api/media_test.go` updated to use `media.NewHandler(app.NewMediaRepositoryPort(...))`.
-
-  **Remaining for full 4.2:** `api/media.go` handlers still call `a.services.Media` (concrete `*database.MediaRepository`) directly and import `database` for error types. These need to be migrated to `a.services.MediaService` and `media.Err*` types to fully satisfy "no concrete database import in `internal/api`".
-
-  Verified: `go test ./internal/media` PASS (13 tests), media API tests PASS, full Go gate PASS, gofmt clean.
+  - `app/services.go` — added `MediaService *media.Service` field, initialized in `NewServices`; removed `Media *database.MediaRepository` field (no longer needed).
+  - `api/media.go` — all handlers migrated from `a.services.Media` (concrete `*database.MediaRepository`) to `a.services.MediaService` (`*media.Service`). Error checks updated from `database.Err*` to `media.Err*` types. `newMediaItem` projection updated from `database.MediaItem` to `media.Item`. Removed `database` import.
+  - `api/media_test.go` and `api/calendar_test.go` — updated `app.Services` literals to use `MediaService` instead of `Media`.
+  - **Verified:** No `database` import remains in any non-test file under `internal/api`. Full Go gate PASS, gofmt clean.
 - [ ] 4.3 Extract alarm application orchestration and executor dependencies from the catch-all app package while preserving alarm JSON, firing, and preset/calendar reference behavior; verify alarm, scheduler, API, and app tests plus the full Go gate.
 - [ ] 4.4 Split board, timeline, preview, and video responsibilities into focused packages or files with explicit renderer/cache/weather/bus-realtime ports and no `net/http` dependency in application logic; verify board timeline, cast, prewarm, and calendar-video tests plus the full Go gate.
 - [ ] 4.5 Move device-facing application services into focused packages and replace mutable setter/`init*` wiring with constructor and explicit lifecycle injection, preserving disabled/unavailable behavior; verify device/app tests, targeted race tests, and the full Go gate.
