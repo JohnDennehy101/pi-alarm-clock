@@ -275,7 +275,26 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
   - **Tests updated:** Tests that called `applyMigrations(db, paths)` directly now call `applyMigrations(db)` followed by `seedDatabase(db, paths)`. Tests using `New()` are unchanged. All 6 migration/import tests PASS.
   - **Behavior preserved:** Same migration order (SQL → imports), same no-op-on-existing-rows semantics, same error propagation. The imports still depend on tables created by SQL migrations (e.g., `board_presets` from migration 000009, media/calendar tables from 000011), which is guaranteed by the call ordering in `New()`.
   - **Verified:** All database tests PASS, full Go gate PASS, gofmt clean.
-- [ ] 5.6 Add auth-store characterization tests for persistence and random-source failure paths and document any discovered defect for a separate change rather than fixing it silently; verify `GOCACHE=/tmp/go-build-cache go test ./internal/auth` and the full Go gate.
+- [x] 5.6 Add auth-store characterization tests for persistence and random-source failure paths and document any discovered defect for a separate change rather than fixing it silently; verify `GOCACHE=/tmp/go-build-cache go test ./internal/auth` and the full Go gate.
+
+  **Completion note (5.6):** Added `store_characterization_test.go` with 10 new characterization tests:
+  - `TestStoreOpenCorruptedJSON` — malformed JSON file returns error
+  - `TestStoreOpenNullJSON` — `null` JSON normalised to empty store
+  - `TestStoreOpenEmptyArray` — `[]` JSON returns empty store
+  - `TestStorePairPersistFailureRollsBack` — read-only directory causes Pair to fail and roll back the in-memory device
+  - `TestStoreRevokePersistFailureKeepsDevice` — read-only directory causes Revoke to return false and keep the device in memory
+  - `TestStoreMultipleDevices` — pair/list/verify/revoke with two devices
+  - `TestStoreVerifyLastSeenNotPersisted` — Verify updates LastSeen in memory but does not persist to disk
+  - `TestStorePairEmptyName` — empty name accepted (validation is API-layer responsibility)
+  - `TestStoreRevokeUnknownID` — unknown ID returns false without modifying store
+  - `TestStorePersistFilePermissions` — persisted file has 0o600 permissions
+
+  **Defects discovered (documented, not fixed):**
+  1. **Random-source failures panic instead of returning errors:** `newID()` (store.go), `NewToken()` (token.go), and `NewPIN()` (pin.go) all call `panic(err)` on `rand.Read`/`rand.Int` failure. A random source failure (e.g., `/dev/urandom` unavailable) would crash the entire process. These should return errors. Requires a separate tested change.
+  2. **`Revoke` returns `false` on persist failure,** which is ambiguous — the caller cannot distinguish "device not found" from "persist failed". Should return an error. Requires a separate tested change.
+  3. **`Verify` updates `LastSeen` in memory but does not persist.** The updated timestamp is lost on restart unless a subsequent Pair or Revoke triggers a persist. Whether this is intentional (avoiding a write on every API call) or an oversight requires a separate decision.
+
+  **Verified:** `go test ./internal/auth` PASS (26 tests), full Go gate PASS, gofmt clean.
 
 ## 6. Final Integration and Cleanup
 
