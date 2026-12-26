@@ -326,7 +326,16 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
   - `internal/board` uses `display.ParsePanel` (behavioral) — panel parsing logic in application layer.
 
   **Port usage verified:** `board_ports.go` defines `BoardTimetable`, `BoardRealtime`, `BoardCalendarView`, `BoardRenderer` ports with compile-time assertions. `alarmapp` defines `BoardPresetStore`, `CalendarStore`, `SonosPlayer`, `HueLighting`, `KasaPlugControl`, `ChromecastBoardCast` ports. `kasaapp` defines `kasaClient` port. `hueapp` defines `hueBridge` port.
-- [ ] 6.3 Review every touched file for cohesive naming, focused responsibilities, typed contracts, and the repository comment policy, removing only stale or obvious narration; verify the diff review is complete, `gofmt -l` prints nothing, and the full Go gate passes.
+- [x] 6.3 Review every touched file for cohesive naming, focused responsibilities, typed contracts, and the repository comment policy, removing only stale or obvious narration; verify the diff review is complete, `gofmt -l` prints nothing, and the full Go gate passes.
+
+  **Completion note (6.3):** Reviewed all production files touched across the change (commits `053d466` through `ee0170e`). Found and fixed 4 stale comment references from method export renames (commit `06fa7dd`):
+  - `chromecastapp/chromecast.go`: comment said `setFestiveLighting`, method is `SetFestiveLighting`
+  - `board/board.go`: comment said `setBaseURL`, method is `SetBaseURL`; comment said `setBusStopNumber`, method is `SetBusStopNumber`
+  - `board/board_prewarm.go`: comment said `prewarmVideoSlots`, function is `PrewarmVideoSlots`
+
+  No migration narration, task references, or obvious narration found in any touched file. Missing doc comments on some exported identifiers in `board/` and `chromecastapp/` are pre-existing (verified via git history — they existed before the `app/` → package moves) and are out of scope for this task, which specifies "removing only stale or obvious narration."
+
+  Verified: `gofmt -l` prints nothing, full Go gate PASS.
 - [ ] 6.4 Verify the final integration with the full Go gate and `GOCACHE=/tmp/go-build-cache go test -race ./...` (or document any environment-specific exclusion), and confirm every preceding checkbox has direct test or command evidence.
 
 ## Workflow follow-up
