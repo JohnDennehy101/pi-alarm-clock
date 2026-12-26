@@ -13,6 +13,7 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/fsutil"
 	"gopkg.in/yaml.v3"
 )
 
@@ -607,7 +608,7 @@ func (b *BoardService) persistCatalog(catalog *TimelineCatalog) error {
 		return fmt.Errorf("creating board timeline directory: %w", err)
 	}
 
-	if err := writeFileAtomic(b.timelinePath, data, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomic(b.timelinePath, data, 0o644); err != nil {
 		return fmt.Errorf("writing board timeline: %w", err)
 	}
 

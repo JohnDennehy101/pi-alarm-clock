@@ -16,6 +16,7 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecast"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/fsutil"
 )
 
 const (
@@ -1007,7 +1008,7 @@ func (s *ChromecastService) persistSelection(device chromecast.Device) {
 		return
 	}
 
-	if err := writeFileAtomic(s.persistPath, data, 0o600); err != nil {
+	if err := fsutil.WriteFileAtomic(s.persistPath, data, 0o600); err != nil {
 		log.Printf("Chromecast: saving persisted selection: %v", err)
 	}
 }

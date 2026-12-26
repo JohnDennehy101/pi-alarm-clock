@@ -21,6 +21,7 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/config"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/weather"
 )
 
 func main() {
@@ -104,7 +105,7 @@ func run(minutes int, stop string, order string, video string, date string) erro
 	board := app.NewBoardService(
 		boardsRoot,
 		timetable,
-		app.NewBusRealtimeService(realtimeClient(cfg)),
+		bus.NewRealtimeService(realtimeClient(cfg)),
 		app.BoardTimelineConfig{
 			Timeline:     timeline,
 			Catalog:      catalog,
@@ -141,8 +142,14 @@ func run(minutes int, stop string, order string, video string, date string) erro
 		log.Printf("No MAPBOX_TOKEN configured; map panels render without a basemap")
 	}
 
+	weatherClient, err := weather.NewWeatherService(cfg.WeatherLatitude, cfg.WeatherLongitude)
+	if err != nil {
+		log.Printf("Weather unavailable: %v", err)
+		weatherClient = nil
+	}
+
 	renderer, err := display.NewBoardRenderer(
-		app.NewWeatherService(cfg.WeatherLatitude, cfg.WeatherLongitude),
+		weatherClient,
 		basemapProvider,
 	)
 	if err != nil {

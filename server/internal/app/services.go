@@ -13,20 +13,23 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasa"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/media"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/weather"
 )
 
 type Services struct {
-	Sonos      *SonosService
-	Hue        *HueService
-	Kasa       *KasaService
-	Chromecast *ChromecastService
-	Board      *BoardService
-	Calendar   *CalendarService
-	Calendars  *database.CalendarRepository
-	Media      *database.MediaRepository
-	Audio      *audio.AudioManager
-	Alarm      *AlarmService
-	Executor   *AlarmExecutor
+	Sonos        *SonosService
+	Hue          *HueService
+	Kasa         *KasaService
+	Chromecast   *ChromecastService
+	Board        *BoardService
+	Calendar     *CalendarService
+	Calendars    *database.CalendarRepository
+	Media        *database.MediaRepository
+	MediaService *media.Service
+	Audio        *audio.AudioManager
+	Alarm        *AlarmService
+	Executor     *AlarmExecutor
 
 	// mediaBaseURL is the media server's base URL, used to build the
 	// absolute library-media URLs the listing answers.
@@ -96,7 +99,7 @@ func NewServices(
 		Board: NewBoardService(
 			filepath.Join(cfg.DataDir, "boards"),
 			cfg.BusBoard.Timetable,
-			NewBusRealtimeService(realtimeClient),
+			bus.NewRealtimeService(realtimeClient),
 			BoardTimelineConfig{
 				Timeline:     boardTimeline,
 				Catalog:      boardCatalog,
@@ -109,7 +112,15 @@ func NewServices(
 		Calendars: cfg.CalendarRepository,
 	}
 
-	weatherClient := NewWeatherService(cfg.Location.Latitude, cfg.Location.Longitude)
+	if cfg.MediaRepository != nil {
+		services.MediaService = media.NewService(newMediaRepositoryAdapter(cfg.MediaRepository))
+	}
+
+	weatherClient, err := weather.NewWeatherService(cfg.Location.Latitude, cfg.Location.Longitude)
+	if err != nil {
+		log.Printf("Weather unavailable at startup: %v", err)
+		weatherClient = nil
+	}
 
 	calendar := NewCalendarServiceWithContent(
 		cfg.DataDir,
@@ -143,7 +154,7 @@ func NewServices(
 
 func (s *Services) initMedia(
 	mediaPort int,
-	weatherClient *WeatherService,
+	weatherClient *weather.Client,
 	basemapProvider display.BasemapProvider,
 ) {
 	audioManager, err := audio.NewAudioManager(mediaPort)

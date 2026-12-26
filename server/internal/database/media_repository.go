@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/fsutil"
 )
 
 var (
@@ -156,11 +157,11 @@ func (r *MediaRepository) Insert(name string, source []byte) (MediaItem, error) 
 		return MediaItem{}, fmt.Errorf("creating thumbnail dir: %w", err)
 	}
 
-	if err := writeFileAtomic(filePath, original, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomic(filePath, original, 0o644); err != nil {
 		return MediaItem{}, fmt.Errorf("storing media image %q: %w", name, err)
 	}
 
-	if err := writeFileAtomic(thumbPath, thumb, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomic(thumbPath, thumb, 0o644); err != nil {
 		_ = os.Remove(filePath)
 
 		return MediaItem{}, fmt.Errorf("storing thumbnail for media image %q: %w", name, err)

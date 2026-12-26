@@ -1,11 +1,13 @@
-package app
+// Package fsutil provides focused file-system utilities shared across
+// infrastructure adapters.
+package fsutil
 
 import "os"
 
-// writeFileAtomic writes data to path via a temp file and rename, so
+// WriteFileAtomic writes data to path via a temp file and rename, so
 // readers never observe a partial file. The temp file is removed on
 // failure.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, perm); err != nil {
 		return err

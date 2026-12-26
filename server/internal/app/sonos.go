@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/fsutil"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonos"
 )
 
@@ -255,7 +256,7 @@ func (s *SonosService) persistSelection(speaker sonos.Speaker) {
 		return
 	}
 
-	if err := writeFileAtomic(s.persistPath, data, 0o600); err != nil {
+	if err := fsutil.WriteFileAtomic(s.persistPath, data, 0o600); err != nil {
 		log.Printf("Sonos: saving persisted selection: %v", err)
 	}
 }

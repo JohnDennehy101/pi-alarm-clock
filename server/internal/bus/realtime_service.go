@@ -1,31 +1,37 @@
-package app
+package bus
 
 import (
 	"context"
 	"sync"
 	"time"
-
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
 )
 
 const realtimeSnapshotMaxAge = time.Minute
 
-type BusRealtimeService struct {
+// RealtimeService caches realtime updates with a short TTL and enriches
+// scheduled departures with expected times. A nil client means the
+// service is disabled and all methods become no-ops.
+type RealtimeService struct {
 	mu      sync.Mutex
-	client  *bus.RealtimeClient
+	client  *RealtimeClient
 	updates map[string]map[string]time.Time
 	fetched time.Time
 }
 
-func NewBusRealtimeService(client *bus.RealtimeClient) *BusRealtimeService {
-	return &BusRealtimeService{client: client}
+// NewRealtimeService builds the realtime snapshot/enrichment adapter
+// around a RealtimeClient. A nil client produces a disabled service.
+func NewRealtimeService(client *RealtimeClient) *RealtimeService {
+	return &RealtimeService{client: client}
 }
 
-func (s *BusRealtimeService) Enabled() bool {
+// Enabled reports whether the service has a client configured.
+func (s *RealtimeService) Enabled() bool {
 	return s != nil && s.client != nil
 }
 
-func (s *BusRealtimeService) Updates() map[string]map[string]time.Time {
+// Updates returns a copy of the cached realtime updates, indexed by
+// stop ID then trip ID. Returns nil when disabled or empty.
+func (s *RealtimeService) Updates() map[string]map[string]time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -46,7 +52,9 @@ func (s *BusRealtimeService) Updates() map[string]map[string]time.Time {
 	return updates
 }
 
-func (s *BusRealtimeService) Refresh(ctx context.Context, stopNumber string) error {
+// Refresh fetches the latest realtime updates if the cache is stale.
+// No-op when disabled or the stop number is empty.
+func (s *RealtimeService) Refresh(ctx context.Context, stopNumber string) error {
 	if !s.Enabled() || stopNumber == "" {
 		return nil
 	}
@@ -72,8 +80,10 @@ func (s *BusRealtimeService) Refresh(ctx context.Context, stopNumber string) err
 	return nil
 }
 
-func (s *BusRealtimeService) Enrich(scheduled []bus.Departure) []bus.Departure {
-	enriched := append([]bus.Departure(nil), scheduled...)
+// Enrich returns a copy of scheduled departures with expected times
+// and realtime flags applied from the cached updates.
+func (s *RealtimeService) Enrich(scheduled []Departure) []Departure {
+	enriched := append([]Departure(nil), scheduled...)
 
 	if !s.Enabled() {
 		return enriched
@@ -101,7 +111,7 @@ func (s *BusRealtimeService) Enrich(scheduled []bus.Departure) []bus.Departure {
 }
 
 func indexRealtimeUpdates(
-	updates []bus.RealtimeUpdate,
+	updates []RealtimeUpdate,
 ) map[string]map[string]time.Time {
 	byStop := make(map[string]map[string]time.Time)
 

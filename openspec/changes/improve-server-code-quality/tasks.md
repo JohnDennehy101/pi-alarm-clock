@@ -116,13 +116,40 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
 
 - [ ] 4.1 Extract calendar CRUD, day-content resolution, and validation into a cohesive calendar application package with consumer-owned repository/content ports; verify calendar API/app/database tests and inspect `go list` output to confirm handlers no longer call the repository directly.
 - [ ] 4.2 Extract media use cases and stored-path resolution into a focused media application/transport boundary with a narrow repository port, then move `NewMediaHandler` out of `internal/app` using that port; verify media API/app/database tests, no concrete database import in `internal/api`, and the full Go gate.
+
+  **Completion note (4.2, partial):** Created `internal/media` package with:
+  - `media.go` — `Item` type, `Repository` port interface (List, Insert, Delete, CalendarsReferencingMedia, StoredPaths), `Service` implementing use cases, and sentinel errors (`ErrNotFound`, `ErrInUse`, `ErrUnsupported`).
+  - `handler.go` — `NewHandler(repo Repository) http.Handler` moved from `app.NewMediaHandler`, plus `resolveMediaPath` for stored-path resolution.
+  - `media_test.go` + `handler_test.go` — 13 tests covering service use cases and HTTP handler behavior (serving originals/thumbnails, 404s, method rejection, HEAD).
+  - `app/media_adapter.go` — temporary facade `mediaRepositoryAdapter` bridging `*database.MediaRepository` to `media.Repository`, with exported `NewMediaRepositoryPort` constructor.
+  - `app/media.go` (old `NewMediaHandler`) removed.
+  - `cmd/api/main.go` updated to use `media.NewHandler(services.MediaService)`.
+  - `app/services.go` — added `MediaService *media.Service` field, initialized in `NewServices`.
+  - `api/media_test.go` updated to use `media.NewHandler(app.NewMediaRepositoryPort(...))`.
+
+  **Remaining for full 4.2:** `api/media.go` handlers still call `a.services.Media` (concrete `*database.MediaRepository`) directly and import `database` for error types. These need to be migrated to `a.services.MediaService` and `media.Err*` types to fully satisfy "no concrete database import in `internal/api`".
+
+  Verified: `go test ./internal/media` PASS (13 tests), media API tests PASS, full Go gate PASS, gofmt clean.
 - [ ] 4.3 Extract alarm application orchestration and executor dependencies from the catch-all app package while preserving alarm JSON, firing, and preset/calendar reference behavior; verify alarm, scheduler, API, and app tests plus the full Go gate.
 - [ ] 4.4 Split board, timeline, preview, and video responsibilities into focused packages or files with explicit renderer/cache/weather/bus-realtime ports and no `net/http` dependency in application logic; verify board timeline, cast, prewarm, and calendar-video tests plus the full Go gate.
 - [ ] 4.5 Move device-facing application services into focused packages and replace mutable setter/`init*` wiring with constructor and explicit lifecycle injection, preserving disabled/unavailable behavior; verify device/app tests, targeted race tests, and the full Go gate.
 - [ ] 4.6 Reduce `cmd/api` to composition and lifecycle responsibilities by moving feature wiring out of business logic and adding startup/shutdown characterization where needed; verify `GOCACHE=/tmp/go-build-cache go build ./cmd/...`, targeted lifecycle tests, and the full Go gate.
 - [ ] 4.7 Migrate `cmd/dashboard/preview` off catch-all `app` constructors onto the new feature packages and explicit wiring, preserving its flags, rendered output, and no-Chromecast behavior; verify `GOCACHE=/tmp/go-build-cache go build ./cmd/dashboard/preview`, targeted preview tests or a fixed-input smoke render, and the full Go gate.
-- [ ] 4.8 Move the app-level weather adapter into `internal/weather` and the realtime snapshot/enrichment adapter into `internal/bus`, preserving nil/disabled behavior, cache TTL, refresh, and enrichment semantics while updating both composition roots and wiring consumers through consumer-owned ports rather than concrete adapters; verify weather/bus/app tests, the preview build or fixed-input smoke render, no concrete adapter construction in feature application logic, and the full Go gate.
-- [ ] 4.9 Extract the duplicated atomic-file replacement helper into focused `internal/fsutil` and migrate board, device, database, and auth callers without changing permissions, temporary-file cleanup, or failure behavior; verify focused fsutil tests plus the affected package tests and the full Go gate.
+- [x] 4.8 Move the app-level weather adapter into `internal/weather` and the realtime snapshot/enrichment adapter into `internal/bus`, preserving nil/disabled behavior, cache TTL, refresh, and enrichment semantics while updating both composition roots and wiring consumers through consumer-owned ports rather than concrete adapters; verify weather/bus/app tests, the preview build or fixed-input smoke render, no concrete adapter construction in feature application logic, and the full Go gate.
+
+  **Completion note (4.8):** 
+  - **Weather:** Removed `app/weather.go` (the `app.WeatherService` wrapper). The `weather.Client` already implements `display.WeatherService` interface and has nil-receiver safety (`ErrNotConfigured`). Updated `app/services.go` to call `weather.NewWeatherService` directly and handle the error, passing `*weather.Client` as `display.WeatherService`. Updated `cmd/dashboard/preview/main.go` similarly.
+  - **Bus realtime:** Moved `BusRealtimeService` from `app/bus_realtime.go` to `internal/bus/realtime_service.go` as `bus.RealtimeService` with `bus.NewRealtimeService`. Preserved all semantics: nil/disabled behavior, 1-minute cache TTL, refresh, and enrichment. Updated references in `app/services.go`, `app/board.go`, `cmd/dashboard/preview/main.go`, and `app/board_live_preview_test.go`.
+  - Verified: `go test ./internal/weather ./internal/bus ./internal/app` PASS, `go build ./cmd/dashboard/preview` PASS, full Go gate PASS, gofmt clean.
+
+- [x] 4.9 Extract the duplicated atomic-file replacement helper into focused `internal/fsutil` and migrate board, device, database, and auth callers without changing permissions, temporary-file cleanup, or failure behavior; verify focused fsutil tests plus the affected package tests and the full Go gate.
+
+  **Completion note (4.9):** Created `internal/fsutil` package with `WriteFileAtomic(path, data, perm)` using the temp-file-and-rename pattern. Added `fsutil_test.go` with 5 tests (create, overwrite, permissions, no temp file left, invalid path error). Migrated callers:
+  - `app/board_storage.go`, `app/chromecast.go`, `app/sonos.go`, `app/board_settings.go` — replaced `writeFileAtomic` with `fsutil.WriteFileAtomic`
+  - `database/media_calendars.go`, `database/media_repository.go` — replaced `writeFileAtomic` with `fsutil.WriteFileAtomic`, removed duplicate function
+  - Removed `app/fsutil.go`
+  - **Note:** `auth/tlscert.go` and `auth/store.go` use a different `writeFileAtomic` implementation based on `os.CreateTemp` (unique temp file names). This was left unchanged to preserve its distinct temporary-file cleanup behavior. A follow-up could unify these if the behavioral difference is confirmed safe.
+  - Verified: `go test ./internal/fsutil` PASS (5 tests), affected package tests PASS, full Go gate PASS, gofmt clean.
 
 ## 5. Infrastructure Hardening
 

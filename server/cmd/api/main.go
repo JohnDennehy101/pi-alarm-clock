@@ -21,6 +21,7 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/config"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/media"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/scheduler"
 )
 
@@ -208,10 +209,10 @@ func newMediaHandler(services *app.Services) http.Handler {
 		display.Handler(services.Board.Renderer(), services.Board.BoardsRoot()),
 	)
 
-	if services.Media != nil {
+	if services.MediaService != nil {
 		mux.Handle(
 			"/media/",
-			http.StripPrefix("/media/", app.NewMediaHandler(services.Media)),
+			http.StripPrefix("/media/", media.NewHandler(services.MediaService)),
 		)
 	}
 

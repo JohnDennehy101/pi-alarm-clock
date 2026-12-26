@@ -16,6 +16,7 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/media"
 )
 
 func newMediaTestAPI(t *testing.T) (http.Handler, *database.Database) {
@@ -36,7 +37,7 @@ func newMediaTestAPI(t *testing.T) (http.Handler, *database.Database) {
 	mux.HandleFunc("DELETE /api/v1/media/{id}", a.deleteMedia)
 	mux.Handle(
 		"/media/",
-		http.StripPrefix("/media/", app.NewMediaHandler(db.MediaRepository)),
+		http.StripPrefix("/media/", media.NewHandler(app.NewMediaRepositoryPort(db.MediaRepository))),
 	)
 
 	return mux, db
@@ -182,7 +183,7 @@ func TestMediaServingAPI(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.Handle(
 		"/media/",
-		http.StripPrefix("/media/", app.NewMediaHandler(db.MediaRepository)),
+		http.StripPrefix("/media/", media.NewHandler(app.NewMediaRepositoryPort(db.MediaRepository))),
 	)
 
 	original := httptest.NewRecorder()
@@ -272,7 +273,7 @@ func TestMediaServingImportedOriginalAPI(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.Handle(
 		"/media/",
-		http.StripPrefix("/media/", app.NewMediaHandler(db.MediaRepository)),
+		http.StripPrefix("/media/", media.NewHandler(app.NewMediaRepositoryPort(db.MediaRepository))),
 	)
 
 	for _, path := range []string{

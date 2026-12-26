@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/fsutil"
 )
 
 const boardSessionsMaxAge = 24 * time.Hour
@@ -15,7 +17,7 @@ func saveBoardImage(sessionDir string, name string, png []byte) error {
 		return fmt.Errorf("creating board session dir: %w", err)
 	}
 
-	if err := writeFileAtomic(filepath.Join(sessionDir, name), png, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomic(filepath.Join(sessionDir, name), png, 0o644); err != nil {
 		return fmt.Errorf("saving board frame %s: %w", name, err)
 	}
 

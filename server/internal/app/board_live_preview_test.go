@@ -46,7 +46,7 @@ func livePreviewBoard(t *testing.T, timetable *bus.Timetable) *BoardService {
 	return NewBoardService(
 		t.TempDir(),
 		timetable,
-		NewBusRealtimeService(nil),
+		bus.NewRealtimeService(nil),
 		BoardTimelineConfig{},
 	)
 }

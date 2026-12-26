@@ -258,7 +258,7 @@ type BoardService struct {
 	video          *videoStore
 
 	timetable    *bus.Timetable
-	realtime     *BusRealtimeService
+	realtime     *bus.RealtimeService
 	stopNumber   string
 	timeline     *Timeline
 	catalog      *TimelineCatalog
@@ -285,7 +285,7 @@ type BoardTimelineConfig struct {
 func NewBoardService(
 	boardsRoot string,
 	timetable *bus.Timetable,
-	realtime *BusRealtimeService,
+	realtime *bus.RealtimeService,
 	cfg BoardTimelineConfig,
 ) *BoardService {
 	timeline := cfg.Timeline

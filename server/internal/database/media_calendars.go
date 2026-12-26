@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/fsutil"
 	"gopkg.in/yaml.v3"
 )
 
@@ -414,22 +415,5 @@ func writeThumbnail(img image.Image, target string) error {
 		return fmt.Errorf("encoding thumbnail %s: %w", target, err)
 	}
 
-	return writeFileAtomic(target, buf.Bytes(), 0o644)
-}
-
-// writeFileAtomic writes data to path via a temp file and rename, so
-// readers never observe a partial file. The temp file is removed on
-// failure.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, perm); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-
-		return err
-	}
-
-	return nil
+	return fsutil.WriteFileAtomic(target, buf.Bytes(), 0o644)
 }
