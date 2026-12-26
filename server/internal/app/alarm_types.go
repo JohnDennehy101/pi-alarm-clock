@@ -3,6 +3,7 @@ package app
 import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonosapp"
 )
 
 // Type aliases preserving the old app-package names during the migration
@@ -29,7 +30,7 @@ func NewAlarmService(
 
 // NewAlarmExecutor builds the alarm executor around the device services.
 func NewAlarmExecutor(
-	sonos *SonosService,
+	sonos *sonosapp.SonosService,
 	hue *HueService,
 	kasa *KasaService,
 	chromecast *ChromecastService,

@@ -5,6 +5,7 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonosapp"
 )
 
 // boardPresetStoreAdapter bridges *database.BoardPresetRepository to the
@@ -66,14 +67,14 @@ func (a *calendarStoreAdapter) Get(id string) (alarmapp.Calendar, error) {
 }
 
 // The device service adapters rely on structural typing: the concrete
-// *SonosService, *HueService, *KasaService, and *ChromecastService types
-// already satisfy the alarmapp port interfaces. These constructor helpers
-// handle the nil case, returning a nil interface when the concrete service
-// is nil so the executor's nil checks work correctly.
+// *sonosapp.SonosService, *HueService, *KasaService, and *ChromecastService
+// types already satisfy the alarmapp port interfaces. These constructor
+// helpers handle the nil case, returning a nil interface when the concrete
+// service is nil so the executor's nil checks work correctly.
 
-// NewSonosPlayerPort adapts a *SonosService to the alarmapp.SonosPlayer
-// port. Returns nil for a nil service.
-func NewSonosPlayerPort(svc *SonosService) alarmapp.SonosPlayer {
+// NewSonosPlayerPort adapts a *sonosapp.SonosService to the
+// alarmapp.SonosPlayer port. Returns nil for a nil service.
+func NewSonosPlayerPort(svc *sonosapp.SonosService) alarmapp.SonosPlayer {
 	if svc == nil {
 		return nil
 	}

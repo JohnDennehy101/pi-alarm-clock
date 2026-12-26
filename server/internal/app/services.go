@@ -14,11 +14,12 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasa"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/media"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonosapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/weather"
 )
 
 type Services struct {
-	Sonos        *SonosService
+	Sonos        *sonosapp.SonosService
 	Hue          *HueService
 	Kasa         *KasaService
 	Chromecast   *ChromecastService
@@ -110,7 +111,7 @@ func NewServices(
 	)
 
 	services := &Services{
-		Sonos:      NewSonosService(filepath.Join(cfg.DataDir, "sonos.json")),
+		Sonos:      sonosapp.NewSonosService(filepath.Join(cfg.DataDir, "sonos.json")),
 		Hue:        NewHueService(cfg.Devices.HueAPIKey),
 		Kasa:       NewKasaService(&kasa.Client{}),
 		Chromecast: NewChromecastService(filepath.Join(cfg.DataDir, "chromecast.json")),

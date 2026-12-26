@@ -9,11 +9,12 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonos"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonosapp"
 )
 
-// fakeSonosClient implements the app package's sonosClient interface
+// fakeSonosClient implements the sonosapp package's sonosClient interface
 // (structurally: Go interfaces are satisfied by method sets, so this
-// package can inject a fake through app.NewSonosServiceWithClient
+// package can inject a fake through sonosapp.NewSonosServiceWithClient
 // without seeing the unexported interface type). Only the volume read
 // matters for the handler test; the other methods satisfy the
 // interface.
@@ -62,7 +63,7 @@ func (f *fakeSonosClient) Stop(ctx context.Context) error {
 	return nil
 }
 
-func newAudioTestAPI(service *app.SonosService) http.Handler {
+func newAudioTestAPI(service *sonosapp.SonosService) http.Handler {
 	a := &API{services: &app.Services{Sonos: service}}
 
 	mux := http.NewServeMux()
@@ -74,24 +75,24 @@ func newAudioTestAPI(service *app.SonosService) http.Handler {
 func TestAudioVolumeAPI(t *testing.T) {
 	tests := []struct {
 		name       string
-		service    *app.SonosService
+		service    *sonosapp.SonosService
 		wantStatus int
 	}{
 		{
 			name: "returns the speaker's volume",
-			service: app.NewSonosServiceWithClient(
+			service: sonosapp.NewSonosServiceWithClient(
 				"", &fakeSonosClient{volume: 42},
 			),
 			wantStatus: http.StatusOK,
 		},
 		{
 			name:       "no speaker connected",
-			service:    app.NewSonosService(""),
+			service:    sonosapp.NewSonosService(""),
 			wantStatus: http.StatusServiceUnavailable,
 		},
 		{
 			name: "speaker read failure",
-			service: app.NewSonosServiceWithClient(
+			service: sonosapp.NewSonosServiceWithClient(
 				"", &fakeSonosClient{err: errors.New("speaker offline")},
 			),
 			wantStatus: http.StatusServiceUnavailable,
