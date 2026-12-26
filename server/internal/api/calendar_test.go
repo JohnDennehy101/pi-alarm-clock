@@ -151,10 +151,6 @@ type calendarDayResponse struct {
 	WouldDraw  *calendarAssignmentView `json:"wouldDraw"`
 }
 
-type calendarAssignmentsResponse struct {
-	Assignments []calendarAssignmentView `json:"assignments"`
-}
-
 // calendarListGET fetches the calendar list and fails the test on a
 // non-200 answer.
 func calendarListGET(t *testing.T, handler http.Handler) calendarListResponse {
@@ -285,16 +281,6 @@ func TestCalendarCRUDAPI(t *testing.T) {
 	if summer.ID != created.ID {
 		t.Errorf("Summer Vacation = %+v, want the updated calendar", summer)
 	}
-}
-
-type calendarDetailResponse struct {
-	ID        string              `json:"id"`
-	Name      string              `json:"name"`
-	Type      string              `json:"type"`
-	StartDate string              `json:"startDate"`
-	EndDate   string              `json:"endDate"`
-	Alarms    []calendarAlarmView `json:"alarms"`
-	Pool      []string            `json:"pool"`
 }
 
 func TestCalendarGetAPI(t *testing.T) {

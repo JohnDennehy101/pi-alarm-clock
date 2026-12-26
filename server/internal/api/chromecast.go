@@ -11,9 +11,9 @@ import (
 )
 
 func (a *API) getChromecast(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":  a.services.Chromecast.Status(),
-		"devices": a.services.Chromecast.Devices(),
+	writeJSON(w, http.StatusOK, chromecastStatusResponse{
+		Status:  a.services.Chromecast.Status(),
+		Devices: a.services.Chromecast.Devices(),
 	})
 }
 
@@ -24,9 +24,9 @@ func (a *API) discoverChromecast(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"devices": devices,
-		"status":  a.services.Chromecast.Status(),
+	writeJSON(w, http.StatusOK, chromecastDiscoverResponse{
+		Devices: devices,
+		Status:  a.services.Chromecast.Status(),
 	})
 }
 
@@ -49,9 +49,9 @@ func (a *API) connectChromecast(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"message": "Connected to Chromecast device",
-		"status":  a.services.Chromecast.Status(),
+	writeJSON(w, http.StatusOK, chromecastConnectResponse{
+		Message: "Connected to Chromecast device",
+		Status:  a.services.Chromecast.Status(),
 	})
 }
 
@@ -105,11 +105,11 @@ func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"message":       "Board displayed on Chromecast",
-		"deviceId":      deviceID,
-		"windowMinutes": request.WindowMinutes,
-		"sessionStart":  boardSessionStartForResponse(sessionStart),
+	writeJSON(w, http.StatusOK, chromecastDisplayResponse{
+		Message:       "Board displayed on Chromecast",
+		DeviceID:      deviceID,
+		WindowMinutes: request.WindowMinutes,
+		SessionStart:  boardSessionStartForResponse(sessionStart),
 	})
 }
 
@@ -221,8 +221,8 @@ func (a *API) stopChromecastBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"message":  "Chromecast board stopped",
-		"deviceId": deviceID,
+	writeJSON(w, http.StatusOK, chromecastStopResponse{
+		Message:  "Chromecast board stopped",
+		DeviceID: deviceID,
 	})
 }

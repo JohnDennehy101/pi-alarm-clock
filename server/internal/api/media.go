@@ -53,7 +53,7 @@ func (a *API) listMedia(w http.ResponseWriter, r *http.Request) {
 		list = append(list, a.newMediaItem(item))
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"items": list})
+	writeJSON(w, http.StatusOK, listMediaResponse{Items: list})
 }
 
 // uploadMedia stores a multipart image upload carried in the "file"

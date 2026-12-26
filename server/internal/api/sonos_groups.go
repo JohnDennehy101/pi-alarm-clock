@@ -13,9 +13,7 @@ func (a *API) getSonosGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"groups": groups,
-	})
+	writeJSON(w, http.StatusOK, sonosGroupsResponse{Groups: groups})
 }
 
 func (a *API) playSonosGroup(w http.ResponseWriter, r *http.Request) {
@@ -88,9 +86,7 @@ func (a *API) getSonosGroupRadioStations(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"stations": stations,
-	})
+	writeJSON(w, http.StatusOK, sonosRadioStationsResponse{Stations: stations})
 }
 
 func (a *API) stopSonosGroup(w http.ResponseWriter, r *http.Request) {
@@ -124,9 +120,9 @@ func (a *API) setSonosGroupVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"message": "group volume updated",
-		"volume":  request.Volume,
+	writeJSON(w, http.StatusOK, sonosGroupVolumeResponse{
+		Message: "group volume updated",
+		Volume:  request.Volume,
 	})
 }
 
@@ -146,7 +142,5 @@ func (a *API) sonosGroupAction(
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{
-		"message": message,
-	})
+	writeJSON(w, http.StatusOK, messageResponse{Message: message})
 }

@@ -9,13 +9,11 @@ import (
 func (a *API) listAlarms(w http.ResponseWriter, r *http.Request) {
 	alarms, err := a.services.Alarm.List(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"alarms": alarms,
-	})
+	writeJSON(w, http.StatusOK, listAlarmsResponse{Alarms: alarms})
 }
 
 func (a *API) createAlarm(w http.ResponseWriter, r *http.Request) {
@@ -26,27 +24,23 @@ func (a *API) createAlarm(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := a.services.Alarm.Create(r.Context(), &alarmRequest); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeAlarmError(w, err, http.StatusBadRequest)
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"alarm": alarmRequest,
-	})
+	writeJSON(w, http.StatusCreated, alarmResponse{Alarm: alarmRequest})
 }
 
 func (a *API) getAlarm(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	alarmResponse, err := a.services.Alarm.Get(r.Context(), id)
+	alarmResult, err := a.services.Alarm.Get(r.Context(), id)
 	if err != nil {
 		writeAlarmError(w, err, http.StatusInternalServerError)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"alarm": alarmResponse,
-	})
+	writeJSON(w, http.StatusOK, alarmResponse{Alarm: *alarmResult})
 }
 
 func (a *API) updateAlarm(w http.ResponseWriter, r *http.Request) {
@@ -63,9 +57,7 @@ func (a *API) updateAlarm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"alarm": alarmRequest,
-	})
+	writeJSON(w, http.StatusOK, alarmResponse{Alarm: alarmRequest})
 }
 
 func (a *API) deleteAlarm(w http.ResponseWriter, r *http.Request) {

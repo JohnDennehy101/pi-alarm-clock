@@ -86,7 +86,7 @@ func (a *API) listCalendars(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"items": calendarViewsOf(calendars)})
+	writeJSON(w, http.StatusOK, listCalendarsResponse{Items: calendarViewsOf(calendars)})
 }
 
 // getCalendar answers the addressed calendar with its type,
@@ -111,14 +111,14 @@ func (a *API) getCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"id":        calendar.ID,
-		"name":      calendar.Name,
-		"type":      calendar.Type,
-		"startDate": calendar.StartDate,
-		"endDate":   calendar.EndDate,
-		"alarms":    calendarAlarmViewsOf(calendar.Alarms),
-		"pool":      pool,
+	writeJSON(w, http.StatusOK, calendarDetailResponse{
+		ID:        calendar.ID,
+		Name:      calendar.Name,
+		Type:      calendar.Type,
+		StartDate: calendar.StartDate,
+		EndDate:   calendar.EndDate,
+		Alarms:    calendarAlarmViewsOf(calendar.Alarms),
+		Pool:      pool,
 	})
 }
 
@@ -330,8 +330,8 @@ func (a *API) listCalendarAssignments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"assignments": calendarAssignmentViewsOf(assignments),
+	writeJSON(w, http.StatusOK, calendarAssignmentsResponse{
+		Assignments: calendarAssignmentViewsOf(assignments),
 	})
 }
 
@@ -368,8 +368,8 @@ func (a *API) putCalendarAssignments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"assignments": calendarAssignmentViewsOf(assignments),
+	writeJSON(w, http.StatusOK, calendarAssignmentsResponse{
+		Assignments: calendarAssignmentViewsOf(assignments),
 	})
 }
 
@@ -397,7 +397,7 @@ func (a *API) proposeRandomAssignments(w http.ResponseWriter, r *http.Request) {
 		views = append(views, calendarAssignmentView{Date: date, MediaID: proposal[date]})
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"assignments": views})
+	writeJSON(w, http.StatusOK, calendarAssignmentsResponse{Assignments: views})
 }
 
 // writeCalendarError maps a calendar repository error to its HTTP
@@ -634,10 +634,10 @@ func (a *API) castCalendarVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"message":  "Clip cast to Chromecast",
-		"deviceId": deviceID,
-		"url":      clipURL,
+	writeJSON(w, http.StatusOK, calendarVideoCastResponse{
+		Message:  "Clip cast to Chromecast",
+		DeviceID: deviceID,
+		URL:      clipURL,
 	})
 }
 

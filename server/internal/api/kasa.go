@@ -101,8 +101,8 @@ func (a *API) switchKasaPlug(
 		message = "Plug switched on"
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{
-		"message": message,
-		"plugId":  request.PlugID,
+	writeJSON(w, http.StatusOK, kasaSwitchResponse{
+		Message: message,
+		PlugID:  request.PlugID,
 	})
 }

@@ -119,8 +119,8 @@ func (a *API) setBoardTimelineIntro(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) listBoardTimelinePresets(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"presets": a.services.Board.ListPresets(),
+	writeJSON(w, http.StatusOK, boardTimelinePresetsResponse{
+		Presets: a.services.Board.ListPresets(),
 	})
 }
 

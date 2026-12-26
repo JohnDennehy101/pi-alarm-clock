@@ -63,9 +63,9 @@ func (h *PairingHandler) Pair(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf("device %q paired as %s from %s", request.DeviceName, device.ID, ip)
-	writeJSON(w, http.StatusCreated, map[string]string{
-		"deviceId": device.ID,
-		"token":    token,
+	writeJSON(w, http.StatusCreated, pairDeviceResponse{
+		DeviceID: device.ID,
+		Token:    token,
 	})
 }
 

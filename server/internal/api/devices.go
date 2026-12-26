@@ -19,7 +19,5 @@ func (a *API) revokeDevice(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("device %s revoked by %s", id, deviceIDFromContext(r.Context()))
 
-	writeJSON(w, http.StatusOK, map[string]string{
-		"message": "device revoked",
-	})
+	writeJSON(w, http.StatusOK, messageResponse{Message: "device revoked"})
 }
