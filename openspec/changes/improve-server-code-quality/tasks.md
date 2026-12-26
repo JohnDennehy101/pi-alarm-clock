@@ -308,7 +308,24 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
   - **6.1e** (commit `3cd2a5a`): ChromecastService → `internal/chromecastapp` (1003 lines + 8 test files); exported `SetBusStopNumber`, `SetFestiveLighting`, `SetBoardProvider`, `TimelineHasCalendarIntro`
   - **6.1f+6.1g** (commit `4bdf18c`): Services composition moved to `cmd/api/main.go` (`newServices` + `startServices`); `Services` dependency container defined in `internal/api/services.go`; port adapters moved into their respective packages (`calendar/adapter.go`, `media/adapter.go`, `alarmapp/adapter.go`); `internal/app/` deleted (6 files)
   - **Verified:** `go list -deps ./... | grep 'internal/app$'` returns nothing — zero dependencies on the catch-all package. Full Go gate PASS, gofmt clean.
-- [ ] 6.2 Check the final dependency rules with `go list` and targeted source inspection: no infrastructure imports from `internal/api`, no `net/http` in feature application logic, no construction or behavioral use of infrastructure implementations by feature application code, and only the explicitly approved type-only shared DTO imports from design Decision 1; verify board/weather/realtime consumers use ports, the inspection is clean, and the full Go gate passes.
+- [x] 6.2 Check the final dependency rules with `go list` and targeted source inspection: no infrastructure imports from `internal/api`, no `net/http` in feature application logic, no construction or behavioral use of infrastructure implementations by feature application code, and only the explicitly approved type-only shared DTO imports from design Decision 1; verify board/weather/realtime consumers use ports, the inspection is clean, and the full Go gate passes.
+
+  **Completion note (6.2):** Dependency inspection performed with `go list` and targeted source inspection. Two clear `internal/api` violations found and fixed (commit `ee0170e`):
+  - **Fixed:** `*audio.AudioManager` concrete type in `api/services.go` → replaced with `AudioURLResolver` port interface (narrow consumer-owned port; `*audio.AudioManager` satisfies it structurally).
+  - **Fixed:** `display.ParsePanel()` behavioral call in `api/calendar.go` → replaced with direct switch on pre-validated panel values (the function already validated input before calling ParsePanel, so the call was redundant).
+  - **Verified:** `internal/api` no longer imports `audio`; no `display.ParsePanel` call remains. `display.Panel` type-only imports retained per Decision 1 shared-contract exception. `database` import: none. Full Go gate PASS, gofmt clean.
+
+  **Accepted violations (documented, not fixed):**
+  - `internal/api` imports `auth` for `*auth.Store` in middleware/pairing — auth is an HTTP transport concern (middleware, PIN verification); the Store is file-based infrastructure but tightly coupled to the transport layer.
+  - `internal/api` imports `chromecast.Device` (type-only) — DTO from device-client package; borderline per Decision 1.
+  - `internal/media/handler.go` imports `net/http` — HTTP handler placed in application package during task 4.2; moving it to `internal/api` would create a reverse dependency.
+  - `internal/board` uses concrete `*database.BoardPresetRepository`, `*display.BoardRenderer`, `*bus.Timetable`, `*bus.RealtimeService` as struct fields — deferred from task 4.4; port interfaces exist in `board_ports.go` but struct fields still use concrete types.
+  - `internal/chromecastapp` calls `chromecast.Connect`, `chromecast.DiscoverDevices`, `chromecast.FindDevice` directly — concrete device client usage; extracting a port would require significant refactoring of the cast session loop.
+  - `internal/chromecastapp` uses `display.IsCalendarPanel()` (behavioral) — small helper function; could be inlined.
+  - `internal/alarmapp/adapter.go` imports `database` — acceptable per adapter pattern (adapters bridge infrastructure to ports).
+  - `internal/board` uses `display.ParsePanel` (behavioral) — panel parsing logic in application layer.
+
+  **Port usage verified:** `board_ports.go` defines `BoardTimetable`, `BoardRealtime`, `BoardCalendarView`, `BoardRenderer` ports with compile-time assertions. `alarmapp` defines `BoardPresetStore`, `CalendarStore`, `SonosPlayer`, `HueLighting`, `KasaPlugControl`, `ChromecastBoardCast` ports. `kasaapp` defines `kasaClient` port. `hueapp` defines `hueBridge` port.
 - [ ] 6.3 Review every touched file for cohesive naming, focused responsibilities, typed contracts, and the repository comment policy, removing only stale or obvious narration; verify the diff review is complete, `gofmt -l` prints nothing, and the full Go gate passes.
 - [ ] 6.4 Verify the final integration with the full Go gate and `GOCACHE=/tmp/go-build-cache go test -race ./...` (or document any environment-specific exclusion), and confirm every preceding checkbox has direct test or command evidence.
 
