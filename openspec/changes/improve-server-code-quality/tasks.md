@@ -266,7 +266,15 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
     - `drawMapBuses` (~44 lines, down from ~142) — orchestrates the per-trip rendering loop
   - **Pixels unchanged:** All 10 golden tests pass byte-for-byte after refactoring, proving zero pixel changes. All 27 display tests PASS.
   - **Verified:** `go test ./internal/display` PASS (27 tests), full Go gate PASS, gofmt clean.
-- [ ] 5.5 Separate schema migration from data-seed imports while preserving migration order and imported data, or stop and report if the current coupling cannot be separated without a behavior change; verify database migration/import tests and the full Go gate.
+- [x] 5.5 Separate schema migration from data-seed imports while preserving migration order and imported data, or stop and report if the current coupling cannot be separated without a behavior change; verify database migration/import tests and the full Go gate.
+
+  **Completion note (5.5):** Separated schema migration from data-seed imports — the coupling was cleanly separable without behavior change:
+  - **`applyMigrations(db)`** — now takes only `*sql.DB` (no `migrationPaths`), runs SQL migrations via golang-migrate, and returns. No data imports.
+  - **`seedDatabase(db, paths)`** — new function that calls `importBoardPresets` and `importMediaAndCalendars`. Each import remains a no-op once its table holds rows.
+  - **`database.New()`** — calls `applyMigrations(db)` then `seedDatabase(db, paths)` in sequence, preserving the original ordering (SQL schema first, then data imports). Error messages updated: "running migrations" and "seeding database".
+  - **Tests updated:** Tests that called `applyMigrations(db, paths)` directly now call `applyMigrations(db)` followed by `seedDatabase(db, paths)`. Tests using `New()` are unchanged. All 6 migration/import tests PASS.
+  - **Behavior preserved:** Same migration order (SQL → imports), same no-op-on-existing-rows semantics, same error propagation. The imports still depend on tables created by SQL migrations (e.g., `board_presets` from migration 000009, media/calendar tables from 000011), which is guaranteed by the call ordering in `New()`.
+  - **Verified:** All database tests PASS, full Go gate PASS, gofmt clean.
 - [ ] 5.6 Add auth-store characterization tests for persistence and random-source failure paths and document any discovered defect for a separate change rather than fixing it silently; verify `GOCACHE=/tmp/go-build-cache go test ./internal/auth` and the full Go gate.
 
 ## 6. Final Integration and Cleanup

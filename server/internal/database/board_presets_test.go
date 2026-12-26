@@ -36,8 +36,12 @@ presets:
 	insertLegacyAlarm(t, db, "custom-alarm", "weather,bus.map")
 	insertLegacyAlarm(t, db, "unknown-alarm", "no-such-preset")
 
-	if err := applyMigrations(db, migrationPaths{boardTimeline: boardTimelinePath(dataDir)}); err != nil {
+	paths := migrationPaths{boardTimeline: boardTimelinePath(dataDir)}
+	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
+	}
+	if err := seedDatabase(db, paths); err != nil {
+		t.Fatalf("seedDatabase: %v", err)
 	}
 
 	// A file preset wins over a same-named built-in, keeping the built-in
@@ -106,8 +110,12 @@ presets:
 	insertLegacyAlarm(t, db, "preset-alarm", "morning")
 	insertLegacyAlarm(t, db, "custom-alarm", "weather,bus.map")
 
-	if err := applyMigrations(db, migrationPaths{boardTimeline: boardTimelinePath(dataDir)}); err != nil {
+	paths := migrationPaths{boardTimeline: boardTimelinePath(dataDir)}
+	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
+	}
+	if err := seedDatabase(db, paths); err != nil {
+		t.Fatalf("seedDatabase: %v", err)
 	}
 
 	m := newMigrator(t, db)

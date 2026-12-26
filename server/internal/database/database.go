@@ -24,14 +24,21 @@ func New(ctx context.Context, dataDir string) (*Database, error) {
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
 
-	if err := applyMigrations(db, migrationPaths{
+	paths := migrationPaths{
 		boardTimeline:     boardTimelinePath(dataDir),
 		calendarConfig:    calendarConfigPath(dataDir),
 		calendarLedgerDir: calendarLedgerDir(dataDir),
 		mediaDir:          mediaDataDir(dataDir),
-	}); err != nil {
+	}
+
+	if err := applyMigrations(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("running migrations: %w", err)
+	}
+
+	if err := seedDatabase(db, paths); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("seeding database: %w", err)
 	}
 
 	return &Database{

@@ -50,8 +50,11 @@ entries:
 
 	paths := importTestPaths(dataDir)
 
-	if err := applyMigrations(db, paths); err != nil {
+	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
+	}
+	if err := seedDatabase(db, paths); err != nil {
+		t.Fatalf("seedDatabase: %v", err)
 	}
 
 	// The imported Advent calendar carries the configured range and the
@@ -168,8 +171,11 @@ entries:
 
 	// The import is a no-op once rows exist: a second run leaves the
 	// tables untouched.
-	if err := applyMigrations(db, paths); err != nil {
+	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations (second run): %v", err)
+	}
+	if err := seedDatabase(db, paths); err != nil {
+		t.Fatalf("seedDatabase (second run): %v", err)
 	}
 	var count int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM media_items`).Scan(&count); err != nil {
@@ -205,8 +211,11 @@ func TestMediaAndCalendarsMigrationDown(t *testing.T) {
 	db := openImportTestDB(t, dataDir)
 	defer db.Close()
 
-	if err := applyMigrations(db, importTestPaths(dataDir)); err != nil {
+	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
+	}
+	if err := seedDatabase(db, importTestPaths(dataDir)); err != nil {
+		t.Fatalf("seedDatabase: %v", err)
 	}
 
 	m := newMigrator(t, db)
