@@ -195,7 +195,7 @@ func (a *API) deleteCalendar(w http.ResponseWriter, r *http.Request) {
 // calendarReferencedMessage explains the refused delete, naming the
 // alarms that block it. The refusal keeps the calendar stored, so the
 // lookup resolves; a failed lookup falls back to the generic wording.
-func calendarReferencedMessage(svc *calendar.Service, id string) string {
+func calendarReferencedMessage(svc CalendarService, id string) string {
 	generic := "the calendar cannot be deleted while alarms reference it"
 
 	cal, err := svc.Get(id)

@@ -88,14 +88,14 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 		log.Printf("Bus timetable unavailable: %v", err)
 	}
 
-	services, err := newServices(ctx, cfg, db, timetable)
+	services, alarmSvc, executor, boardSvc, err := newServices(ctx, cfg, db, timetable)
 	if err != nil {
 		return nil, fmt.Errorf("initialising services: %w", err)
 	}
 
 	alarmScheduler := scheduler.New(
-		services.Alarm,
-		services.Executor,
+		alarmSvc,
+		executor,
 		time.Local,
 	)
 
@@ -103,7 +103,7 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 	// board session will play, so the alarm never races an encode.
 	var prewarmer *board.BoardPrewarmer
 	if cfg.ChromecastEnabled {
-		prewarmer = board.NewBoardPrewarmer(services.Alarm, services.Board, time.Local)
+		prewarmer = board.NewBoardPrewarmer(alarmSvc, boardSvc, time.Local)
 	}
 
 	deviceStore, err := auth.OpenStore(filepath.Join(cfg.DataDir, "devices.json"))
@@ -122,7 +122,7 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 	return &application{
 		cfg:          cfg,
 		router:       api.NewRouter(services, deviceStore, pairing),
-		mediaHandler: newMediaHandler(services),
+		mediaHandler: newMediaHandler(boardSvc, services.MediaService),
 		certFile:     certFile,
 		keyFile:      keyFile,
 		pin:          pin,
@@ -136,12 +136,15 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 
 // newServices constructs and wires all services, then starts the
 // lifecycle (network discovery, restoration, renderer/audio setup).
+// It returns the api.Services dependency container for the router
+// alongside the concrete alarm service, executor, and board service
+// needed by the scheduler and prewarmer.
 func newServices(
 	ctx context.Context,
 	cfg *config.Config,
 	db *database.Database,
 	timetable *bus.Timetable,
-) (*api.Services, error) {
+) (*api.Services, *alarmapp.Service, *alarmapp.Executor, *board.BoardService, error) {
 	var realtimeClient *bus.RealtimeClient
 	if cfg.BusRealtimeAPIKey != "" {
 		realtimeClient = bus.NewRealtimeClient(
@@ -196,6 +199,26 @@ func newServices(
 		alarmapp.NewCalendarStorePort(db.CalendarRepository),
 	)
 
+	executor := alarmapp.NewExecutor(
+		sonosSvc,
+		hueSvc,
+		kasaSvc,
+		chromecastSvc,
+	)
+
+	// Cross-wire services using concrete types.
+	boardSvc.SetCalendar(calendarSvc)
+	chromecastSvc.SetBusStopNumber(cfg.BusStopNumber)
+	boardSvc.SetBusStopNumber(cfg.BusStopNumber)
+	chromecastSvc.SetFestiveLighting(hueSvc, calendarSvc.FestiveLightingFor)
+	chromecastSvc.SetBoardProvider(boardSvc)
+
+	// Lifecycle startup using concrete types.
+	audioManager, mediaBaseURL := startServices(
+		ctx, cfg, sonosSvc, hueSvc, kasaSvc, chromecastSvc, boardSvc, weatherClient,
+	)
+
+	// Construct the API dependency container with port interfaces.
 	services := &api.Services{
 		Sonos:      sonosSvc,
 		Hue:        hueSvc,
@@ -204,44 +227,41 @@ func newServices(
 		Board:      boardSvc,
 		Calendar:   calendarSvc,
 		Alarm:      alarmSvc,
+		Audio:      audioManager,
+		Executor:   executor,
 	}
 
 	if db.MediaRepository != nil {
 		services.MediaService = media.NewService(media.NewRepositoryPort(db.MediaRepository))
 	}
 
-	boardSvc.SetCalendar(calendarSvc)
-	chromecastSvc.SetBusStopNumber(cfg.BusStopNumber)
-	boardSvc.SetBusStopNumber(cfg.BusStopNumber)
-	chromecastSvc.SetFestiveLighting(hueSvc, calendarSvc.FestiveLightingFor)
-	chromecastSvc.SetBoardProvider(boardSvc)
+	if mediaBaseURL != "" {
+		services.SetMediaBaseURL(mediaBaseURL)
+	}
 
-	services.Executor = alarmapp.NewExecutor(
-		sonosSvc,
-		hueSvc,
-		kasaSvc,
-		chromecastSvc,
-	)
-
-	startServices(ctx, cfg, services, weatherClient)
-
-	return services, nil
+	return services, alarmSvc, executor, boardSvc, nil
 }
 
 // startServices begins the service lifecycle: network discovery,
-// restoration, and renderer/audio setup.
+// restoration, and renderer/audio setup. It works with concrete service
+// types since lifecycle methods (Restore, SetRenderer, etc.) are
+// composition-root concerns, not API-handler concerns. Returns the
+// audio manager and media base URL for the api.Services container.
 func startServices(
 	ctx context.Context,
 	cfg *config.Config,
-	services *api.Services,
+	sonosSvc *sonosapp.SonosService,
+	hueSvc *hueapp.HueService,
+	kasaSvc *kasaapp.KasaService,
+	chromecastSvc *chromecastapp.ChromecastService,
+	boardSvc *board.BoardService,
 	weatherClient *weather.Client,
-) {
+) (*audio.AudioManager, string) {
 	// Audio manager and board renderer.
 	audioManager, err := audio.NewAudioManager(cfg.MediaPort)
 	if err != nil {
 		log.Printf("Audio manager unavailable at startup: %v", err)
-	} else {
-		services.Audio = audioManager
+		audioManager = nil
 	}
 
 	var forecastSource display.WeatherService
@@ -253,24 +273,24 @@ func startServices(
 	if err != nil {
 		log.Printf("Board renderer unavailable at startup: %v", err)
 	} else {
-		services.Board.SetRenderer(boardRenderer)
-		boardRenderer.SetCalendarSource(services.Board.LiveCalendarView)
-		boardRenderer.SetBusSource(services.Board.LiveBusView)
+		boardSvc.SetRenderer(boardRenderer)
+		boardRenderer.SetCalendarSource(boardSvc.LiveCalendarView)
+		boardRenderer.SetBusSource(boardSvc.LiveBusView)
 		boardRenderer.SetPreviewCache(display.NewPreviewCache(display.PreviewCacheTTL, time.Now))
 	}
 
 	// Media server base URL for board URLs the Chromecast sessions fetch.
+	var mediaBaseURL string
 	ip, err := audio.GetLocalIP()
 	if err != nil {
 		log.Printf("Board URL unavailable at startup: %v", err)
 	} else {
-		mediaBaseURL := fmt.Sprintf("http://%s:%d", ip, cfg.MediaPort)
-		services.SetMediaBaseURL(mediaBaseURL)
-		services.Board.SetBaseURL(mediaBaseURL)
+		mediaBaseURL = fmt.Sprintf("http://%s:%d", ip, cfg.MediaPort)
+		boardSvc.SetBaseURL(mediaBaseURL)
 	}
 
 	if cfg.SonosEnabled {
-		if err := services.Sonos.Restore(ctx); err != nil {
+		if err := sonosSvc.Restore(ctx); err != nil {
 			log.Printf("Sonos unavailable at startup: %v", err)
 		}
 	} else {
@@ -278,7 +298,7 @@ func startServices(
 	}
 
 	if cfg.HueAPIKey != "" {
-		if err := services.Hue.Connect(ctx); err != nil {
+		if err := hueSvc.Connect(ctx); err != nil {
 			log.Printf("Hue unavailable at startup: %v", err)
 		}
 	} else {
@@ -289,19 +309,21 @@ func startServices(
 	// configuration or credentials. Failure marks the service unavailable
 	// in the status endpoint (the connect endpoint rediscovers on demand)
 	// and never exits.
-	if err := services.Kasa.Discover(ctx); err != nil {
+	if err := kasaSvc.Discover(ctx); err != nil {
 		log.Printf("Kasa unavailable at startup: %v", err)
 	} else {
-		log.Printf("Kasa: discovered %d plug(s) at startup", len(services.Kasa.Plugs()))
+		log.Printf("Kasa: discovered %d plug(s) at startup", len(kasaSvc.Plugs()))
 	}
 
 	if cfg.ChromecastEnabled {
-		if err := services.Chromecast.Restore(ctx); err != nil {
+		if err := chromecastSvc.Restore(ctx); err != nil {
 			log.Printf("Chromecast unavailable at startup: %v", err)
 		}
 	} else {
 		log.Println("Chromecast integration disabled")
 	}
+
+	return audioManager, mediaBaseURL
 }
 
 func loadBusTimetable(
@@ -353,18 +375,18 @@ func newBasemapProvider(cfg *config.Config) display.BasemapProvider {
 	)
 }
 
-func newMediaHandler(services *api.Services) http.Handler {
+func newMediaHandler(boardSvc *board.BoardService, mediaSvc api.MediaLibrary) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/audio/", http.StripPrefix("/audio/", audio.Handler()))
 	mux.Handle(
 		"/display/",
-		display.Handler(services.Board.Renderer(), services.Board.BoardsRoot()),
+		display.Handler(boardSvc.Renderer(), boardSvc.BoardsRoot()),
 	)
 
-	if services.MediaService != nil {
+	if mediaSvc != nil {
 		mux.Handle(
 			"/media/",
-			http.StripPrefix("/media/", api.NewMediaHandler(services.MediaService)),
+			http.StripPrefix("/media/", api.NewMediaHandler(mediaSvc)),
 		)
 	}
 
