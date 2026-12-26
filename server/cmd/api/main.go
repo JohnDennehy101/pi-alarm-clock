@@ -364,7 +364,7 @@ func newMediaHandler(services *api.Services) http.Handler {
 	if services.MediaService != nil {
 		mux.Handle(
 			"/media/",
-			http.StripPrefix("/media/", media.NewHandler(services.MediaService)),
+			http.StripPrefix("/media/", api.NewMediaHandler(services.MediaService)),
 		)
 	}
 

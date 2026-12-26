@@ -1,4 +1,4 @@
-package media
+package api
 
 import (
 	"net/http"
@@ -6,22 +6,55 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/media"
 )
 
-func TestHandlerServesOriginal(t *testing.T) {
+// fakeMediaRepository is a minimal media.Repository fake for handler
+// tests. Only StoredPaths is exercised by the serving handler.
+type fakeMediaRepository struct {
+	paths map[string][2]string
+}
+
+func (f *fakeMediaRepository) List() ([]media.Item, error) {
+	return nil, nil
+}
+
+func (f *fakeMediaRepository) Insert(name string, source []byte) (media.Item, error) {
+	return media.Item{}, nil
+}
+
+func (f *fakeMediaRepository) Delete(id string) error {
+	return nil
+}
+
+func (f *fakeMediaRepository) CalendarsReferencingMedia(id string) ([]string, error) {
+	return nil, nil
+}
+
+func (f *fakeMediaRepository) StoredPaths(id string) (string, string, error) {
+	paths, ok := f.paths[id]
+	if !ok {
+		return "", "", media.ErrNotFound
+	}
+
+	return paths[0], paths[1], nil
+}
+
+func TestMediaHandlerServesOriginal(t *testing.T) {
 	dir := t.TempDir()
 	origPath := filepath.Join(dir, "original.jpg")
 	if err := os.WriteFile(origPath, []byte("image data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	repo := &fakeRepository{
+	repo := &fakeMediaRepository{
 		paths: map[string][2]string{
 			"item-1": {origPath, ""},
 		},
 	}
 
-	handler := NewHandler(repo)
+	handler := NewMediaHandler(repo)
 
 	req := httptest.NewRequest(http.MethodGet, "/item-1.jpg", nil)
 	rec := httptest.NewRecorder()
@@ -35,20 +68,20 @@ func TestHandlerServesOriginal(t *testing.T) {
 	}
 }
 
-func TestHandlerServesThumbnail(t *testing.T) {
+func TestMediaHandlerServesThumbnail(t *testing.T) {
 	dir := t.TempDir()
 	thumbPath := filepath.Join(dir, "thumb.jpg")
 	if err := os.WriteFile(thumbPath, []byte("thumb data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	repo := &fakeRepository{
+	repo := &fakeMediaRepository{
 		paths: map[string][2]string{
 			"item-1": {"/original.jpg", thumbPath},
 		},
 	}
 
-	handler := NewHandler(repo)
+	handler := NewMediaHandler(repo)
 
 	req := httptest.NewRequest(http.MethodGet, "/thumbs/item-1.jpg", nil)
 	rec := httptest.NewRecorder()
@@ -62,9 +95,9 @@ func TestHandlerServesThumbnail(t *testing.T) {
 	}
 }
 
-func TestHandlerUnknownIDAnswers404(t *testing.T) {
-	repo := &fakeRepository{paths: map[string][2]string{}}
-	handler := NewHandler(repo)
+func TestMediaHandlerUnknownIDAnswers404(t *testing.T) {
+	repo := &fakeMediaRepository{paths: map[string][2]string{}}
+	handler := NewMediaHandler(repo)
 
 	req := httptest.NewRequest(http.MethodGet, "/unknown.jpg", nil)
 	rec := httptest.NewRecorder()
@@ -75,13 +108,13 @@ func TestHandlerUnknownIDAnswers404(t *testing.T) {
 	}
 }
 
-func TestHandlerMissingThumbnailAnswers404(t *testing.T) {
-	repo := &fakeRepository{
+func TestMediaHandlerMissingThumbnailAnswers404(t *testing.T) {
+	repo := &fakeMediaRepository{
 		paths: map[string][2]string{
 			"item-1": {"/original.jpg", ""},
 		},
 	}
-	handler := NewHandler(repo)
+	handler := NewMediaHandler(repo)
 
 	req := httptest.NewRequest(http.MethodGet, "/thumbs/item-1.jpg", nil)
 	rec := httptest.NewRecorder()
@@ -92,9 +125,9 @@ func TestHandlerMissingThumbnailAnswers404(t *testing.T) {
 	}
 }
 
-func TestHandlerRejectsNonGet(t *testing.T) {
-	repo := &fakeRepository{}
-	handler := NewHandler(repo)
+func TestMediaHandlerRejectsNonGet(t *testing.T) {
+	repo := &fakeMediaRepository{}
+	handler := NewMediaHandler(repo)
 
 	req := httptest.NewRequest(http.MethodPost, "/item-1.jpg", nil)
 	rec := httptest.NewRecorder()
@@ -108,19 +141,19 @@ func TestHandlerRejectsNonGet(t *testing.T) {
 	}
 }
 
-func TestHandlerHeadOmitsBody(t *testing.T) {
+func TestMediaHandlerHeadOmitsBody(t *testing.T) {
 	dir := t.TempDir()
 	origPath := filepath.Join(dir, "original.jpg")
 	if err := os.WriteFile(origPath, []byte("image data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	repo := &fakeRepository{
+	repo := &fakeMediaRepository{
 		paths: map[string][2]string{
 			"item-1": {origPath, ""},
 		},
 	}
-	handler := NewHandler(repo)
+	handler := NewMediaHandler(repo)
 
 	req := httptest.NewRequest(http.MethodHead, "/item-1.jpg", nil)
 	rec := httptest.NewRecorder()

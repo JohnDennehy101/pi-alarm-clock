@@ -4,11 +4,15 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
 
 ## 1. Typed Response DTOs
 
-- [ ] 1.1 Replace `map[string]any` response bodies with named typed DTOs in all `internal/api` handlers (alarm, board, calendar, media, device, audio, kasa, chromecast, sonos, hue). Preserve exact JSON field names, nesting, and omission behavior. Verify existing API contract tests pass unchanged and the full Go gate passes.
+- [x] 1.1 Replace `map[string]any` response bodies with named typed DTOs in all `internal/api` handlers (alarm, board, calendar, media, device, audio, kasa, chromecast, sonos, hue). Preserve exact JSON field names, nesting, and omission behavior. Verify existing API contract tests pass unchanged and the full Go gate passes.
+
+  **Completion note (1.1):** Created `internal/api/dto.go` with ~30 named response DTOs. Converted all 24 `map[string]any`/`map[string]string`/`map[string]int` response bodies across 13 handler files. Updated `writeError` to use typed `errorResponse`. Removed duplicate type declarations from `calendar_test.go`. All existing contract tests pass unchanged — wire format verified byte-for-byte compatible. Commit `91456c4`.
 
 ## 2. Consistent Error Mapping
 
-- [ ] 2.1 Route every handler through `writeMappedError`. Replace raw `err.Error()` responses with mapped sentinel errors or a generic fallback message. Log full error details server-side. Update test assertions that depend on raw error text for non-sentinel errors. Verify the full Go gate passes.
+- [x] 2.1 Route every handler through `writeMappedError`. Replace raw `err.Error()` responses with mapped sentinel errors or a generic fallback message. Log full error details server-side. Update test assertions that depend on raw error text for non-sentinel errors. Verify the full Go gate passes.
+
+  **Completion note (2.1):** Added `writeInternalError` helper (logs server-side, returns generic message). Modified `writeMappedError` so 500 fallbacks log server-side and return "internal error" instead of `err.Error()`. Replaced all direct `writeError(500, err.Error())` calls. 503 and 400 `err.Error()` calls retained — they convey client-facing device state and validation messages. All tests pass. Commit `b6c1f56`.
 
 ## 3. Move Media HTTP Handler
 

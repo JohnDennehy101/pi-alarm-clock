@@ -1,19 +1,21 @@
-package media
+package api
 
 import (
 	"net/http"
 	"path/filepath"
 	"strings"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/media"
 )
 
-// NewHandler serves the media library under the media server's "/media/"
-// prefix, mounted the same way as "/display/" with a stripped prefix.
-// Paths resolve through the repository port instead of a directory root
-// because an imported item's original is the user's own advent file,
-// outside the media data directory: "/media/<id>.jpg" serves the stored
-// original and "/media/thumbs/<id>.jpg" the library thumbnail. Unknown
-// ids answer 404.
-func NewHandler(repo Repository) http.Handler {
+// NewMediaHandler serves the media library under the media server's
+// "/media/" prefix, mounted the same way as "/display/" with a stripped
+// prefix. Paths resolve through the repository port instead of a
+// directory root because an imported item's original is the user's own
+// advent file, outside the media data directory: "/media/<id>.jpg"
+// serves the stored original and "/media/thumbs/<id>.jpg" the library
+// thumbnail. Unknown ids answer 404.
+func NewMediaHandler(repo media.Repository) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -35,7 +37,7 @@ func NewHandler(repo Repository) http.Handler {
 
 // resolveMediaPath maps a prefix-stripped "/media/" request path to the
 // addressed item's stored file path.
-func resolveMediaPath(repo Repository, path string) (string, error) {
+func resolveMediaPath(repo media.Repository, path string) (string, error) {
 	name := strings.TrimPrefix(path, "/")
 
 	id := name
@@ -54,7 +56,7 @@ func resolveMediaPath(repo Repository, path string) (string, error) {
 
 	if isThumbnail {
 		if thumbnail == "" {
-			return "", ErrNotFound
+			return "", media.ErrNotFound
 		}
 
 		return thumbnail, nil
