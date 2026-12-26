@@ -17,6 +17,7 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecast"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/fsutil"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/hueapp"
 )
 
 const (
@@ -45,7 +46,7 @@ type ChromecastService struct {
 	boardProvider BoardProvider
 	busStopNumber string
 
-	hue           *HueService
+	hue           *hueapp.HueService
 	festiveLights func(time.Time) ([]string, int, bool)
 
 	// resumeBoardSession reconnects and reloads a frame after a load
@@ -179,7 +180,7 @@ func (s *ChromecastService) pairedClipDevice() string {
 // session starts whose intro includes calendar steps, the active theme's
 // configured lights glow for the intro duration.
 func (s *ChromecastService) setFestiveLighting(
-	hue *HueService,
+	hue *hueapp.HueService,
 	resolver func(time.Time) ([]string, int, bool),
 ) {
 	s.mu.Lock()

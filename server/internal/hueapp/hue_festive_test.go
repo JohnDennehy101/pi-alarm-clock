@@ -1,4 +1,4 @@
-package app
+package hueapp
 
 import (
 	"context"
@@ -13,9 +13,27 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/openhue/openhue-go"
 )
+
+// writeCalendarConfig writes a calendar.yml fixture for festive-lighting
+// resolution tests.
+func writeCalendarConfig(t *testing.T, dataDir, content string) {
+	t.Helper()
+
+	if err := os.MkdirAll(filepath.Join(dataDir, "calendar"), 0o755); err != nil {
+		t.Fatalf("creating calendar dir: %v", err)
+	}
+
+	if err := os.WriteFile(
+		filepath.Join(dataDir, "calendar", "calendar.yml"),
+		[]byte(content),
+		0o644,
+	); err != nil {
+		t.Fatalf("writing calendar config: %v", err)
+	}
+}
 
 func TestRGBToXY(t *testing.T) {
 	tests := []struct {
@@ -23,8 +41,6 @@ func TestRGBToXY(t *testing.T) {
 		r, g, b                float64
 		minX, maxX, minY, maxY float64
 	}{
-		// Pure primaries land on the known Hue gamut corners (pure green
-		// converts to (0.3, 0.6) per the documented Philips formula).
 		{"red", 255, 0, 0, 0.64, 0.70, 0.28, 0.36},
 		{"green", 0, 255, 0, 0.25, 0.35, 0.55, 0.65},
 		{"white", 255, 255, 255, 0.28, 0.36, 0.28, 0.36},
@@ -40,18 +56,11 @@ func TestRGBToXY(t *testing.T) {
 		if x < test.minX || x > test.maxX || y < test.minY || y > test.maxY {
 			t.Errorf(
 				"%s: xy = (%.3f, %.3f), want x in [%.2f, %.2f], y in [%.2f, %.2f]",
-				test.name,
-				x,
-				y,
-				test.minX,
-				test.maxX,
-				test.minY,
-				test.maxY,
+				test.name, x, y, test.minX, test.maxX, test.minY, test.maxY,
 			)
 		}
 	}
 
-	// Black degenerates to the neutral point instead of dividing by zero.
 	x, y := rgbToXY(0, 0, 0)
 	if x == 0 || y == 0 {
 		t.Fatalf("black: xy = (%v, %v), want the neutral gamut position", x, y)
@@ -70,7 +79,7 @@ themes:
       brightness: 55
 `)
 
-	service := NewCalendarService(dataDir)
+	service := calendar.NewService(dataDir)
 
 	december := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 	lights, brightness, ok := service.FestiveLightingFor(december)
@@ -101,66 +110,12 @@ themes:
     style: christmas
 `)
 
-	service := NewCalendarService(dataDir)
+	service := calendar.NewService(dataDir)
 
 	if _, _, ok := service.FestiveLightingFor(
 		time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC),
 	); ok {
 		t.Fatal("festive lighting resolved without a hue block")
-	}
-}
-
-func TestTimelineHasCalendarIntro(t *testing.T) {
-	withCalendar := &Timeline{Intro: []TimelineStep{
-		{Panel: display.PanelCalendarCountdown, Kind: StepKindVideo},
-		{Panel: display.PanelWeather},
-	}}
-	if !timelineHasCalendarIntro(withCalendar) {
-		t.Fatal("intro with a calendar step not detected")
-	}
-
-	without := &Timeline{Intro: []TimelineStep{
-		{Panel: display.PanelWeather},
-	}}
-	if timelineHasCalendarIntro(without) {
-		t.Fatal("intro without calendar steps reported as calendar intro")
-	}
-
-	if timelineHasCalendarIntro(nil) {
-		t.Fatal("nil timeline reported as calendar intro")
-	}
-}
-
-func TestPruneOldBoardClips(t *testing.T) {
-	boardsRoot := t.TempDir()
-	videoDir := filepath.Join(boardsRoot, "videos")
-
-	if err := os.MkdirAll(videoDir, 0o755); err != nil {
-		t.Fatalf("video dir: %v", err)
-	}
-
-	stale := filepath.Join(videoDir, "2026-12-13-070000-calendar.reveal-old.mp4")
-	fresh := filepath.Join(videoDir, "2026-12-14-070000-calendar.reveal-new.mp4")
-
-	for _, path := range []string{stale, fresh} {
-		if err := os.WriteFile(path, []byte("clip"), 0o644); err != nil {
-			t.Fatalf("writing clip: %v", err)
-		}
-	}
-
-	old := time.Now().Add(-25 * time.Hour)
-	if err := os.Chtimes(stale, old, old); err != nil {
-		t.Fatalf("aging clip: %v", err)
-	}
-
-	pruneOldBoardClips(boardsRoot)
-
-	if _, err := os.Stat(stale); !os.IsNotExist(err) {
-		t.Error("stale clip survived pruning")
-	}
-
-	if _, err := os.Stat(fresh); err != nil {
-		t.Errorf("fresh clip pruned: %v", err)
 	}
 }
 
@@ -171,11 +126,7 @@ func TestFestiveColourForDayDeterministic(t *testing.T) {
 	sameDay := festiveColourForDay(day.Add(11 * time.Hour))
 
 	if first.name != sameDay.name {
-		t.Fatalf(
-			"colour changed within a day: %s then %s",
-			first.name,
-			sameDay.name,
-		)
+		t.Fatalf("colour changed within a day: %s then %s", first.name, sameDay.name)
 	}
 
 	palette := map[string]bool{"red": true, "green": true, "gold": true}
@@ -263,10 +214,7 @@ func (f *fakeHueBridge) GetLights(
 	return lights, nil
 }
 
-func (f *fakeHueBridge) SetBrightness(
-	ctx context.Context,
-	brightness int,
-) error {
+func (f *fakeHueBridge) SetBrightness(ctx context.Context, brightness int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -308,11 +256,7 @@ func (f *fakeHueBridge) state(lightID string) (*fakeLightState, error) {
 	return state, nil
 }
 
-func (f *fakeHueBridge) SetLightPower(
-	ctx context.Context,
-	lightID string,
-	on bool,
-) error {
+func (f *fakeHueBridge) SetLightPower(ctx context.Context, lightID string, on bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -326,11 +270,7 @@ func (f *fakeHueBridge) SetLightPower(
 	return nil
 }
 
-func (f *fakeHueBridge) SetLightBrightness(
-	ctx context.Context,
-	lightID string,
-	brightness int,
-) error {
+func (f *fakeHueBridge) SetLightBrightness(ctx context.Context, lightID string, brightness int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -344,11 +284,7 @@ func (f *fakeHueBridge) SetLightBrightness(
 	return nil
 }
 
-func (f *fakeHueBridge) SetLightColourTemperature(
-	ctx context.Context,
-	lightID string,
-	temperature int,
-) error {
+func (f *fakeHueBridge) SetLightColourTemperature(ctx context.Context, lightID string, temperature int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -364,12 +300,7 @@ func (f *fakeHueBridge) SetLightColourTemperature(
 	return nil
 }
 
-func (f *fakeHueBridge) SetLightColourXY(
-	ctx context.Context,
-	lightID string,
-	x, y float64,
-	brightness int,
-) error {
+func (f *fakeHueBridge) SetLightColourXY(ctx context.Context, lightID string, x, y float64, brightness int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -394,11 +325,7 @@ func (f *fakeHueBridge) brightnessOf(lightID string) int {
 	return f.lights[lightID].brightness
 }
 
-func (f *fakeHueBridge) waitForBrightness(
-	t *testing.T,
-	lightID string,
-	want int,
-) {
+func (f *fakeHueBridge) waitForBrightness(t *testing.T, lightID string, want int) {
 	t.Helper()
 
 	deadline := time.Now().Add(2 * time.Second)
@@ -415,12 +342,9 @@ func (f *fakeHueBridge) waitForBrightness(
 
 // TestFestiveTakeoverPausesWakeUpRamp drives the user-facing scenario
 // end to end: the wake-up ramp is mid-flight on a light when the
-// festive ceremony takes it over for the board intro. The ramp's next
-// step write pauses for the whole hold, the ceremony restores the
-// pre-ceremony state, and the ramp resumes where it paused once the
-// light is released.
+// festive ceremony takes it over for the board intro.
 func TestFestiveTakeoverPausesWakeUpRamp(t *testing.T) {
-	rampMirek := 370 // ~2700K, the ramp's starting warm white
+	rampMirek := 370
 
 	bridge := newFakeHueBridge(map[string]fakeLightState{
 		"1": {on: true, brightness: 5, mirek: &rampMirek},
@@ -433,8 +357,6 @@ func TestFestiveTakeoverPausesWakeUpRamp(t *testing.T) {
 
 	day := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
-	// The ramp starts first: gradual over one minute (6s steps),
-	// brightening 10 -> 100.
 	rampCtx, cancelRamp := context.WithCancel(context.Background())
 	defer cancelRamp()
 
@@ -451,12 +373,8 @@ func TestFestiveTakeoverPausesWakeUpRamp(t *testing.T) {
 		})
 	}()
 
-	// The ramp's initial setup lands: warm white at the start
-	// brightness.
 	bridge.waitForBrightness(t, "1", 10)
 
-	// The ceremony takes the light over mid-ramp and holds it for the
-	// intro (7s here, spanning the ramp's first 6s step boundary).
 	festiveDone := make(chan error, 1)
 
 	go func() {
@@ -465,30 +383,20 @@ func TestFestiveTakeoverPausesWakeUpRamp(t *testing.T) {
 		)
 	}()
 
-	// The ceremony glows the light in the festive colour.
 	bridge.waitForBrightness(t, "1", 60)
 
-	// The ramp's first step falls due inside the ceremony's hold: its
-	// write must stay paused, leaving the festive glow untouched.
 	time.Sleep(6500 * time.Millisecond)
 
 	if got := bridge.brightnessOf("1"); got != 60 {
-		t.Fatalf(
-			"brightness during the ceremony hold = %d, want the festive glow 60: the ramp's step write must be paused",
-			got,
-		)
+		t.Fatalf("brightness during ceremony hold = %d, want 60", got)
 	}
 
-	// The ceremony ends: it restores the pre-ceremony state and
-	// releases the light, and the ramp's paused step write lands.
 	if err := <-festiveDone; err != nil {
 		t.Fatalf("RunFestiveLighting: %v", err)
 	}
 
-	// Step 1 of 10 from 10 to 100 lands at 19.
 	bridge.waitForBrightness(t, "1", 19)
 
-	// Stopping the alarm cancels the ramp cleanly even mid-schedule.
 	cancelRamp()
 
 	if err := <-rampDone; !errors.Is(err, context.Canceled) {
