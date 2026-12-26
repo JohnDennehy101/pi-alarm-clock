@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
@@ -16,13 +17,13 @@ type fakeBoardPresetStore struct {
 	presets map[string]string
 }
 
-func (f fakeBoardPresetStore) Get(name string) (database.BoardPreset, error) {
-	composition, ok := f.presets[name]
+func (f fakeBoardPresetStore) Get(name string) (alarmapp.BoardPreset, error) {
+	_, ok := f.presets[name]
 	if !ok {
-		return database.BoardPreset{}, database.ErrBoardPresetNotFound
+		return alarmapp.BoardPreset{}, alarmapp.ErrBoardPresetNotFound
 	}
 
-	return database.BoardPreset{Name: name, Composition: composition}, nil
+	return alarmapp.BoardPreset{Name: name}, nil
 }
 
 func boardPresetAlarm(preset, order string) *alarm.Alarm {
@@ -43,20 +44,20 @@ func boardPresetAlarm(preset, order string) *alarm.Alarm {
 func TestValidateChromecastBoardTimelinePresetExclusive(t *testing.T) {
 	both := boardPresetAlarm("morning", "weather,bus.map")
 
-	if err := validateChromecast(both.Chromecast); err == nil {
-		t.Fatal("validateChromecast(preset + custom order) = nil, want error")
+	if err := alarmapp.ValidateChromecast(both.Chromecast); err == nil {
+		t.Fatal("alarmapp.ValidateChromecast(preset + custom order) = nil, want error")
 	} else if !strings.Contains(err.Error(), "both") {
-		t.Errorf("validateChromecast(preset + custom order) = %v, want a both-set explanation", err)
+		t.Errorf("alarmapp.ValidateChromecast(preset + custom order) = %v, want a both-set explanation", err)
 	}
 
 	presetOnly := boardPresetAlarm("morning", "")
-	if err := validateChromecast(presetOnly.Chromecast); err != nil {
-		t.Errorf("validateChromecast(preset only) = %v, want nil", err)
+	if err := alarmapp.ValidateChromecast(presetOnly.Chromecast); err != nil {
+		t.Errorf("alarmapp.ValidateChromecast(preset only) = %v, want nil", err)
 	}
 
 	orderOnly := boardPresetAlarm("", "weather:30s,bus.map")
-	if err := validateChromecast(orderOnly.Chromecast); err != nil {
-		t.Errorf("validateChromecast(order only) = %v, want nil", err)
+	if err := alarmapp.ValidateChromecast(orderOnly.Chromecast); err != nil {
+		t.Errorf("alarmapp.ValidateChromecast(order only) = %v, want nil", err)
 	}
 }
 

@@ -40,8 +40,8 @@ func newAlarmTestAPI(t *testing.T) (http.Handler, string) {
 		services: &app.Services{
 			Alarm: app.NewAlarmService(
 				db.AlarmRepository,
-				db.BoardPresetRepository,
-				db.CalendarRepository,
+				app.NewBoardPresetStorePort(db.BoardPresetRepository),
+				app.NewCalendarStorePort(db.CalendarRepository),
 			),
 		},
 	}

@@ -1,28 +1,34 @@
-package app
+package alarmapp
 
 import (
 	"context"
 	"fmt"
 	"log"
+	"runtime/debug"
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 )
 
-type AlarmExecutor struct {
-	sonos      *SonosService
-	hue        *HueService
-	kasa       *KasaService
-	chromecast *ChromecastService
+// Executor fires alarms by orchestrating the device service ports. Each
+// port is optional: a nil port with the corresponding alarm setting
+// enabled produces a configuration error; a nil port with the setting
+// disabled is a no-op.
+type Executor struct {
+	sonos      SonosPlayer
+	hue        HueLighting
+	kasa       KasaPlugControl
+	chromecast ChromecastBoardCast
 }
 
-func NewAlarmExecutor(
-	sonos *SonosService,
-	hue *HueService,
-	kasa *KasaService,
-	chromecast *ChromecastService,
-) *AlarmExecutor {
-	return &AlarmExecutor{
+// NewExecutor builds the alarm executor around the device service ports.
+func NewExecutor(
+	sonos SonosPlayer,
+	hue HueLighting,
+	kasa KasaPlugControl,
+	chromecast ChromecastBoardCast,
+) *Executor {
+	return &Executor{
 		sonos:      sonos,
 		hue:        hue,
 		kasa:       kasa,
@@ -30,7 +36,8 @@ func NewAlarmExecutor(
 	}
 }
 
-func (e *AlarmExecutor) StartLighting(
+// StartLighting begins the Hue wake-up lighting ramp in the background.
+func (e *Executor) StartLighting(
 	ctx context.Context,
 	a alarm.Alarm,
 ) error {
@@ -60,7 +67,7 @@ func (e *AlarmExecutor) StartLighting(
 // or unreachable plugs never block the scheduler or the alarm's other
 // actions; per-plug failures are logged and the remaining plugs are
 // still switched.
-func (e *AlarmExecutor) StartPlugControl(
+func (e *Executor) StartPlugControl(
 	ctx context.Context,
 	a alarm.Alarm,
 ) error {
@@ -88,7 +95,8 @@ func (e *AlarmExecutor) StartPlugControl(
 	return nil
 }
 
-func (e *AlarmExecutor) StartBoardDisplay(
+// StartBoardDisplay begins the Chromecast board cast in the background.
+func (e *Executor) StartBoardDisplay(
 	ctx context.Context,
 	a alarm.Alarm,
 ) error {
@@ -115,7 +123,7 @@ func (e *AlarmExecutor) StartBoardDisplay(
 			a.Chromecast.BoardTimelinePreset,
 			a.Chromecast.BoardTimeline,
 			a.Chromecast.BoardIntro,
-			boardIntroDuration(a.Chromecast),
+			BoardIntroDuration(a.Chromecast),
 			time.Time{},
 			a.Chromecast.CalendarID,
 		); err != nil {
@@ -130,7 +138,9 @@ func (e *AlarmExecutor) StartBoardDisplay(
 	return nil
 }
 
-func (e *AlarmExecutor) StartAudio(
+// StartAudio begins Sonos playback, setting the initial volume and
+// optionally ramping to the target volume in the background.
+func (e *Executor) StartAudio(
 	ctx context.Context,
 	a alarm.Alarm,
 ) error {
@@ -187,7 +197,7 @@ func (e *AlarmExecutor) StartAudio(
 	return nil
 }
 
-func (e *AlarmExecutor) playAlarmSource(
+func (e *Executor) playAlarmSource(
 	ctx context.Context,
 	a alarm.Alarm,
 ) error {
@@ -245,5 +255,15 @@ func (e *AlarmExecutor) playAlarmSource(
 			"unsupported Sonos target type %q",
 			a.Sonos.Target.Type,
 		)
+	}
+}
+
+// recoverCastPanic logs a recovered panic from the cast client. The stack
+// is the only way to localise a cast panic: the cast client and the forked
+// go-chromecast library both hide failures behind a bare recovered error
+// otherwise.
+func recoverCastPanic(scope string) {
+	if r := recover(); r != nil {
+		log.Printf("Chromecast: recovered from panic in %s: %v\n%s", scope, r, debug.Stack())
 	}
 }

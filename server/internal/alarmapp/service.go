@@ -1,4 +1,4 @@
-package app
+package alarmapp
 
 import (
 	"context"
@@ -8,44 +8,32 @@ import (
 	"strings"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 )
 
-type AlarmService struct {
+// Service provides alarm CRUD orchestration and validation. It depends on
+// the alarm.Repository port (from the alarm domain package) and
+// consumer-owned ports for preset and calendar reference checks.
+type Service struct {
 	repository alarm.Repository
-	presets    boardPresetStore
-	calendars  calendarStore
+	presets    BoardPresetStore
+	calendars  CalendarStore
 }
 
-// boardPresetStore looks up stored board presets by name. The alarm
-// service uses it to reject unknown board timeline preset references
-// before the database's foreign key would refuse the write with an
-// opaque error. A nil store skips the check.
-type boardPresetStore interface {
-	Get(name string) (database.BoardPreset, error)
-}
-
-// calendarStore looks up stored calendars by ID. The alarm service uses
-// it to reject unknown calendar references before the database's foreign
-// key would refuse the write with an opaque error. A nil store skips the
-// check.
-type calendarStore interface {
-	Get(id string) (database.Calendar, error)
-}
-
-func NewAlarmService(
+// NewService builds the alarm application service.
+func NewService(
 	repository alarm.Repository,
-	presets boardPresetStore,
-	calendars calendarStore,
-) *AlarmService {
-	return &AlarmService{
+	presets BoardPresetStore,
+	calendars CalendarStore,
+) *Service {
+	return &Service{
 		repository: repository,
 		presets:    presets,
 		calendars:  calendars,
 	}
 }
 
-func (s *AlarmService) Create(
+// Create validates and stores a new alarm.
+func (s *Service) Create(
 	ctx context.Context,
 	a *alarm.Alarm,
 ) error {
@@ -64,7 +52,8 @@ func (s *AlarmService) Create(
 	return s.repository.Create(ctx, a)
 }
 
-func (s *AlarmService) Get(
+// Get returns one alarm by ID.
+func (s *Service) Get(
 	ctx context.Context,
 	id string,
 ) (*alarm.Alarm, error) {
@@ -75,13 +64,15 @@ func (s *AlarmService) Get(
 	return s.repository.Get(ctx, id)
 }
 
-func (s *AlarmService) List(
+// List returns every alarm.
+func (s *Service) List(
 	ctx context.Context,
 ) ([]alarm.Alarm, error) {
 	return s.repository.List(ctx)
 }
 
-func (s *AlarmService) Update(
+// Update validates and replaces an existing alarm.
+func (s *Service) Update(
 	ctx context.Context,
 	a *alarm.Alarm,
 ) error {
@@ -108,7 +99,8 @@ func (s *AlarmService) Update(
 	return s.repository.Update(ctx, a)
 }
 
-func (s *AlarmService) Delete(
+// Delete removes an alarm by ID.
+func (s *Service) Delete(
 	ctx context.Context,
 	id string,
 ) error {
@@ -121,7 +113,35 @@ func (s *AlarmService) Delete(
 
 var alarmTimePattern = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 
-const MaxChromecastDisplayDurationMinutes = 240
+// ValidateAlarm checks an alarm's full settings for validity. Exported for
+// test coverage of individual validation rules.
+func ValidateAlarm(a *alarm.Alarm) error {
+	return validateAlarm(a)
+}
+
+// ValidateChromecast checks an alarm's Chromecast settings. Exported for
+// test coverage.
+func ValidateChromecast(settings alarm.ChromecastSettings) error {
+	return validateChromecast(settings)
+}
+
+// ValidateKasa checks an alarm's Kasa plug settings. Exported for test
+// coverage.
+func ValidateKasa(settings alarm.KasaSettings) error {
+	return validateKasa(settings)
+}
+
+// ValidateHue checks an alarm's Hue lighting settings. Exported for test
+// coverage.
+func ValidateHue(settings alarm.HueSettings) error {
+	return validateHue(settings)
+}
+
+// ValidateSonos checks an alarm's Sonos settings. Exported for test
+// coverage.
+func ValidateSonos(settings alarm.SonosSettings) error {
+	return validateSonos(settings)
+}
 
 func validateAlarm(a *alarm.Alarm) error {
 	if a == nil {
@@ -451,7 +471,7 @@ func validateChromecastText(settings alarm.ChromecastSettings) error {
 // against the stored presets, naming the field when the name is
 // unknown, so a bad reference fails at save instead of casting a stale
 // or default timeline.
-func (s *AlarmService) validateBoardTimelinePreset(a *alarm.Alarm) error {
+func (s *Service) validateBoardTimelinePreset(a *alarm.Alarm) error {
 	if !a.Chromecast.Enabled {
 		return nil
 	}
@@ -462,7 +482,7 @@ func (s *AlarmService) validateBoardTimelinePreset(a *alarm.Alarm) error {
 	}
 
 	if _, err := s.presets.Get(preset); err != nil {
-		if errors.Is(err, database.ErrBoardPresetNotFound) {
+		if errors.Is(err, ErrBoardPresetNotFound) {
 			return fmt.Errorf(
 				"Chromecast board timeline preset %q is unknown",
 				preset,
@@ -479,7 +499,7 @@ func (s *AlarmService) validateBoardTimelinePreset(a *alarm.Alarm) error {
 // against the stored calendars, naming the field when the ID is
 // unknown, so a bad reference fails at save instead of casting the
 // calendar panels from a calendar that does not exist.
-func (s *AlarmService) validateCalendarReference(a *alarm.Alarm) error {
+func (s *Service) validateCalendarReference(a *alarm.Alarm) error {
 	if !a.Chromecast.Enabled {
 		return nil
 	}
@@ -490,7 +510,7 @@ func (s *AlarmService) validateCalendarReference(a *alarm.Alarm) error {
 	}
 
 	if _, err := s.calendars.Get(calendarID); err != nil {
-		if errors.Is(err, database.ErrCalendarNotFound) {
+		if errors.Is(err, ErrCalendarNotFound) {
 			return fmt.Errorf(
 				"Chromecast calendar ID %q is unknown",
 				calendarID,

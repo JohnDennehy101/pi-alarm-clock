@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasa"
 )
 
@@ -233,14 +234,14 @@ func TestValidateKasa(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		err := validateKasa(tt.settings)
+		err := alarmapp.ValidateKasa(tt.settings)
 
 		if tt.wantErr && err == nil {
-			t.Errorf("validateKasa(%s) = nil, want error", tt.name)
+			t.Errorf("alarmapp.ValidateKasa(%s) = nil, want error", tt.name)
 		}
 
 		if !tt.wantErr && err != nil {
-			t.Errorf("validateKasa(%s) = %v, want nil", tt.name, err)
+			t.Errorf("alarmapp.ValidateKasa(%s) = %v, want nil", tt.name, err)
 		}
 	}
 }
