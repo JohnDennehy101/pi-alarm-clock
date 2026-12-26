@@ -22,8 +22,13 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
 
 ## 4. Port Interfaces for API Services
 
-- [ ] 4.1 Define consumer-owned port interfaces in `internal/api/services.go` for every service the handlers call (Sonos, Hue, Kasa, Chromecast, Board, Calendar, Media, Alarm, Audio). Each port contains only the methods handlers actually use. Add compile-time assertions in `cmd/api` that concrete types satisfy the ports.
-- [ ] 4.2 Update the `Services` struct to use port interfaces instead of concrete types. Update `cmd/api/main.go` `newServices()` to inject concrete implementations through the ports.
+- [x] 4.1 Define consumer-owned port interfaces in `internal/api/services.go` for every service the handlers call (Sonos, Hue, Kasa, Chromecast, Board, Calendar, Media, Alarm, Audio). Each port contains only the methods handlers actually use. Add compile-time assertions in `cmd/api` that concrete types satisfy the ports.
+
+  **Completion note (4.1):** Defined 8 port interfaces in `internal/api/services.go`: `AlarmService`, `MediaLibrary`, `CalendarService`, `KasaController`, `SonosController`, `HueController`, `ChromecastController`, `BoardController`. Each contains only the methods API handlers call. `openhue.LightGet` accepted as type-only DTO dependency. Commit `e53825a`.
+
+- [x] 4.2 Update the `Services` struct to use port interfaces instead of concrete types. Update `cmd/api/main.go` `newServices()` to inject concrete implementations through the ports.
+
+  **Completion note (4.2):** `Services` struct now uses port interfaces for all fields except `Executor` (scheduler concern, not API handler concern). Restructured `cmd/api/main.go`: `newServices` works with concrete types for cross-wiring and lifecycle, then constructs `api.Services` with ports. `startServices` takes concrete type parameters. `newMediaHandler` takes `boardSvc` and `mediaSvc` directly. All existing tests pass — concrete types satisfy ports structurally. Commit `e53825a`.
 - [ ] 4.3 Rewrite API test files to construct handlers with small fakes implementing the port interfaces, instead of real service instances. Remove the seam-field pattern from `deps.go` (ports make it redundant). Verify all API tests and the full Go gate pass.
 
 ## 5. Transport/Domain DTO Separation
