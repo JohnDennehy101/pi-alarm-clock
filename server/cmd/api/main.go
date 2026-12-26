@@ -80,7 +80,6 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 		log.Printf("Bus timetable unavailable: %v", err)
 	}
 	services, err := app.NewServices(
-		ctx,
 		app.ServicesConfig{
 			DataDir:            cfg.DataDir,
 			MediaPort:          cfg.MediaPort,
@@ -110,6 +109,8 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 	if err != nil {
 		return nil, fmt.Errorf("initialising services: %w", err)
 	}
+
+	services.Start(ctx)
 
 	alarmScheduler := scheduler.New(
 		services.Alarm,

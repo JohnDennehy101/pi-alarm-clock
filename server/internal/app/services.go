@@ -29,6 +29,13 @@ type Services struct {
 	Alarm        *AlarmService
 	Executor     *AlarmExecutor
 
+	// weatherClient is retained for the Start lifecycle to configure the
+	// board renderer's forecast source.
+	weatherClient *weather.Client
+
+	// config is retained for the Start lifecycle.
+	config ServicesConfig
+
 	// mediaBaseURL is the media server's base URL, used to build the
 	// absolute library-media URLs the listing answers.
 	mediaBaseURL string
@@ -66,8 +73,9 @@ type ServicesConfig struct {
 	BusBoard           BusBoardConfig
 }
 
+// NewServices constructs all services without starting network discovery
+// or restoration. Call Start to begin the lifecycle.
 func NewServices(
-	ctx context.Context,
 	cfg ServicesConfig,
 ) (*Services, error) {
 	var realtimeClient *bus.RealtimeClient
@@ -89,6 +97,18 @@ func NewServices(
 		boardCatalog = nil
 	}
 
+	weatherClient, err := weather.NewWeatherService(cfg.Location.Latitude, cfg.Location.Longitude)
+	if err != nil {
+		log.Printf("Weather unavailable at startup: %v", err)
+		weatherClient = nil
+	}
+
+	calendar := NewCalendarServiceWithContent(
+		cfg.DataDir,
+		cfg.CalendarRepository,
+		cfg.MediaRepository,
+	)
+
 	services := &Services{
 		Sonos:      NewSonosService(filepath.Join(cfg.DataDir, "sonos.json")),
 		Hue:        NewHueService(cfg.Devices.HueAPIKey),
@@ -105,31 +125,21 @@ func NewServices(
 				Presets:      cfg.BoardPresets,
 			},
 		),
+		Calendar: calendar,
 		Alarm: NewAlarmService(
 			cfg.AlarmRepository,
 			NewBoardPresetStorePort(cfg.BoardPresets),
 			NewCalendarStorePort(cfg.CalendarRepository),
 		),
+		weatherClient: weatherClient,
+		config:        cfg,
 	}
 
 	if cfg.MediaRepository != nil {
 		services.MediaService = media.NewService(newMediaRepositoryAdapter(cfg.MediaRepository))
 	}
 
-	weatherClient, err := weather.NewWeatherService(cfg.Location.Latitude, cfg.Location.Longitude)
-	if err != nil {
-		log.Printf("Weather unavailable at startup: %v", err)
-		weatherClient = nil
-	}
-
-	calendar := NewCalendarServiceWithContent(
-		cfg.DataDir,
-		cfg.CalendarRepository,
-		cfg.MediaRepository,
-	)
 	services.Board.SetCalendar(calendar)
-	services.Calendar = calendar
-
 	services.Chromecast.setBusStopNumber(cfg.BusBoard.StopNumber)
 	services.Board.setBusStopNumber(cfg.BusBoard.StopNumber)
 	services.Chromecast.setFestiveLighting(services.Hue, calendar.FestiveLightingFor)
@@ -142,22 +152,58 @@ func NewServices(
 		services.Chromecast,
 	)
 
-	services.initMedia(cfg.MediaPort, weatherClient, cfg.BusBoard.BasemapProvider)
-	services.initBoardURL(cfg.MediaPort)
-	services.initSonos(ctx, cfg.Devices.SonosEnabled)
-	services.initHue(ctx, cfg.Devices.HueAPIKey)
-	services.initKasa(ctx)
-	services.initChromecast(ctx, cfg.Devices.ChromecastEnabled)
-
 	return services, nil
 }
 
-func (s *Services) initMedia(
-	mediaPort int,
-	weatherClient *weather.Client,
-	basemapProvider display.BasemapProvider,
-) {
-	audioManager, err := audio.NewAudioManager(mediaPort)
+// Start begins the service lifecycle: network discovery, restoration, and
+// renderer/audio setup. Construction (NewServices) performs no network I/O;
+// Start is the explicit lifecycle boundary.
+func (s *Services) Start(ctx context.Context) {
+	cfg := s.config
+
+	s.startMedia(ctx)
+	s.startBoardURL()
+
+	if cfg.Devices.SonosEnabled {
+		if err := s.Sonos.Restore(ctx); err != nil {
+			log.Printf("Sonos unavailable at startup: %v", err)
+		}
+	} else {
+		log.Println("Sonos integration disabled")
+	}
+
+	if cfg.Devices.HueAPIKey != "" {
+		if err := s.Hue.Connect(ctx); err != nil {
+			log.Printf("Hue unavailable at startup: %v", err)
+		}
+	} else {
+		log.Println("Hue not configured: no API key provided")
+	}
+
+	// Kasa discovery is always attempted: legacy plugs need no
+	// configuration or credentials. Failure marks the service unavailable
+	// in the status endpoint (the connect endpoint rediscovers on demand)
+	// and never exits.
+	if err := s.Kasa.Discover(ctx); err != nil {
+		log.Printf("Kasa unavailable at startup: %v", err)
+	} else {
+		log.Printf("Kasa: discovered %d plug(s) at startup", len(s.Kasa.Plugs()))
+	}
+
+	if cfg.Devices.ChromecastEnabled {
+		if err := s.Chromecast.Restore(ctx); err != nil {
+			log.Printf("Chromecast unavailable at startup: %v", err)
+		}
+	} else {
+		log.Println("Chromecast integration disabled")
+	}
+}
+
+// startMedia sets up the audio manager and board renderer.
+func (s *Services) startMedia(ctx context.Context) {
+	cfg := s.config
+
+	audioManager, err := audio.NewAudioManager(cfg.MediaPort)
 	if err != nil {
 		log.Printf("Audio manager unavailable at startup: %v", err)
 	} else {
@@ -165,11 +211,11 @@ func (s *Services) initMedia(
 	}
 
 	var forecastSource display.WeatherService
-	if weatherClient != nil {
-		forecastSource = weatherClient
+	if s.weatherClient != nil {
+		forecastSource = s.weatherClient
 	}
 
-	boardRenderer, err := display.NewBoardRenderer(forecastSource, basemapProvider)
+	boardRenderer, err := display.NewBoardRenderer(forecastSource, cfg.BusBoard.BasemapProvider)
 	if err != nil {
 		log.Printf("Board renderer unavailable at startup: %v", err)
 		return
@@ -181,19 +227,16 @@ func (s *Services) initMedia(
 	boardRenderer.SetPreviewCache(display.NewPreviewCache(display.PreviewCacheTTL, time.Now))
 }
 
-// initBoardURL records the media server's base URL and derives the board
+// startBoardURL records the media server's base URL and derives the board
 // URLs the Chromecast sessions fetch.
-func (s *Services) initBoardURL(mediaPort int) {
+func (s *Services) startBoardURL() {
 	ip, err := audio.GetLocalIP()
 	if err != nil {
-		log.Printf(
-			"Board URL unavailable at startup: %v",
-			err,
-		)
+		log.Printf("Board URL unavailable at startup: %v", err)
 		return
 	}
 
-	s.mediaBaseURL = fmt.Sprintf("http://%s:%d", ip, mediaPort)
+	s.mediaBaseURL = fmt.Sprintf("http://%s:%d", ip, s.config.MediaPort)
 	s.Board.setBaseURL(s.mediaBaseURL)
 }
 
@@ -207,54 +250,4 @@ func (s *Services) MediaURL(path string) string {
 	}
 
 	return s.mediaBaseURL + path
-}
-
-func (s *Services) initSonos(ctx context.Context, enabled bool) {
-	if !enabled {
-		log.Println("Sonos integration disabled")
-		return
-	}
-
-	if err := s.Sonos.Restore(ctx); err != nil {
-		log.Printf("Sonos unavailable at startup: %v", err)
-	}
-}
-
-func (s *Services) initHue(ctx context.Context, apiKey string) {
-	if apiKey == "" {
-		log.Println("Hue not configured: no API key provided")
-		return
-	}
-
-	if err := s.Hue.Connect(ctx); err != nil {
-		log.Printf("Hue unavailable at startup: %v", err)
-	}
-}
-
-// initKasa discovers the Kasa plugs at startup. Legacy plugs need no
-// configuration or credentials, so discovery is always attempted;
-// failure just marks the service unavailable in the status endpoint
-// (the connect endpoint rediscovers on demand) and never exits. The
-// startup log records the attempt either way.
-func (s *Services) initKasa(ctx context.Context) {
-	if err := s.Kasa.Discover(ctx); err != nil {
-		log.Printf("Kasa unavailable at startup: %v", err)
-		return
-	}
-
-	log.Printf(
-		"Kasa: discovered %d plug(s) at startup",
-		len(s.Kasa.Plugs()),
-	)
-}
-
-func (s *Services) initChromecast(ctx context.Context, enabled bool) {
-	if !enabled {
-		log.Println("Chromecast integration disabled")
-		return
-	}
-
-	if err := s.Chromecast.Restore(ctx); err != nil {
-		log.Printf("Chromecast unavailable at startup: %v", err)
-	}
 }
