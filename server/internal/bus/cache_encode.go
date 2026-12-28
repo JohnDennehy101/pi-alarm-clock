@@ -337,80 +337,131 @@ func (t *Timetable) encodeFocusTrips(w *writeCounter) error {
 	}
 
 	for _, tripID := range tripIDs {
-		trip := t.focusTrips[tripID]
-
-		for _, value := range []string{
-			trip.TripID,
-			trip.Route,
-			trip.Destination,
-			trip.ServiceID,
-			trip.ShapeID,
-		} {
-			if err := w.string(value); err != nil {
-				return err
-			}
-		}
-
-		if err := w.int32(int32(trip.focusIndex)); err != nil {
+		if err := encodeFocusTrip(w, t.focusTrips[tripID]); err != nil {
 			return err
-		}
-
-		if err := w.uint32(uint32(len(trip.Stops))); err != nil {
-			return err
-		}
-
-		for _, stop := range trip.Stops {
-			if err := w.string(stop.StopID); err != nil {
-				return err
-			}
-
-			if err := w.float64(stop.Lat); err != nil {
-				return err
-			}
-
-			if err := w.float64(stop.Lon); err != nil {
-				return err
-			}
-
-			if err := w.int32(int32(stop.Sequence)); err != nil {
-				return err
-			}
-
-			if err := w.int64(int64(stop.Duration / time.Second)); err != nil {
-				return err
-			}
-		}
-
-		if err := w.uint32(uint32(len(trip.Shape))); err != nil {
-			return err
-		}
-
-		for _, point := range trip.Shape {
-			if err := w.float64(point.Lat); err != nil {
-				return err
-			}
-
-			if err := w.float64(point.Lon); err != nil {
-				return err
-			}
-
-			if err := w.float64(point.Dist); err != nil {
-				return err
-			}
-		}
-
-		if err := w.uint32(uint32(len(trip.shapeAtStop))); err != nil {
-			return err
-		}
-
-		for _, distance := range trip.shapeAtStop {
-			if err := w.float64(distance); err != nil {
-				return err
-			}
 		}
 	}
 
 	return nil
+}
+
+// encodeFocusTrip writes one focus trip by running each step in the
+// order the decoder reads them: identity fields, focus index, stops,
+// shape points, per-stop shape distances.
+func encodeFocusTrip(w *writeCounter, trip *focusTrip) error {
+	for _, step := range focusTripWriteSteps {
+		if err := step(w, trip); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+var focusTripWriteSteps = []func(*writeCounter, *focusTrip) error{
+	encodeFocusTripFields,
+	encodeFocusTripIndex,
+	encodeFocusTripStops,
+	encodeFocusTripShape,
+	encodeFocusTripDistances,
+}
+
+// encodeFocusTripFields writes the five identity strings in decode
+// order: trip ID, route, destination, service ID, shape ID.
+func encodeFocusTripFields(w *writeCounter, trip *focusTrip) error {
+	for _, value := range []string{
+		trip.TripID,
+		trip.Route,
+		trip.Destination,
+		trip.ServiceID,
+		trip.ShapeID,
+	} {
+		if err := w.string(value); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func encodeFocusTripIndex(w *writeCounter, trip *focusTrip) error {
+	return w.int32(int32(trip.focusIndex))
+}
+
+func encodeFocusTripStops(w *writeCounter, trip *focusTrip) error {
+	if err := w.uint32(uint32(len(trip.Stops))); err != nil {
+		return err
+	}
+
+	for _, stop := range trip.Stops {
+		if err := encodeFocusTripStop(w, stop); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func encodeFocusTripStop(w *writeCounter, stop focusTripStop) error {
+	if err := w.string(stop.StopID); err != nil {
+		return err
+	}
+
+	if err := writeLatLon(w, stop.Lat, stop.Lon); err != nil {
+		return err
+	}
+
+	if err := w.int32(int32(stop.Sequence)); err != nil {
+		return err
+	}
+
+	return w.int64(int64(stop.Duration / time.Second))
+}
+
+func encodeFocusTripShape(w *writeCounter, trip *focusTrip) error {
+	if err := w.uint32(uint32(len(trip.Shape))); err != nil {
+		return err
+	}
+
+	for _, point := range trip.Shape {
+		if err := encodeShapePoint(w, point); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func encodeShapePoint(w *writeCounter, point shapePoint) error {
+	if err := writeLatLon(w, point.Lat, point.Lon); err != nil {
+		return err
+	}
+
+	return w.float64(point.Dist)
+}
+
+func encodeFocusTripDistances(w *writeCounter, trip *focusTrip) error {
+	if err := w.uint32(uint32(len(trip.shapeAtStop))); err != nil {
+		return err
+	}
+
+	for _, distance := range trip.shapeAtStop {
+		if err := w.float64(distance); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// writeLatLon writes a latitude/longitude pair — the mirror of
+// readLatLon.
+func writeLatLon(w *writeCounter, lat, lon float64) error {
+	if err := w.float64(lat); err != nil {
+		return err
+	}
+
+	return w.float64(lon)
 }
 
 type writeCounter struct {
