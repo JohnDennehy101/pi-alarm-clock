@@ -30,7 +30,10 @@ func FuzzDecodeCache(f *testing.F) {
 		f.Fatalf("NewTimetable: %v", err)
 	}
 	var buf bytes.Buffer
-	if err := timetable.writeCacheBuffer(&buf, sum, focus); err != nil {
+	if err := timetable.writeCacheBuffer(&buf, cacheEncodeContext{
+		gtfsSum:          sum,
+		focusStopNumbers: focus,
+	}); err != nil {
 		f.Fatalf("encode seed: %v", err)
 	}
 	f.Add(buf.Bytes())
@@ -73,7 +76,10 @@ func FuzzDecodeCacheValidPrefix(f *testing.F) {
 		f.Fatalf("NewTimetable: %v", err)
 	}
 	var buf bytes.Buffer
-	if err := timetable.writeCacheBuffer(&buf, sum, focus); err != nil {
+	if err := timetable.writeCacheBuffer(&buf, cacheEncodeContext{
+		gtfsSum:          sum,
+		focusStopNumbers: focus,
+	}); err != nil {
 		f.Fatalf("encode seed: %v", err)
 	}
 	f.Add(buf.Bytes())
@@ -127,7 +133,10 @@ func TestCacheGoldenRoundTrip(t *testing.T) {
 	original := testTimetable(t, focus)
 
 	var buf bytes.Buffer
-	if err := original.writeCacheBuffer(&buf, sum, focus); err != nil {
+	if err := original.writeCacheBuffer(&buf, cacheEncodeContext{
+		gtfsSum:          sum,
+		focusStopNumbers: focus,
+	}); err != nil {
 		t.Fatalf("encode: %v", err)
 	}
 	encoded := buf.Bytes()
@@ -173,7 +182,10 @@ func TestCacheGoldenRoundTrip(t *testing.T) {
 
 	// Re-encoding the restored timetable must produce identical bytes.
 	var buf2 bytes.Buffer
-	if err := restored.writeCacheBuffer(&buf2, sum, focus); err != nil {
+	if err := restored.writeCacheBuffer(&buf2, cacheEncodeContext{
+		gtfsSum:          sum,
+		focusStopNumbers: focus,
+	}); err != nil {
 		t.Fatalf("re-encode: %v", err)
 	}
 	if !bytes.Equal(buf2.Bytes(), golden) {

@@ -77,7 +77,10 @@ func TestCacheRoundTrip(t *testing.T) {
 
 	var buf bytes.Buffer
 
-	if err := original.writeCacheBuffer(&buf, sum, focus); err != nil {
+	if err := original.writeCacheBuffer(&buf, cacheEncodeContext{
+		gtfsSum:          sum,
+		focusStopNumbers: focus,
+	}); err != nil {
 		t.Fatalf("encode: %v", err)
 	}
 
@@ -311,7 +314,10 @@ func TestCacheTruncated(t *testing.T) {
 	original := testTimetable(t, focus)
 
 	var buf bytes.Buffer
-	if err := original.writeCacheBuffer(&buf, [32]byte{9}, focus); err != nil {
+	if err := original.writeCacheBuffer(&buf, cacheEncodeContext{
+		gtfsSum:          [32]byte{9},
+		focusStopNumbers: focus,
+	}); err != nil {
 		t.Fatalf("encode: %v", err)
 	}
 

@@ -8,12 +8,20 @@ import (
 	"time"
 )
 
+// cacheEncodeContext carries the identity parameters the encoder
+// writes into the cache header: the GTFS fingerprint and the focus
+// stops the cache is built for — the fields readCacheHeader
+// validates on decode.
+type cacheEncodeContext struct {
+	gtfsSum          [32]byte
+	focusStopNumbers []string
+}
+
 func (t *Timetable) encode(
 	w *writeCounter,
-	gtfsSum [32]byte,
-	focusStopNumbers []string,
+	params cacheEncodeContext,
 ) error {
-	if err := writeCacheHeader(w, gtfsSum, focusStopNumbers); err != nil {
+	if err := writeCacheHeader(w, params); err != nil {
 		return err
 	}
 
@@ -29,8 +37,7 @@ func (t *Timetable) encode(
 // version, GTFS fingerprint, and focus stop list.
 func writeCacheHeader(
 	w *writeCounter,
-	gtfsSum [32]byte,
-	focusStopNumbers []string,
+	params cacheEncodeContext,
 ) error {
 	if _, err := w.Write([]byte(cacheMagic)); err != nil {
 		return err
@@ -40,11 +47,11 @@ func writeCacheHeader(
 		return err
 	}
 
-	if _, err := w.Write(gtfsSum[:]); err != nil {
+	if _, err := w.Write(params.gtfsSum[:]); err != nil {
 		return err
 	}
 
-	return w.stringSlice(focusStopNumbers)
+	return w.stringSlice(params.focusStopNumbers)
 }
 
 // encodeSections writes the timetable sections that follow the
