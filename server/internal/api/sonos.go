@@ -26,9 +26,7 @@ func (a *API) discoverSonos(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) connectSonos(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		SpeakerID string `json:"speakerId"`
-	}
+	var request sonosConnectRequest
 
 	if !decodeBody(w, r, &request) {
 		return

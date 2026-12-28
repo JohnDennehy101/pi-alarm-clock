@@ -277,10 +277,7 @@ func (a *API) putCalendarEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var request struct {
-		MediaID string `json:"mediaId"`
-		Message string `json:"message"`
-	}
+	var request calendarEntryRequest
 	if !decodeBody(w, r, &request) {
 		return
 	}
@@ -339,9 +336,7 @@ func (a *API) listCalendarAssignments(w http.ResponseWriter, r *http.Request) {
 // assignment set (date to mediaId) in one write, answering 200 with
 // the resulting list. An unknown media ID answers 400.
 func (a *API) putCalendarAssignments(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Assignments map[string]string `json:"assignments"`
-	}
+	var request calendarAssignmentsRequest
 	if !decodeBody(w, r, &request) {
 		return
 	}

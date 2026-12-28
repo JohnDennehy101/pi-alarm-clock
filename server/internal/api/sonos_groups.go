@@ -17,10 +17,7 @@ func (a *API) getSonosGroups(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) playSonosGroup(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		URI      string `json:"uri"`
-		Metadata string `json:"metadata"`
-	}
+	var request sonosGroupPlayRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -48,9 +45,7 @@ func (a *API) playSonosGroup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) playSonosGroupRadio(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Name string `json:"name"`
-	}
+	var request sonosGroupRadioRequest
 
 	if !decodeBody(w, r, &request) {
 		return

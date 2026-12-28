@@ -66,9 +66,7 @@ func (a *API) switchKasaPlug(
 	r *http.Request,
 	on bool,
 ) {
-	var request struct {
-		PlugID string `json:"plugId"`
-	}
+	var request kasaSwitchRequest
 
 	if !decodeBody(w, r, &request) {
 		return

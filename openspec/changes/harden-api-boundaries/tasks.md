@@ -35,7 +35,9 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
 
 ## 5. Transport/Domain DTO Separation
 
-- [ ] 5.1 Create transport request DTOs for endpoints that currently decode into domain types (alarm create/update, calendar create/update, board timeline settings, device connect). Handlers map transport DTOs to domain types before calling services. Preserve exact JSON wire format. Verify contract tests and the full Go gate pass.
+- [x] 5.1 Create transport request DTOs for endpoints that currently decode into domain types (alarm create/update, calendar create/update, board timeline settings, device connect). Handlers map transport DTOs to domain types before calling services. Preserve exact JSON wire format. Verify contract tests and the full Go gate pass.
+
+  **Completion note (5.1):** Created `internal/api/requests.go` consolidating all transport request DTOs. The primary change: `alarmRequest` + `sonosSettingsRequest` replace direct decoding into `alarm.Alarm` — the DTO excludes server-managed fields (ID, CreatedAt, UpdatedAt) and maps to the domain type via `toDomain()`. The Sonos `enabled` field uses `*bool` in the DTO to preserve the domain's absent-means-true defaulting (previously handled by `SonosSettings.UnmarshalJSON`). Nested settings types (Hue, Kasa, Chromecast) alias domain types per the design's allowance for identical shapes. Also named all previously-anonymous request structs: board timeline (view, order, intro, preset create/update), device connect (sonos, chromecast connect/display/stop, kasa switch, hue brightness), calendar entry/assignments, and sonos group play/radio. `calendarPayload` was already a named transport DTO. All contract tests pass unchanged — wire format verified byte-for-byte compatible.
 
 ## 6. Chromecast and Board Infrastructure Ports
 

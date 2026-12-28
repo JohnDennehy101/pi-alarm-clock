@@ -28,9 +28,7 @@ func (a *API) getHueLights(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) setHueBrightness(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Brightness int `json:"brightness"`
-	}
+	var request hueBrightnessRequest
 
 	if !decodeBody(w, r, &request) {
 		return

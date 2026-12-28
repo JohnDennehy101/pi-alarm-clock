@@ -17,18 +17,20 @@ func (a *API) listAlarms(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) createAlarm(w http.ResponseWriter, r *http.Request) {
-	var alarmRequest alarm.Alarm
+	var request alarmRequest
 
-	if !decodeBody(w, r, &alarmRequest) {
+	if !decodeBody(w, r, &request) {
 		return
 	}
 
-	if err := a.services.Alarm.Create(r.Context(), &alarmRequest); err != nil {
+	al := request.toDomain()
+
+	if err := a.services.Alarm.Create(r.Context(), &al); err != nil {
 		writeAlarmError(w, err, http.StatusBadRequest)
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, alarmResponse{Alarm: alarmRequest})
+	writeJSON(w, http.StatusCreated, alarmResponse{Alarm: al})
 }
 
 func (a *API) getAlarm(w http.ResponseWriter, r *http.Request) {
@@ -44,20 +46,21 @@ func (a *API) getAlarm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) updateAlarm(w http.ResponseWriter, r *http.Request) {
-	var alarmRequest alarm.Alarm
+	var request alarmRequest
 
-	if !decodeBody(w, r, &alarmRequest) {
+	if !decodeBody(w, r, &request) {
 		return
 	}
 
-	alarmRequest.ID = r.PathValue("id")
+	al := request.toDomain()
+	al.ID = r.PathValue("id")
 
-	if err := a.services.Alarm.Update(r.Context(), &alarmRequest); err != nil {
+	if err := a.services.Alarm.Update(r.Context(), &al); err != nil {
 		writeAlarmError(w, err, http.StatusBadRequest)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, alarmResponse{Alarm: alarmRequest})
+	writeJSON(w, http.StatusOK, alarmResponse{Alarm: al})
 }
 
 func (a *API) deleteAlarm(w http.ResponseWriter, r *http.Request) {

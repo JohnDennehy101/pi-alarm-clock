@@ -13,10 +13,7 @@ func (a *API) getBoardTimeline(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) updateBoardTimelineView(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		DurationSeconds *int64 `json:"durationSeconds"`
-		RefreshSeconds  *int64 `json:"refreshSeconds"`
-	}
+	var request boardTimelineViewRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -40,9 +37,7 @@ func (a *API) updateBoardTimelineView(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) setBoardTimelineOrder(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Order json.RawMessage `json:"order"`
-	}
+	var request boardTimelineOrderRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -97,9 +92,7 @@ func (a *API) applyTimelineOrderPreset(w http.ResponseWriter, rawOrder json.RawM
 }
 
 func (a *API) setBoardTimelineIntro(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Intro *[]string `json:"intro"`
-	}
+	var request boardTimelineIntroRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -125,10 +118,7 @@ func (a *API) listBoardTimelinePresets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) createBoardTimelinePreset(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Name  string   `json:"name"`
-		Order []string `json:"order"`
-	}
+	var request boardTimelinePresetCreateRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -157,9 +147,7 @@ func (a *API) getBoardTimelinePreset(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) updateBoardTimelinePreset(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Order []string `json:"order"`
-	}
+	var request boardTimelinePresetUpdateRequest
 
 	if !decodeBody(w, r, &request) {
 		return

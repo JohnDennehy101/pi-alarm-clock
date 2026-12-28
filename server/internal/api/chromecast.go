@@ -31,9 +31,7 @@ func (a *API) discoverChromecast(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) connectChromecast(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		DeviceID string `json:"deviceId"`
-	}
+	var request chromecastConnectRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -56,14 +54,7 @@ func (a *API) connectChromecast(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		DeviceID      string `json:"deviceId"`
-		WindowMinutes int    `json:"windowMinutes"`
-		StopNumber    string `json:"stopNumber"`
-		BoardTimeline string `json:"boardTimeline"`
-		BoardIntro    string `json:"boardIntro"`
-		SessionStart  string `json:"sessionStart"`
-	}
+	var request chromecastDisplayRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -203,9 +194,7 @@ func (a *API) chromecastDeviceID(w http.ResponseWriter, requestDeviceID string) 
 }
 
 func (a *API) stopChromecastBoard(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		DeviceID string `json:"deviceId"`
-	}
+	var request chromecastStopRequest
 
 	if !decodeBody(w, r, &request) {
 		return
