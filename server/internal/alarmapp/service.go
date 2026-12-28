@@ -333,17 +333,7 @@ func validateHue(settings alarm.HueSettings) error {
 }
 
 func validateHueLights(settings alarm.HueSettings) error {
-	if len(settings.LightIDs) == 0 {
-		return fmt.Errorf("at least one Hue light is required")
-	}
-
-	for _, id := range settings.LightIDs {
-		if strings.TrimSpace(id) == "" {
-			return fmt.Errorf("Hue light ID cannot be empty")
-		}
-	}
-
-	return nil
+	return validateIDList(settings.LightIDs, "Hue light")
 }
 
 func validateHueBrightness(settings alarm.HueSettings) error {
@@ -395,19 +385,26 @@ func validateHueColourTemp(settings alarm.HueSettings) error {
 
 // validateKasa enforces the per-alarm Kasa plug settings: enabled plug
 // control requires at least one non-empty plug ID; disabled settings
-// ignore the list entirely (same shape as the Hue light validation).
+// ignore the list entirely.
 func validateKasa(settings alarm.KasaSettings) error {
 	if !settings.Enabled {
 		return nil
 	}
 
-	if len(settings.PlugIDs) == 0 {
-		return fmt.Errorf("at least one Kasa plug is required")
+	return validateIDList(settings.PlugIDs, "Kasa plug")
+}
+
+// validateIDList enforces the device-selection rule shared by the Hue
+// light and Kasa plug settings: at least one ID, and no blank IDs. kind
+// names the device in the error messages (for example "Hue light").
+func validateIDList(ids []string, kind string) error {
+	if len(ids) == 0 {
+		return fmt.Errorf("at least one %s is required", kind)
 	}
 
-	for _, id := range settings.PlugIDs {
+	for _, id := range ids {
 		if strings.TrimSpace(id) == "" {
-			return fmt.Errorf("Kasa plug ID cannot be empty")
+			return fmt.Errorf("%s ID cannot be empty", kind)
 		}
 	}
 
