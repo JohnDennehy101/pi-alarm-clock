@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecast"
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecastapp"
 )
 
 func TestParseBoardSessionStart(t *testing.T) {
@@ -153,11 +152,9 @@ func TestResolveChromecastDeviceID(t *testing.T) {
 }
 
 // newChromecastTestAPI wires the chromecast stop and display handlers
-// over a fresh service: no devices discovered and nothing selected.
-func newChromecastTestAPI() http.Handler {
-	a := &API{services: &Services{
-		Chromecast: chromecastapp.NewChromecastService(""),
-	}}
+// over a fake controller with no devices discovered and nothing selected.
+func newChromecastTestAPI(chromecast *fakeChromecastController) http.Handler {
+	a := &API{services: &Services{Chromecast: chromecast}}
 
 	mux := http.NewServeMux()
 
@@ -168,7 +165,7 @@ func newChromecastTestAPI() http.Handler {
 }
 
 func TestChromecastAPIRequiresDeviceWithNoDevicesDiscovered(t *testing.T) {
-	handler := newChromecastTestAPI()
+	handler := newChromecastTestAPI(&fakeChromecastController{})
 
 	for _, path := range []string{
 		"/api/v1/devices/chromecast/display",

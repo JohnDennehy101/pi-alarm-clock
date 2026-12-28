@@ -9,12 +9,6 @@ import (
 type API struct {
 	services *Services
 	devices  *auth.Store
-
-	// Narrow test seams — when set, the calendar video and calendar day
-	// handlers use these instead of a.services.Board / a.services.Calendar.
-	// Production wiring through NewRouter leaves them nil.
-	calendarVideoBoard calendarVideoBoard
-	calendarDaySvc     calendarDayService
 }
 
 func NewRouter(services *Services, devices *auth.Store, pairing *PairingHandler) http.Handler {

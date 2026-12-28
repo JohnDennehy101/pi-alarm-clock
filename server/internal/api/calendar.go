@@ -230,7 +230,7 @@ func (a *API) calendarDay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := a.dayService().DayView(r.PathValue("id"), date)
+	result, err := a.services.Calendar.DayView(r.PathValue("id"), date)
 	if err != nil {
 		writeCalendarError(w, err, "")
 
@@ -503,26 +503,6 @@ func calendarAssignmentViewsOf(assignments []calendar.Assignment) []calendarAssi
 	return views
 }
 
-// videoBoard returns the calendar video board seam when set, falling
-// back to the production BoardService.
-func (a *API) videoBoard() calendarVideoBoard {
-	if a.calendarVideoBoard != nil {
-		return a.calendarVideoBoard
-	}
-
-	return a.services.Board
-}
-
-// dayService returns the calendar day seam when set, falling back to
-// the production CalendarService.
-func (a *API) dayService() calendarDayService {
-	if a.calendarDaySvc != nil {
-		return a.calendarDaySvc
-	}
-
-	return a.services.Calendar
-}
-
 // renderCalendarVideo starts the encode of the addressed calendar's
 // workbench clip for the panel and date query parameters on a context
 // detached from the request, and answers 202 with the clip's status
@@ -544,7 +524,7 @@ func (a *API) renderCalendarVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, err := a.videoBoard().StartPreviewVideoRender(
+	status, err := a.services.Board.StartPreviewVideoRender(
 		r.Context(), calendar.ID, panel, at,
 	)
 	if err != nil {
@@ -578,7 +558,7 @@ func (a *API) calendarVideoStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, err := a.videoBoard().VideoPreviewStatus(calendar.ID, panel, at)
+	status, err := a.services.Board.VideoPreviewStatus(calendar.ID, panel, at)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 
@@ -609,7 +589,7 @@ func (a *API) castCalendarVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, err := a.videoBoard().VideoPreviewStatus(calendar.ID, panel, at)
+	status, err := a.services.Board.VideoPreviewStatus(calendar.ID, panel, at)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 

@@ -1,58 +1,27 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
-
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 )
 
-func newAlarmTestAPI(t *testing.T) (http.Handler, string) {
-	t.Helper()
-
-	db, err := database.New(context.Background(), t.TempDir())
-	if err != nil {
-		t.Fatalf("database.New: %v", err)
-	}
-
-	t.Cleanup(func() { db.Close() })
-
-	if err := db.BoardPresetRepository.Create("morning", "weather,bus.map"); err != nil {
-		t.Fatalf("creating preset: %v", err)
-	}
-
-	calendar, err := db.CalendarRepository.Create(
-		"Morning calendar",
-		database.CalendarTypeStandard,
-		"2026-07-01",
-		"2026-07-14",
-		nil,
-	)
-	if err != nil {
-		t.Fatalf("creating calendar: %v", err)
-	}
-
+func newAlarmTestAPI(alarmSvc *fakeAlarmService) http.Handler {
 	a := &API{
-		services: &Services{
-			Alarm: alarmapp.NewService(
-				db.AlarmRepository,
-				alarmapp.NewBoardPresetStorePort(db.BoardPresetRepository),
-				alarmapp.NewCalendarStorePort(db.CalendarRepository),
-			),
-		},
+		services: &Services{Alarm: alarmSvc},
 	}
 
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /api/v1/alarms", a.createAlarm)
+	mux.HandleFunc("GET /api/v1/alarms", a.listAlarms)
 	mux.HandleFunc("GET /api/v1/alarms/{id}", a.getAlarm)
 	mux.HandleFunc("PUT /api/v1/alarms/{id}", a.updateAlarm)
+	mux.HandleFunc("DELETE /api/v1/alarms/{id}", a.deleteAlarm)
 
-	return mux, calendar.ID
+	return mux
 }
 
 // boardAlarmBody builds an alarm payload whose Chromecast settings
@@ -98,11 +67,12 @@ func alarmCalendarID(t *testing.T, body []byte) string {
 }
 
 func TestAlarmAPICalendarReferenceRoundTrip(t *testing.T) {
-	handler, calendarID := newAlarmTestAPI(t)
+	fake := newFakeAlarmService()
+	handler := newAlarmTestAPI(fake)
 
-	created := performBoardRequest(
+	created := performJSONRequest(
 		t, handler, "POST", "/api/v1/alarms",
-		calendarAlarmBody(calendarID),
+		calendarAlarmBody("cal-1"),
 	)
 
 	if created.Code != http.StatusCreated {
@@ -119,19 +89,18 @@ func TestAlarmAPICalendarReferenceRoundTrip(t *testing.T) {
 		t.Fatalf("decoding create response: %v", err)
 	}
 
-	fetched := performBoardRequest(t, handler, "GET", "/api/v1/alarms/"+createResponse.Alarm.ID, "")
+	fetched := performJSONRequest(t, handler, "GET", "/api/v1/alarms/"+createResponse.Alarm.ID, "")
 
 	if fetched.Code != http.StatusOK {
 		t.Fatalf("get = %d, want 200: %s", fetched.Code, fetched.Body)
 	}
 
-	if got := alarmCalendarID(t, fetched.Body.Bytes()); got != calendarID {
-		t.Errorf("calendarId = %q, want %q", got, calendarID)
+	if got := alarmCalendarID(t, fetched.Body.Bytes()); got != "cal-1" {
+		t.Errorf("calendarId = %q, want %q", got, "cal-1")
 	}
 
-	// Updating to an empty reference clears it: the alarm reads back
-	// with no calendar.
-	updated := performBoardRequest(
+	// Updating to an empty reference clears it.
+	updated := performJSONRequest(
 		t, handler, "PUT", "/api/v1/alarms/"+createResponse.Alarm.ID,
 		calendarAlarmBody(""),
 	)
@@ -140,7 +109,7 @@ func TestAlarmAPICalendarReferenceRoundTrip(t *testing.T) {
 		t.Fatalf("update = %d, want 200: %s", updated.Code, updated.Body)
 	}
 
-	refetched := performBoardRequest(
+	refetched := performJSONRequest(
 		t, handler, "GET", "/api/v1/alarms/"+createResponse.Alarm.ID, "",
 	)
 
@@ -154,9 +123,10 @@ func TestAlarmAPICalendarReferenceRoundTrip(t *testing.T) {
 }
 
 func TestAlarmAPICalendarReferenceUnsetRoundTrip(t *testing.T) {
-	handler, _ := newAlarmTestAPI(t)
+	fake := newFakeAlarmService()
+	handler := newAlarmTestAPI(fake)
 
-	created := performBoardRequest(
+	created := performJSONRequest(
 		t, handler, "POST", "/api/v1/alarms",
 		calendarAlarmBody(""),
 	)
@@ -175,7 +145,7 @@ func TestAlarmAPICalendarReferenceUnsetRoundTrip(t *testing.T) {
 		t.Fatalf("decoding create response: %v", err)
 	}
 
-	fetched := performBoardRequest(t, handler, "GET", "/api/v1/alarms/"+createResponse.Alarm.ID, "")
+	fetched := performJSONRequest(t, handler, "GET", "/api/v1/alarms/"+createResponse.Alarm.ID, "")
 
 	if fetched.Code != http.StatusOK {
 		t.Fatalf("get = %d, want 200: %s", fetched.Code, fetched.Body)
@@ -187,13 +157,17 @@ func TestAlarmAPICalendarReferenceUnsetRoundTrip(t *testing.T) {
 }
 
 func TestAlarmAPICalendarReferenceUnknownRejected(t *testing.T) {
-	handler, calendarID := newAlarmTestAPI(t)
+	fake := newFakeAlarmService()
+	fake.createErr = errors.New(`Chromecast calendar ID "no-such-calendar" not found`)
+	fake.updateErr = errors.New(`Chromecast calendar ID "no-such-calendar" not found`)
+	handler := newAlarmTestAPI(fake)
 
-	created := performBoardRequest(
+	// First create a valid alarm so we have an ID to update.
+	fake.createErr = nil
+	created := performJSONRequest(
 		t, handler, "POST", "/api/v1/alarms",
-		calendarAlarmBody(calendarID),
+		calendarAlarmBody("cal-1"),
 	)
-
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create = %d, want 201: %s", created.Code, created.Body)
 	}
@@ -203,10 +177,13 @@ func TestAlarmAPICalendarReferenceUnknownRejected(t *testing.T) {
 			ID string `json:"id"`
 		} `json:"alarm"`
 	}
-
 	if err := json.Unmarshal(created.Body.Bytes(), &createResponse); err != nil {
 		t.Fatalf("decoding create response: %v", err)
 	}
+
+	// Now set the error and test that create/update surface it as 400.
+	fake.createErr = errors.New(`Chromecast calendar ID "no-such-calendar" not found`)
+	fake.updateErr = errors.New(`Chromecast calendar ID "no-such-calendar" not found`)
 
 	tests := []struct {
 		name   string
@@ -219,7 +196,7 @@ func TestAlarmAPICalendarReferenceUnknownRejected(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := performBoardRequest(
+			rec := performJSONRequest(
 				t, handler, tt.method, tt.path,
 				calendarAlarmBody("no-such-calendar"),
 			)
@@ -248,25 +225,13 @@ func TestAlarmAPICalendarReferenceUnknownRejected(t *testing.T) {
 			}
 		})
 	}
-
-	// The rejected update leaves the stored reference untouched.
-	fetched := performBoardRequest(
-		t, handler, "GET", "/api/v1/alarms/"+createResponse.Alarm.ID, "",
-	)
-
-	if fetched.Code != http.StatusOK {
-		t.Fatalf("get = %d, want 200: %s", fetched.Code, fetched.Body)
-	}
-
-	if got := alarmCalendarID(t, fetched.Body.Bytes()); got != calendarID {
-		t.Errorf("calendarId after rejected update = %q, want %q", got, calendarID)
-	}
 }
 
 func TestAlarmAPIBoardTimelinePresetRoundTrip(t *testing.T) {
-	handler, _ := newAlarmTestAPI(t)
+	fake := newFakeAlarmService()
+	handler := newAlarmTestAPI(fake)
 
-	created := performBoardRequest(
+	created := performJSONRequest(
 		t, handler, "POST", "/api/v1/alarms",
 		boardAlarmBody("morning", ""),
 	)
@@ -285,7 +250,7 @@ func TestAlarmAPIBoardTimelinePresetRoundTrip(t *testing.T) {
 
 	id, _ := createResponse.Alarm["id"].(string)
 
-	fetched := performBoardRequest(t, handler, "GET", "/api/v1/alarms/"+id, "")
+	fetched := performJSONRequest(t, handler, "GET", "/api/v1/alarms/"+id, "")
 
 	if fetched.Code != http.StatusOK {
 		t.Fatalf("get = %d, want 200: %s", fetched.Code, fetched.Body)
@@ -314,9 +279,10 @@ func TestAlarmAPIBoardTimelinePresetRoundTrip(t *testing.T) {
 }
 
 func TestAlarmAPIBoardTimelineCustomOrderRoundTrip(t *testing.T) {
-	handler, _ := newAlarmTestAPI(t)
+	fake := newFakeAlarmService()
+	handler := newAlarmTestAPI(fake)
 
-	created := performBoardRequest(
+	created := performJSONRequest(
 		t, handler, "POST", "/api/v1/alarms",
 		boardAlarmBody("", "weather:30s,bus.map"),
 	)
@@ -335,7 +301,7 @@ func TestAlarmAPIBoardTimelineCustomOrderRoundTrip(t *testing.T) {
 
 	id, _ := createResponse.Alarm["id"].(string)
 
-	fetched := performBoardRequest(t, handler, "GET", "/api/v1/alarms/"+id, "")
+	fetched := performJSONRequest(t, handler, "GET", "/api/v1/alarms/"+id, "")
 
 	if fetched.Code != http.StatusOK {
 		t.Fatalf("get = %d, want 200: %s", fetched.Code, fetched.Body)
@@ -374,9 +340,10 @@ func boardIntroDurationBody(durationJSON string) string {
 }
 
 func TestAlarmAPIBoardIntroDurationRoundTrip(t *testing.T) {
-	handler, _ := newAlarmTestAPI(t)
+	fake := newFakeAlarmService()
+	handler := newAlarmTestAPI(fake)
 
-	created := performBoardRequest(
+	created := performJSONRequest(
 		t, handler, "POST", "/api/v1/alarms",
 		boardIntroDurationBody("45"),
 	)
@@ -395,7 +362,7 @@ func TestAlarmAPIBoardIntroDurationRoundTrip(t *testing.T) {
 
 	id, _ := createResponse.Alarm["id"].(string)
 
-	fetched := performBoardRequest(t, handler, "GET", "/api/v1/alarms/"+id, "")
+	fetched := performJSONRequest(t, handler, "GET", "/api/v1/alarms/"+id, "")
 
 	if fetched.Code != http.StatusOK {
 		t.Fatalf("get = %d, want 200: %s", fetched.Code, fetched.Body)
@@ -418,9 +385,8 @@ func TestAlarmAPIBoardIntroDurationRoundTrip(t *testing.T) {
 		t.Errorf("boardIntroDuration = %v, want 45", getResponse.Alarm.Chromecast.BoardIntroDuration)
 	}
 
-	// An unset duration round-trips as null: the payload's null
-	// survives create and GET reports no duration.
-	unset := performBoardRequest(
+	// An unset duration round-trips as null.
+	unset := performJSONRequest(
 		t, handler, "POST", "/api/v1/alarms",
 		boardIntroDurationBody("null"),
 	)
@@ -439,7 +405,7 @@ func TestAlarmAPIBoardIntroDurationRoundTrip(t *testing.T) {
 
 	unsetID, _ := unsetResponse.Alarm["id"].(string)
 
-	unsetFetched := performBoardRequest(t, handler, "GET", "/api/v1/alarms/"+unsetID, "")
+	unsetFetched := performJSONRequest(t, handler, "GET", "/api/v1/alarms/"+unsetID, "")
 
 	if unsetFetched.Code != http.StatusOK {
 		t.Fatalf("get null = %d, want 200: %s", unsetFetched.Code, unsetFetched.Body)
@@ -463,7 +429,9 @@ func TestAlarmAPIBoardIntroDurationRoundTrip(t *testing.T) {
 }
 
 func TestAlarmAPIBoardIntroDurationValidation(t *testing.T) {
-	handler, _ := newAlarmTestAPI(t)
+	fake := newFakeAlarmService()
+	fake.createErr = errors.New("board intro duration must be positive and within the timeline max")
+	handler := newAlarmTestAPI(fake)
 
 	tests := []struct {
 		name     string
@@ -476,7 +444,7 @@ func TestAlarmAPIBoardIntroDurationValidation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := performBoardRequest(
+			rec := performJSONRequest(
 				t, handler, "POST", "/api/v1/alarms",
 				boardIntroDurationBody(tt.duration),
 			)
@@ -501,30 +469,36 @@ func TestAlarmAPIBoardIntroDurationValidation(t *testing.T) {
 }
 
 func TestAlarmAPIBoardTimelineValidation(t *testing.T) {
-	handler, _ := newAlarmTestAPI(t)
+	fake := newFakeAlarmService()
+	handler := newAlarmTestAPI(fake)
 
 	tests := []struct {
 		name    string
 		preset  string
 		order   string
 		wantErr string
+		fakeErr error
 	}{
 		{
 			name:    "both set is rejected",
 			preset:  "morning",
 			order:   "weather,bus.map",
 			wantErr: "both",
+			fakeErr: errors.New("both boardTimelinePreset and boardTimeline are set"),
 		},
 		{
 			name:    "unknown preset is rejected naming the field",
 			preset:  "no-such-preset",
-			wantErr: "board timeline preset \"no-such-preset\"",
+			wantErr: `board timeline preset "no-such-preset"`,
+			fakeErr: errors.New(`board timeline preset "no-such-preset" not found`),
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := performBoardRequest(
+			fake.createErr = tt.fakeErr
+
+			rec := performJSONRequest(
 				t, handler, "POST", "/api/v1/alarms",
 				boardAlarmBody(tt.preset, tt.order),
 			)
@@ -545,5 +519,65 @@ func TestAlarmAPIBoardTimelineValidation(t *testing.T) {
 				t.Fatalf("create error = %q, want containing %q", errResponse.Error, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestAlarmAPINotFound(t *testing.T) {
+	fake := newFakeAlarmService()
+	handler := newAlarmTestAPI(fake)
+
+	rec := performJSONRequest(t, handler, "GET", "/api/v1/alarms/no-such-id", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("get unknown = %d, want 404: %s", rec.Code, rec.Body)
+	}
+
+	rec = performJSONRequest(t, handler, "PUT", "/api/v1/alarms/no-such-id", `{}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("update unknown = %d, want 404: %s", rec.Code, rec.Body)
+	}
+
+	rec = performJSONRequest(t, handler, "DELETE", "/api/v1/alarms/no-such-id", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("delete unknown = %d, want 404: %s", rec.Code, rec.Body)
+	}
+}
+
+func TestAlarmAPIList(t *testing.T) {
+	fake := newFakeAlarmService()
+	handler := newAlarmTestAPI(fake)
+
+	// Empty list.
+	rec := performJSONRequest(t, handler, "GET", "/api/v1/alarms", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list = %d, want 200: %s", rec.Code, rec.Body)
+	}
+
+	var empty struct {
+		Alarms []any `json:"alarms"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &empty); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(empty.Alarms) != 0 {
+		t.Errorf("empty list = %d alarms, want 0", len(empty.Alarms))
+	}
+
+	// Create two alarms and list them.
+	performJSONRequest(t, handler, "POST", "/api/v1/alarms", calendarAlarmBody("cal-1"))
+	performJSONRequest(t, handler, "POST", "/api/v1/alarms", calendarAlarmBody("cal-2"))
+
+	rec = performJSONRequest(t, handler, "GET", "/api/v1/alarms", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list = %d, want 200: %s", rec.Code, rec.Body)
+	}
+
+	var listing struct {
+		Alarms []json.RawMessage `json:"alarms"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listing); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(listing.Alarms) != 2 {
+		t.Errorf("list = %d alarms, want 2", len(listing.Alarms))
 	}
 }

@@ -3,31 +3,19 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 )
 
-// fakeCalendarDayService is a test double for the calendarDayService
-// interface, demonstrating that the calendar day handler test runs
-// against a small fake instead of a concrete app.CalendarService —
-// the seam task 3.2 introduces.
-type fakeCalendarDayService struct {
-	result *calendar.DayResult
-	err    error
-}
-
-func (f *fakeCalendarDayService) DayView(calendarID, date string) (*calendar.DayResult, error) {
-	return f.result, f.err
-}
-
 // TestCalendarDayWithFakeService demonstrates the calendar day handler
-// against a narrow fake — no concrete app.Services literal needed.
+// against a fake CalendarService — no concrete service needed.
 func TestCalendarDayWithFakeService(t *testing.T) {
-	fake := &fakeCalendarDayService{
-		result: &calendar.DayResult{
+	fake := &fakeCalendarService{
+		dayViewResult: &calendar.DayResult{
 			CalendarID: "cal-1",
 			Date:       "2025-12-14",
 			StartDate:  "2025-12-01",
@@ -40,7 +28,7 @@ func TestCalendarDayWithFakeService(t *testing.T) {
 	}
 
 	a := &API{
-		calendarDaySvc: fake,
+		services: &Services{Calendar: fake},
 	}
 
 	mux := http.NewServeMux()
@@ -74,10 +62,10 @@ func TestCalendarDayWithFakeService(t *testing.T) {
 }
 
 // TestCalendarDayWithFakeServiceWouldDraw demonstrates the would-draw
-// projection through the seam.
+// projection through the port interface.
 func TestCalendarDayWithFakeServiceWouldDraw(t *testing.T) {
-	fake := &fakeCalendarDayService{
-		result: &calendar.DayResult{
+	fake := &fakeCalendarService{
+		dayViewResult: &calendar.DayResult{
 			CalendarID: "cal-1",
 			Date:       "2025-12-14",
 			StartDate:  "2025-12-01",
@@ -88,7 +76,7 @@ func TestCalendarDayWithFakeServiceWouldDraw(t *testing.T) {
 		},
 	}
 
-	a := &API{calendarDaySvc: fake}
+	a := &API{services: &Services{Calendar: fake}}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/calendars/{id}/day", a.calendarDay)
@@ -113,13 +101,13 @@ func TestCalendarDayWithFakeServiceWouldDraw(t *testing.T) {
 }
 
 // TestCalendarDayWithFakeServiceError demonstrates error propagation
-// through the seam.
+// through the port interface.
 func TestCalendarDayWithFakeServiceError(t *testing.T) {
-	fake := &fakeCalendarDayService{
-		err: errors.New("calendar store unavailable"),
+	fake := &fakeCalendarService{
+		dayViewErr: errors.New("calendar store unavailable"),
 	}
 
-	a := &API{calendarDaySvc: fake}
+	a := &API{services: &Services{Calendar: fake}}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/calendars/{id}/day", a.calendarDay)
@@ -141,8 +129,8 @@ func TestCalendarDayWithFakeServiceError(t *testing.T) {
 // TestCalendarDayWithFakeServiceOutOfRange demonstrates the available
 // flag projection for an out-of-range date.
 func TestCalendarDayWithFakeServiceOutOfRange(t *testing.T) {
-	fake := &fakeCalendarDayService{
-		result: &calendar.DayResult{
+	fake := &fakeCalendarService{
+		dayViewResult: &calendar.DayResult{
 			CalendarID: "cal-1",
 			Date:       "2026-01-15",
 			StartDate:  "2025-12-01",
@@ -150,7 +138,7 @@ func TestCalendarDayWithFakeServiceOutOfRange(t *testing.T) {
 		},
 	}
 
-	a := &API{calendarDaySvc: fake}
+	a := &API{services: &Services{Calendar: fake}}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/calendars/{id}/day", a.calendarDay)
