@@ -91,46 +91,89 @@ func (p *MapboxProvider) FetchBasemap(
 	return img, nil
 }
 
+// load returns the basemap image for key, resolving through the caches
+// before fetching: in-memory cache, fresh disk cache, then the network.
+// A network failure falls back to a stale disk cache entry; a cache
+// write failure never fails the load.
 func (p *MapboxProvider) load(ctx context.Context, key, url string) ([]byte, error) {
-	p.mu.Lock()
-	cached, inMemory := p.memory[key]
-	p.mu.Unlock()
-
-	if inMemory {
-		return cached, nil
+	if data, ok := p.cachedMemory(key); ok {
+		return data, nil
 	}
 
 	path := filepath.Join(p.cacheDir, key)
 
-	if info, err := os.Stat(path); err == nil {
-		if data, err := os.ReadFile(path); err == nil {
-			if time.Since(info.ModTime()) <= cacheMaxAge {
-				p.cacheInMemory(key, data)
-				return data, nil
-			}
-		}
+	if data, ok := freshDiskCache(path); ok {
+		p.cacheInMemory(key, data)
+
+		return data, nil
 	}
 
 	data, err := fetch(ctx, p.client, url)
 	if err != nil {
-		if stale, readErr := os.ReadFile(path); readErr == nil {
-			return stale, nil
-		}
-
-		return nil, err
+		return staleDiskFallback(path, err)
 	}
 
-	if err := os.MkdirAll(p.cacheDir, 0o755); err != nil {
-		return data, nil
+	if storeDiskCache(p.cacheDir, path, data) {
+		p.cacheInMemory(key, data)
+	}
+
+	return data, nil
+}
+
+// cachedMemory returns the in-memory cache entry for key.
+func (p *MapboxProvider) cachedMemory(key string) ([]byte, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	data, ok := p.memory[key]
+
+	return data, ok
+}
+
+// freshDiskCache returns the cached file at path when it exists and is
+// within cacheMaxAge.
+func freshDiskCache(path string) ([]byte, bool) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, false
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+
+	if time.Since(info.ModTime()) > cacheMaxAge {
+		return nil, false
+	}
+
+	return data, true
+}
+
+// staleDiskFallback answers a failed fetch with the stale disk cache
+// entry at path when one exists, otherwise the fetch error.
+func staleDiskFallback(path string, fetchErr error) ([]byte, error) {
+	if stale, err := os.ReadFile(path); err == nil {
+		return stale, nil
+	}
+
+	return nil, fetchErr
+}
+
+// storeDiskCache writes the fetched image to the disk cache on a
+// best-effort basis, so a cache write failure never fails the load. It
+// reports whether the write completed, which is also when the entry is
+// worth caching in memory.
+func storeDiskCache(cacheDir, path string, data []byte) bool {
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		return false
 	}
 
 	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return data, nil
+		return false
 	}
 
-	p.cacheInMemory(key, data)
-
-	return data, nil
+	return true
 }
 
 func (p *MapboxProvider) cacheInMemory(key string, data []byte) {
