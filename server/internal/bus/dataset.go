@@ -75,6 +75,24 @@ func (m *DatasetManager) download(
 	ctx context.Context,
 	destination string,
 ) error {
+	body, err := m.fetchDataset(ctx)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+
+	tempPath, err := m.saveToTempFile(body)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tempPath)
+
+	return installDataset(tempPath, destination)
+}
+
+// fetchDataset requests the GTFS archive and returns the response
+// body, rejecting non-OK statuses.
+func (m *DatasetManager) fetchDataset(ctx context.Context) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodGet,
@@ -82,39 +100,56 @@ func (m *DatasetManager) download(
 		nil,
 	)
 	if err != nil {
-		return fmt.Errorf("create GTFS request: %w", err)
+		return nil, fmt.Errorf("create GTFS request: %w", err)
 	}
 
 	resp, err := m.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("download GTFS dataset: %w", err)
+		return nil, fmt.Errorf("download GTFS dataset: %w", err)
 	}
-	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf(
+		resp.Body.Close()
+
+		return nil, fmt.Errorf(
 			"GTFS download returned status %s",
 			resp.Status,
 		)
 	}
 
+	return resp.Body, nil
+}
+
+// saveToTempFile streams the dataset into a temporary file in the
+// data directory and returns its path. The caller removes the file
+// after a successful save; this function removes it on failure.
+func (m *DatasetManager) saveToTempFile(body io.Reader) (string, error) {
 	tempFile, err := os.CreateTemp(m.dataDir, "gtfs-*.zip")
 	if err != nil {
-		return fmt.Errorf("create temporary GTFS file: %w", err)
+		return "", fmt.Errorf("create temporary GTFS file: %w", err)
 	}
 
 	tempPath := tempFile.Name()
-	defer os.Remove(tempPath)
 
-	if _, err := io.Copy(tempFile, resp.Body); err != nil {
+	if _, err := io.Copy(tempFile, body); err != nil {
 		tempFile.Close()
-		return fmt.Errorf("save GTFS dataset: %w", err)
+		os.Remove(tempPath)
+
+		return "", fmt.Errorf("save GTFS dataset: %w", err)
 	}
 
 	if err := tempFile.Close(); err != nil {
-		return fmt.Errorf("close GTFS dataset: %w", err)
+		os.Remove(tempPath)
+
+		return "", fmt.Errorf("close GTFS dataset: %w", err)
 	}
 
+	return tempPath, nil
+}
+
+// installDataset validates the downloaded archive and replaces the
+// destination with it.
+func installDataset(tempPath, destination string) error {
 	if err := validateDataset(tempPath); err != nil {
 		return fmt.Errorf("validate downloaded GTFS dataset: %w", err)
 	}
