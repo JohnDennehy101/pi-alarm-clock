@@ -145,19 +145,19 @@ func appendRealtimeStopTimeUpdate(
 	tripID string,
 	updates *[]RealtimeUpdate,
 ) error {
-	stopID, at, skipped, err := parseRealtimeStopTimeUpdate(data)
+	update, err := parseRealtimeStopTimeUpdate(data)
 	if err != nil {
 		return err
 	}
 
-	if unusableStopTimeUpdate(skipped, tripID, stopID, at) {
+	if unusableStopTimeUpdate(update, tripID) {
 		return nil
 	}
 
 	*updates = append(*updates, RealtimeUpdate{
 		TripID: tripID,
-		StopID: stopID,
-		Time:   at,
+		StopID: update.stopID,
+		Time:   update.at,
 	})
 
 	return nil
@@ -166,65 +166,107 @@ func appendRealtimeStopTimeUpdate(
 // unusableStopTimeUpdate reports whether a parsed StopTimeUpdate
 // carries nothing worth recording: a SKIPPED schedule relationship,
 // or a missing trip ID, stop ID, or event time.
-func unusableStopTimeUpdate(skipped bool, tripID, stopID string, at time.Time) bool {
-	return skipped || tripID == "" || stopID == "" || at.IsZero()
+func unusableStopTimeUpdate(update parsedStopTimeUpdate, tripID string) bool {
+	return update.skipped || tripID == "" || update.stopID == "" || update.at.IsZero()
 }
 
-func parseRealtimeStopTimeUpdate(data []byte) (string, time.Time, bool, error) {
-	var (
-		stopID    string
-		arrival   int64
-		departure int64
-		skipped   bool
-	)
+// parsedStopTimeUpdate is a parsed StopTimeUpdate: the stop, the resolved
+// event time, and whether the schedule relationship is SKIPPED.
+type parsedStopTimeUpdate struct {
+	stopID  string
+	at      time.Time
+	skipped bool
+}
 
-	err := walkProto(data, func(field int, value []byte, varint uint64) error {
-		switch field {
-		case 2:
-			at, err := parseRealtimeStopTimeEvent(value)
-			if err != nil {
-				return err
-			}
+// stopTimeUpdateFields is the raw parse state of a StopTimeUpdate
+// message before the event time is resolved.
+type stopTimeUpdateFields struct {
+	stopID    string
+	arrival   int64
+	departure int64
+	skipped   bool
+}
 
-			arrival = at
-
-		case 3:
-			at, err := parseRealtimeStopTimeEvent(value)
-			if err != nil {
-				return err
-			}
-
-			departure = at
-
-		case 4:
-			stopID = string(value)
-
-		case 5:
-			// ScheduleRelationship SKIPPED (1).
-			if varint == 1 {
-				skipped = true
-			}
-		}
-
-		return nil
-	})
+func parseRealtimeStopTimeUpdate(data []byte) (parsedStopTimeUpdate, error) {
+	fields, err := parseStopTimeUpdateFields(data)
 	if err != nil {
-		return "", time.Time{}, false, err
+		return parsedStopTimeUpdate{}, err
 	}
 
-	if skipped {
-		return "", time.Time{}, true, nil
+	return fields.resolve(), nil
+}
+
+// parseStopTimeUpdateFields walks a StopTimeUpdate message,
+// collecting the stop ID, arrival and departure event times, and
+// the schedule relationship.
+func parseStopTimeUpdateFields(data []byte) (stopTimeUpdateFields, error) {
+	var fields stopTimeUpdateFields
+
+	if err := walkProto(data, fields.visit); err != nil {
+		return stopTimeUpdateFields{}, err
 	}
 
-	at := departure
+	return fields, nil
+}
+
+// visit handles one field of a StopTimeUpdate message.
+func (f *stopTimeUpdateFields) visit(field int, value []byte, varint uint64) error {
+	switch field {
+	case 2, 3:
+		return f.visitEventTime(field, value)
+
+	case 4:
+		f.stopID = string(value)
+
+	case 5:
+		f.visitScheduleRelationship(varint)
+	}
+
+	return nil
+}
+
+// visitEventTime parses an arrival (field 2) or departure (field 3)
+// event time.
+func (f *stopTimeUpdateFields) visitEventTime(field int, value []byte) error {
+	at, err := parseRealtimeStopTimeEvent(value)
+	if err != nil {
+		return err
+	}
+
+	if field == 2 {
+		f.arrival = at
+	} else {
+		f.departure = at
+	}
+
+	return nil
+}
+
+// visitScheduleRelationship records a SKIPPED (1) relationship.
+func (f *stopTimeUpdateFields) visitScheduleRelationship(varint uint64) {
+	if varint == 1 {
+		f.skipped = true
+	}
+}
+
+// resolve turns the raw fields into a parsedStopTimeUpdate: SKIPPED wins,
+// then the departure time, then the arrival time; no time at all
+// means an empty update.
+func (f stopTimeUpdateFields) resolve() parsedStopTimeUpdate {
+	if f.skipped {
+		return parsedStopTimeUpdate{skipped: true}
+	}
+
+	at := f.departure
 	if at == 0 {
-		at = arrival
-	}
-	if at == 0 {
-		return "", time.Time{}, false, nil
+		at = f.arrival
 	}
 
-	return stopID, time.Unix(at, 0), false, nil
+	if at == 0 {
+		return parsedStopTimeUpdate{}
+	}
+
+	return parsedStopTimeUpdate{stopID: f.stopID, at: time.Unix(at, 0)}
 }
 
 func parseRealtimeStopTimeEvent(data []byte) (int64, error) {
