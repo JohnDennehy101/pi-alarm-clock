@@ -203,18 +203,47 @@ func (c *TimelineCatalog) setViewSettings(
 		return err
 	}
 
+	updated, err := updatedViewStep(step, name, duration, refresh)
+	if err != nil {
+		return err
+	}
+
+	c.views[panel] = updated
+
+	return nil
+}
+
+// updatedViewStep validates the requested duration and refresh changes
+// against the current step and returns the step with them applied. The
+// catalog is only written once every check passes.
+func updatedViewStep(
+	step TimelineStep,
+	name string,
+	duration *time.Duration,
+	refresh *time.Duration,
+) (TimelineStep, error) {
 	if refresh != nil && step.Kind == StepKindVideo {
-		return fmt.Errorf("view %s: kind video cannot set a refreshSeconds", name)
+		return step, fmt.Errorf("view %s: kind video cannot set a refreshSeconds", name)
 	}
 
 	if err := applyViewDuration(&step, name, duration); err != nil {
-		return err
+		return step, err
 	}
 
 	if err := applyViewRefresh(&step, name, refresh); err != nil {
-		return err
+		return step, err
 	}
 
+	if err := validateRefreshWithinDuration(step, name); err != nil {
+		return step, err
+	}
+
+	return step, nil
+}
+
+// validateRefreshWithinDuration rejects a frames step whose refresh
+// exceeds its duration.
+func validateRefreshWithinDuration(step TimelineStep, name string) error {
 	if step.Kind == StepKindFrames && step.Refresh > step.Duration {
 		return fmt.Errorf(
 			"view %s: refresh %s exceeds duration %s",
@@ -223,8 +252,6 @@ func (c *TimelineCatalog) setViewSettings(
 			step.Duration,
 		)
 	}
-
-	c.views[panel] = step
 
 	return nil
 }
