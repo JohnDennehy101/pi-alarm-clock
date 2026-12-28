@@ -43,6 +43,10 @@ type ChromecastService struct {
 	lastError        string
 	persistPath      string
 
+	// dialer abstracts the chromecast adapter's discovery, lookup, and
+	// dial functions so tests inject a fake without hardware.
+	dialer deviceDialer
+
 	boardProvider board.BoardProvider
 	busStopNumber string
 
@@ -67,6 +71,7 @@ type persistedCastSelection struct {
 func NewChromecastService(persistPath string) *ChromecastService {
 	s := &ChromecastService{
 		persistPath: persistPath,
+		dialer:      adapterDialer{},
 	}
 
 	// The production backend casts through this same service.
@@ -77,6 +82,20 @@ func NewChromecastService(persistPath string) *ChromecastService {
 	) (boardSessionClient, error) {
 		return s.connectBoardRetry(ctx, deviceID, imageURL)
 	}
+
+	return s
+}
+
+// NewChromecastServiceWithDialer wires a device dialer into the service
+// so tests drive discovery, lookup, and connect through a fake without
+// hardware. The interface is unexported; Go's structural interfaces let
+// a fake defined outside the package satisfy it.
+func NewChromecastServiceWithDialer(
+	persistPath string,
+	dialer deviceDialer,
+) *ChromecastService {
+	s := NewChromecastService(persistPath)
+	s.dialer = dialer
 
 	return s
 }
@@ -207,7 +226,7 @@ func (s *ChromecastService) SetBusStopNumber(stopNumber string) {
 func (s *ChromecastService) Discover(
 	ctx context.Context,
 ) ([]chromecast.Device, error) {
-	devices, err := chromecast.DiscoverDevices(ctx)
+	devices, err := s.dialer.DiscoverDevices(ctx)
 	if err != nil {
 		s.mu.Lock()
 		s.lastError = err.Error()
@@ -262,7 +281,7 @@ func (s *ChromecastService) verifyConnection(
 	ctx context.Context,
 	device chromecast.Device,
 ) error {
-	client, err := chromecast.Connect(ctx, device)
+	client, err := s.dialer.Connect(ctx, device)
 	if err != nil {
 		s.mu.Lock()
 		s.lastError = err.Error()
@@ -483,6 +502,31 @@ type boardSessionClient interface {
 	LoadVideo(ctx context.Context, uri string) error
 	Stop() error
 	Close() error
+}
+
+// deviceDialer abstracts the chromecast adapter's discovery, lookup, and
+// dial functions so tests inject a fake without hardware. The production
+// implementation (adapterDialer) delegates to the chromecast package.
+type deviceDialer interface {
+	DiscoverDevices(ctx context.Context) ([]chromecast.Device, error)
+	FindDevice(devices []chromecast.Device, deviceID string) (chromecast.Device, error)
+	Connect(ctx context.Context, device chromecast.Device) (boardSessionClient, error)
+}
+
+// adapterDialer is the production deviceDialer: it delegates to the
+// chromecast adapter package.
+type adapterDialer struct{}
+
+func (adapterDialer) DiscoverDevices(ctx context.Context) ([]chromecast.Device, error) {
+	return chromecast.DiscoverDevices(ctx)
+}
+
+func (adapterDialer) FindDevice(devices []chromecast.Device, deviceID string) (chromecast.Device, error) {
+	return chromecast.FindDevice(devices, deviceID)
+}
+
+func (adapterDialer) Connect(ctx context.Context, device chromecast.Device) (boardSessionClient, error) {
+	return chromecast.Connect(ctx, device)
 }
 
 func (s *ChromecastService) refreshBoardCast(
@@ -785,7 +829,7 @@ func (s *ChromecastService) connectBoardRetry(
 	ctx context.Context,
 	deviceID string,
 	imageURL string,
-) (*chromecast.Client, error) {
+) (boardSessionClient, error) {
 	var err error
 
 	for attempt := 1; attempt <= loadRetries; attempt++ {
@@ -851,7 +895,7 @@ func (s *ChromecastService) StopBoard(
 		return err
 	}
 
-	client, err := chromecast.Connect(ctx, device)
+	client, err := s.dialer.Connect(ctx, device)
 	if err != nil {
 		return err
 	}
@@ -864,13 +908,13 @@ func (s *ChromecastService) StopBoard(
 func (s *ChromecastService) connectBoard(
 	ctx context.Context,
 	deviceID string,
-) (*chromecast.Client, error) {
+) (boardSessionClient, error) {
 	device, err := s.device(ctx, deviceID)
 	if err != nil {
 		return nil, err
 	}
 
-	return chromecast.Connect(ctx, device)
+	return s.dialer.Connect(ctx, device)
 }
 
 func castURL(imageURL string) string {
@@ -891,7 +935,7 @@ func (s *ChromecastService) device(
 	devices := append([]chromecast.Device(nil), s.devices...)
 	s.mu.Unlock()
 
-	device, err := chromecast.FindDevice(devices, deviceID)
+	device, err := s.dialer.FindDevice(devices, deviceID)
 	if err == nil {
 		return device, nil
 	}
@@ -905,7 +949,7 @@ func (s *ChromecastService) device(
 		)
 	}
 
-	return chromecast.FindDevice(devices, deviceID)
+	return s.dialer.FindDevice(devices, deviceID)
 }
 
 func (s *ChromecastService) Restore(ctx context.Context) error {
