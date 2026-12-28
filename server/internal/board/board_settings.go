@@ -31,6 +31,12 @@ var (
 
 var presetNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
+// ViewName is a canonical view identifier as offered by the settings
+// API ("weather", "bus.map", "calendar.grid"). Typing it keeps view
+// names distinct from preset names, expressions, and other strings
+// flowing through the settings code.
+type ViewName string
+
 type BoardViewSettings struct {
 	DurationSeconds int64  `json:"durationSeconds"`
 	RefreshSeconds  int64  `json:"refreshSeconds"`
@@ -190,7 +196,7 @@ func stepKindName(kind StepKind) string {
 }
 
 func (c *TimelineCatalog) setViewSettings(
-	name string,
+	name ViewName,
 	duration *time.Duration,
 	refresh *time.Duration,
 ) error {
@@ -218,7 +224,7 @@ func (c *TimelineCatalog) setViewSettings(
 // catalog is only written once every check passes.
 func updatedViewStep(
 	step TimelineStep,
-	name string,
+	name ViewName,
 	duration *time.Duration,
 	refresh *time.Duration,
 ) (TimelineStep, error) {
@@ -243,7 +249,7 @@ func updatedViewStep(
 
 // validateRefreshWithinDuration rejects a frames step whose refresh
 // exceeds its duration.
-func validateRefreshWithinDuration(step TimelineStep, name string) error {
+func validateRefreshWithinDuration(step TimelineStep, name ViewName) error {
 	if step.Kind == StepKindFrames && step.Refresh > step.Duration {
 		return fmt.Errorf(
 			"view %s: refresh %s exceeds duration %s",
@@ -256,8 +262,8 @@ func validateRefreshWithinDuration(step TimelineStep, name string) error {
 	return nil
 }
 
-func (c *TimelineCatalog) lookupViewStep(name string) (display.Panel, TimelineStep, error) {
-	panel, err := panelForViewName(name)
+func (c *TimelineCatalog) lookupViewStep(name ViewName) (display.Panel, TimelineStep, error) {
+	panel, err := panelForViewName(string(name))
 	if err != nil {
 		return 0, TimelineStep{}, fmt.Errorf(
 			"%w (available: %s)",
@@ -274,7 +280,7 @@ func (c *TimelineCatalog) lookupViewStep(name string) (display.Panel, TimelineSt
 	return panel, step, nil
 }
 
-func applyViewDuration(step *TimelineStep, name string, duration *time.Duration) error {
+func applyViewDuration(step *TimelineStep, name ViewName, duration *time.Duration) error {
 	if duration == nil {
 		return nil
 	}
@@ -292,7 +298,7 @@ func applyViewDuration(step *TimelineStep, name string, duration *time.Duration)
 	return nil
 }
 
-func applyViewRefresh(step *TimelineStep, name string, refresh *time.Duration) error {
+func applyViewRefresh(step *TimelineStep, name ViewName, refresh *time.Duration) error {
 	if refresh == nil {
 		return nil
 	}
@@ -932,7 +938,7 @@ func (b *BoardService) UpdateViewSettings(
 	}
 
 	return b.updateCatalogLocked(func(cloned *TimelineCatalog) error {
-		return cloned.setViewSettings(name, duration, refresh)
+		return cloned.setViewSettings(ViewName(name), duration, refresh)
 	})
 }
 

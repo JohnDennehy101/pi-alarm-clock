@@ -267,7 +267,7 @@ func fileExists(path string) bool {
 func (b *BoardService) viewSettingsForPanel(panel display.Panel) (TimelineStep, error) {
 	catalog := b.snapshotCatalog()
 
-	if _, step, err := catalog.lookupViewStep(panel.String()); err == nil {
+	if _, step, err := catalog.lookupViewStep(ViewName(panel.String())); err == nil {
 		step.Panel = panel
 
 		return step, nil
