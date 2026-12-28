@@ -149,49 +149,69 @@ func (e *Executor) StartAudio(
 		return fmt.Errorf("Sonos service is not configured")
 	}
 
-	if a.Sonos.GradualVolume {
-		if err := e.sonos.SetTargetVolume(
-			ctx,
-			a.Sonos.Target,
-			a.Sonos.StartVolume,
-		); err != nil {
-			return fmt.Errorf("setting initial Sonos volume: %w", err)
-		}
-	} else {
-		if err := e.sonos.SetTargetVolume(
-			ctx,
-			a.Sonos.Target,
-			a.Sonos.Volume,
-		); err != nil {
-			return fmt.Errorf("setting Sonos volume: %w", err)
-		}
+	if err := e.setInitialVolume(ctx, a); err != nil {
+		return err
 	}
 
 	if err := e.playAlarmSource(ctx, a); err != nil {
 		return fmt.Errorf("starting Sonos playback: %w", err)
 	}
 
-	if a.Sonos.GradualVolume {
-		go func() {
-			duration := time.Duration(a.Sonos.VolumeDuration) * time.Minute
+	e.startGradualVolume(ctx, a)
 
-			if err := e.sonos.RunGradualVolume(
-				ctx,
-				a.Sonos.Target,
-				a.Sonos.StartVolume,
-				a.Sonos.Volume,
-				duration,
-			); err != nil {
-				log.Printf(
-					"alarm %s: gradual Sonos volume failed: %v",
-					a.ID,
-					err,
-				)
-			}
-		}()
+	return nil
+}
+
+// setInitialVolume sets the volume playback starts at: the start volume
+// when a gradual ramp is configured, otherwise the target volume.
+func (e *Executor) setInitialVolume(
+	ctx context.Context,
+	a alarm.Alarm,
+) error {
+	volume := a.Sonos.Volume
+	if a.Sonos.GradualVolume {
+		volume = a.Sonos.StartVolume
+	}
+
+	if err := e.sonos.SetTargetVolume(
+		ctx,
+		a.Sonos.Target,
+		volume,
+	); err != nil {
+		return fmt.Errorf("setting Sonos volume: %w", err)
 	}
 
 	return nil
+}
+
+// startGradualVolume ramps the volume from the start volume to the
+// target volume in the background when the alarm configures a gradual
+// ramp; otherwise it is a no-op.
+func (e *Executor) startGradualVolume(
+	ctx context.Context,
+	a alarm.Alarm,
+) {
+	if !a.Sonos.GradualVolume {
+		return
+	}
+
+	go func() {
+		duration := time.Duration(a.Sonos.VolumeDuration) * time.Minute
+
+		if err := e.sonos.RunGradualVolume(
+			ctx,
+			a.Sonos.Target,
+			a.Sonos.StartVolume,
+			a.Sonos.Volume,
+			duration,
+		); err != nil {
+			log.Printf(
+				"alarm %s: gradual Sonos volume failed: %v",
+				a.ID,
+				err,
+			)
+		}
+	}()
 }
 
 func (e *Executor) playAlarmSource(
