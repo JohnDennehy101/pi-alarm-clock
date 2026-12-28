@@ -319,26 +319,9 @@ func readTrips(cursor cacheCursor, timetable *Timetable) error {
 	timetable.tripInfos = make([]tripInfo, 0, count)
 
 	for i := uint32(0); i < count; i++ {
-		var info tripInfo
-
-		for idx := 0; idx < 5; idx++ {
-			field, err := readString(cursor)
-			if err != nil {
-				return err
-			}
-
-			switch idx {
-			case 0:
-				info.TripID = field
-			case 1:
-				info.ServiceID = field
-			case 2:
-				info.Route = field
-			case 3:
-				info.Destination = field
-			case 4:
-				info.ShapeID = field
-			}
+		info, err := readTripInfo(cursor)
+		if err != nil {
+			return err
 		}
 
 		timetable.tripIndex[info.TripID] = len(timetable.tripInfos)
@@ -346,6 +329,31 @@ func readTrips(cursor cacheCursor, timetable *Timetable) error {
 	}
 
 	return nil
+}
+
+// readTripInfo decodes one trip's five string fields in encode order:
+// trip ID, service ID, route, destination, shape ID.
+func readTripInfo(cursor cacheCursor) (tripInfo, error) {
+	var info tripInfo
+
+	fields := []*string{
+		&info.TripID,
+		&info.ServiceID,
+		&info.Route,
+		&info.Destination,
+		&info.ShapeID,
+	}
+
+	for _, field := range fields {
+		value, err := readString(cursor)
+		if err != nil {
+			return tripInfo{}, err
+		}
+
+		*field = value
+	}
+
+	return info, nil
 }
 
 func readDepartures(
