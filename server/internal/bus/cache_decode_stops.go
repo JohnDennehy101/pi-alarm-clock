@@ -5,12 +5,12 @@ import "time"
 func readStops(cursor cacheCursor, location *time.Location) (*Timetable, error) {
 	timetable := &Timetable{
 		location:   location,
-		stopIDs:    make(map[string]string),
-		stopPlaces: make(map[string]stopPosition),
-		departures: make(map[string][]stopDeparture),
-		calendars:  make(map[string]serviceCalendar),
-		exceptions: make(map[string]map[string]int),
-		tripIndex:  make(map[string]int),
+		stopIDs:    make(map[StopNumber]StopID),
+		stopPlaces: make(map[StopID]stopPosition),
+		departures: make(map[StopID][]stopDeparture),
+		calendars:  make(map[ServiceID]serviceCalendar),
+		exceptions: make(map[ServiceID]map[string]int),
+		tripIndex:  make(map[TripID]int),
 	}
 
 	count, err := cursorUint32(cursor)
@@ -39,8 +39,8 @@ func readStops(cursor cacheCursor, location *time.Location) (*Timetable, error) 
 			return nil, err
 		}
 
-		timetable.stopIDs[stopNumber] = stopID
-		timetable.stopPlaces[stopID] = stopPosition{Lat: lat, Lon: lon}
+		timetable.stopIDs[StopNumber(stopNumber)] = StopID(stopID)
+		timetable.stopPlaces[StopID(stopID)] = stopPosition{Lat: lat, Lon: lon}
 	}
 
 	return timetable, nil
@@ -64,24 +64,22 @@ func readTrips(cursor cacheCursor, timetable *Timetable) error {
 // readTripInfo decodes one trip's five string fields in encode order:
 // trip ID, service ID, route, destination, shape ID.
 func readTripInfo(cursor cacheCursor) (tripInfo, error) {
-	var info tripInfo
+	var values [5]string
 
-	fields := []*string{
-		&info.TripID,
-		&info.ServiceID,
-		&info.Route,
-		&info.Destination,
-		&info.ShapeID,
-	}
-
-	for _, field := range fields {
+	for i := range values {
 		value, err := readString(cursor)
 		if err != nil {
 			return tripInfo{}, err
 		}
 
-		*field = value
+		values[i] = value
 	}
 
-	return info, nil
+	return tripInfo{
+		TripID:      TripID(values[0]),
+		ServiceID:   ServiceID(values[1]),
+		Route:       values[2],
+		Destination: values[3],
+		ShapeID:     values[4],
+	}, nil
 }

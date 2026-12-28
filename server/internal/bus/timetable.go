@@ -15,18 +15,18 @@ import (
 
 type Timetable struct {
 	location   *time.Location
-	stopIDs    map[string]string
-	stopPlaces map[string]stopPosition
-	departures map[string][]stopDeparture
-	calendars  map[string]serviceCalendar
-	exceptions map[string]map[string]int
-	tripIndex  map[string]int
+	stopIDs    map[StopNumber]StopID
+	stopPlaces map[StopID]stopPosition
+	departures map[StopID][]stopDeparture
+	calendars  map[ServiceID]serviceCalendar
+	exceptions map[ServiceID]map[string]int
+	tripIndex  map[TripID]int
 	tripInfos  []tripInfo
-	focusTrips map[string]*focusTrip
+	focusTrips map[TripID]*focusTrip
 	cacheMmap  []byte
 }
 
-func (t *Timetable) stopID(stopNumber string) (string, error) {
+func (t *Timetable) stopID(stopNumber StopNumber) (StopID, error) {
 	stopID, ok := t.stopIDs[stopNumber]
 	if !ok {
 		return "", fmt.Errorf("unknown bus stop number %q", stopNumber)
@@ -37,7 +37,7 @@ func (t *Timetable) stopID(stopNumber string) (string, error) {
 func NewTimetable(
 	zipPath string,
 	location *time.Location,
-	focusStopNumbers ...string,
+	focusStopNumbers ...StopNumber,
 ) (*Timetable, error) {
 	if location == nil {
 		return nil, fmt.Errorf("timezone is required")
@@ -51,12 +51,12 @@ func NewTimetable(
 
 	timetable := &Timetable{
 		location:   location,
-		stopIDs:    make(map[string]string),
-		stopPlaces: make(map[string]stopPosition),
-		departures: make(map[string][]stopDeparture),
-		calendars:  make(map[string]serviceCalendar),
-		exceptions: make(map[string]map[string]int),
-		tripIndex:  make(map[string]int),
+		stopIDs:    make(map[StopNumber]StopID),
+		stopPlaces: make(map[StopID]stopPosition),
+		departures: make(map[StopID][]stopDeparture),
+		calendars:  make(map[ServiceID]serviceCalendar),
+		exceptions: make(map[ServiceID]map[string]int),
+		tripIndex:  make(map[TripID]int),
 	}
 
 	if err := timetable.loadStops(&reader.Reader); err != nil {
@@ -208,8 +208,8 @@ func usableFieldIndex(index int, ok bool, recordLen int) bool {
 
 func (t *Timetable) loadStops(reader *zip.Reader) error {
 	return t.streamCSV(reader, "stops.txt", func(record []string, headers map[string]int) error {
-		stopNumber := field(record, headers, "stop_code")
-		stopID := field(record, headers, "stop_id")
+		stopNumber := StopNumber(field(record, headers, "stop_code"))
+		stopID := StopID(field(record, headers, "stop_id"))
 		if stopNumber == "" || stopID == "" {
 			return nil
 		}
@@ -248,7 +248,7 @@ func (t *Timetable) loadRoutesAndTrips(reader *zip.Reader) error {
 	}
 
 	return t.streamCSV(reader, "trips.txt", func(record []string, headers map[string]int) error {
-		tripID := field(record, headers, "trip_id")
+		tripID := TripID(field(record, headers, "trip_id"))
 		if tripID == "" {
 			return nil
 		}
@@ -256,7 +256,7 @@ func (t *Timetable) loadRoutesAndTrips(reader *zip.Reader) error {
 		t.tripIndex[tripID] = len(t.tripInfos)
 		t.tripInfos = append(t.tripInfos, tripInfo{
 			TripID:      tripID,
-			ServiceID:   field(record, headers, "service_id"),
+			ServiceID:   ServiceID(field(record, headers, "service_id")),
 			Route:       routes[field(record, headers, "route_id")],
 			Destination: field(record, headers, "trip_headsign"),
 			ShapeID:     field(record, headers, "shape_id"),
@@ -278,7 +278,7 @@ func (t *Timetable) loadCalendars(reader *zip.Reader) error {
 			return fmt.Errorf("parse calendar end date: %w", err)
 		}
 
-		t.calendars[field(record, headers, "service_id")] = serviceCalendar{
+		t.calendars[ServiceID(field(record, headers, "service_id"))] = serviceCalendar{
 			StartDate: startDate,
 			EndDate:   endDate,
 			Weekdays: [7]bool{
@@ -298,7 +298,7 @@ func (t *Timetable) loadCalendars(reader *zip.Reader) error {
 	}
 
 	return t.streamCSV(reader, "calendar_dates.txt", func(record []string, headers map[string]int) error {
-		serviceID := field(record, headers, "service_id")
+		serviceID := ServiceID(field(record, headers, "service_id"))
 
 		date, err := parseGTFSDate(field(record, headers, "date"), t.location)
 		if err != nil {
@@ -327,7 +327,7 @@ func (t *Timetable) loadStopTimes(reader *zip.Reader) error {
 			return nil
 		}
 
-		tripIndex, ok := t.tripIndex[record[tripKey]]
+		tripIndex, ok := t.tripIndex[TripID(record[tripKey])]
 		if !ok {
 			return nil
 		}
@@ -347,7 +347,7 @@ func (t *Timetable) loadStopTimes(reader *zip.Reader) error {
 			return nil
 		}
 
-		stopID := record[stopKey]
+		stopID := StopID(record[stopKey])
 
 		t.departures[stopID] = append(
 			t.departures[stopID],
@@ -418,7 +418,7 @@ func invalidGTFSTimeFields(hours, minutes, seconds int) bool {
 }
 
 func (t *Timetable) GetDepartures(
-	stopNumber string,
+	stopNumber StopNumber,
 	now time.Time,
 	limit int,
 ) ([]Departure, error) {
@@ -462,9 +462,9 @@ func (t *Timetable) GetDepartures(
 			))
 
 			results = append(results, Departure{
-				StopNumber:    stopNumber,
-				StopID:        stopID,
-				TripID:        info.TripID,
+				StopNumber:    string(stopNumber),
+				StopID:        string(stopID),
+				TripID:        string(info.TripID),
 				Route:         info.Route,
 				Destination:   info.Destination,
 				ScheduledTime: departureTime,
@@ -486,7 +486,7 @@ func (t *Timetable) GetDepartures(
 	return results, nil
 }
 
-func (t *Timetable) isServiceActive(serviceID string, date time.Time) bool {
+func (t *Timetable) isServiceActive(serviceID ServiceID, date time.Time) bool {
 	dateKey := date.Format("20060102")
 
 	// Calendar exceptions override the normal weekly calendar.

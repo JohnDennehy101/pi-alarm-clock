@@ -54,7 +54,7 @@ func (s *RealtimeService) Updates() map[string]map[string]time.Time {
 
 // Refresh fetches the latest realtime updates if the cache is stale.
 // No-op when disabled or the stop number is empty.
-func (s *RealtimeService) Refresh(ctx context.Context, stopNumber string) error {
+func (s *RealtimeService) Refresh(ctx context.Context, stopNumber StopNumber) error {
 	if !s.Enabled() || stopNumber == "" {
 		return nil
 	}

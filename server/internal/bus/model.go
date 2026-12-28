@@ -8,6 +8,12 @@ type TripID string
 // StopID identifies a GTFS stop.
 type StopID string
 
+// StopNumber identifies a stop by its public-facing GTFS stop code.
+type StopNumber string
+
+// ServiceID identifies a GTFS service calendar.
+type ServiceID string
+
 type Departure struct {
 	StopNumber    string    `json:"stopNumber"`
 	StopID        string    `json:"stopId,omitempty"`
@@ -21,8 +27,8 @@ type Departure struct {
 }
 
 type tripInfo struct {
-	TripID      string
-	ServiceID   string
+	TripID      TripID
+	ServiceID   ServiceID
 	Route       string
 	Destination string
 	ShapeID     string
@@ -51,7 +57,7 @@ type shapePoint struct {
 }
 
 type focusTripStop struct {
-	StopID   string
+	StopID   StopID
 	Lat      float64
 	Lon      float64
 	Sequence int
@@ -59,10 +65,10 @@ type focusTripStop struct {
 }
 
 type focusTrip struct {
-	TripID      string
+	TripID      TripID
 	Route       string
 	Destination string
-	ServiceID   string
+	ServiceID   ServiceID
 	ShapeID     string
 	Stops       []focusTripStop
 	Shape       []shapePoint

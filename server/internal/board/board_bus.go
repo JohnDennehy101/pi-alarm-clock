@@ -21,7 +21,7 @@ func (b *BoardService) approachingTrips(
 	}
 
 	return b.timetable.MapTrips(
-		stopNumber,
+		bus.StopNumber(stopNumber),
 		renderTime,
 		windowMinutes,
 		b.realtime.Updates(),
@@ -70,7 +70,7 @@ func (b *BoardService) loadBusMap(
 		return nil, fmt.Errorf("bus timetable is not configured")
 	}
 
-	position, err := b.timetable.StopPosition(stopNumber)
+	position, err := b.timetable.StopPosition(bus.StopNumber(stopNumber))
 	if err != nil {
 		return nil, err
 	}
@@ -184,12 +184,12 @@ func (b *BoardService) loadBusDepartures(
 	}
 
 	if b.realtime != nil {
-		if err := b.realtime.Refresh(ctx, stopNumber); err != nil {
+		if err := b.realtime.Refresh(ctx, bus.StopNumber(stopNumber)); err != nil {
 			log.Printf("Bus realtime refresh for stop %s failed: %v", stopNumber, err)
 		}
 	}
 
-	scheduled, err := b.timetable.GetDepartures(stopNumber, now, boardDeparturesShown)
+	scheduled, err := b.timetable.GetDepartures(bus.StopNumber(stopNumber), now, boardDeparturesShown)
 	if err != nil {
 		return nil, err
 	}

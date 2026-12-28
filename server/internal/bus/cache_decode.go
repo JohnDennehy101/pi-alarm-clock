@@ -11,7 +11,7 @@ import (
 type cacheDecodeContext struct {
 	gtfsSum          [32]byte
 	location         *time.Location
-	focusStopNumbers []string
+	focusStopNumbers []StopNumber
 }
 
 func decodeCacheBytes(

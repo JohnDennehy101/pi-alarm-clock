@@ -111,7 +111,7 @@ func assignDepartureSpans(
 			return ErrCacheInvalid
 		}
 
-		timetable.departures[stopID] = rows[start:end]
+		timetable.departures[StopID(stopID)] = rows[start:end]
 	}
 
 	return nil

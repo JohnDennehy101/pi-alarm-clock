@@ -14,7 +14,7 @@ import (
 // validates on decode.
 type cacheEncodeContext struct {
 	gtfsSum          [32]byte
-	focusStopNumbers []string
+	focusStopNumbers []StopNumber
 }
 
 func (t *Timetable) encode(
@@ -51,7 +51,7 @@ func writeCacheHeader(
 		return err
 	}
 
-	return w.stringSlice(params.focusStopNumbers)
+	return w.stringSlice(stringsOf(params.focusStopNumbers))
 }
 
 // encodeSections writes the timetable sections that follow the
@@ -72,16 +72,16 @@ func (t *Timetable) encodeSections(w *writeCounter) error {
 	return t.encodeFocusTrips(w)
 }
 
-// sortedKeys returns a map's string keys in sorted order, giving
-// every cache section a deterministic encode order.
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
+// sortedKeys returns a map's keys in sorted order, giving every
+// cache section a deterministic encode order.
+func sortedKeys[K ~string, V any](m map[K]V) []K {
+	keys := make([]K, 0, len(m))
 
 	for key := range m {
 		keys = append(keys, key)
 	}
 
-	sort.Strings(keys)
+	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 
 	return keys
 }
@@ -89,7 +89,7 @@ func sortedKeys[V any](m map[string]V) []string {
 // writeCounted writes a uint32 entry count followed by the map's
 // entries in sorted key order, each written by writeOne — the mirror
 // of readCounted on the decode side.
-func writeCounted[V any](w *writeCounter, m map[string]V, writeOne func(*writeCounter, string, V) error) error {
+func writeCounted[K ~string, V any](w *writeCounter, m map[K]V, writeOne func(*writeCounter, K, V) error) error {
 	keys := sortedKeys(m)
 
 	if err := w.uint32(uint32(len(keys))); err != nil {
@@ -110,14 +110,14 @@ func (t *Timetable) encodeStops(w *writeCounter) error {
 }
 
 // encodeStop writes one stop: number, ID, and position.
-func (t *Timetable) encodeStop(w *writeCounter, stopNumber, stopID string) error {
+func (t *Timetable) encodeStop(w *writeCounter, stopNumber StopNumber, stopID StopID) error {
 	place := t.stopPlaces[stopID]
 
-	if err := w.string(stopNumber); err != nil {
+	if err := w.string(string(stopNumber)); err != nil {
 		return err
 	}
 
-	if err := w.string(stopID); err != nil {
+	if err := w.string(string(stopID)); err != nil {
 		return err
 	}
 
@@ -135,8 +135,8 @@ func (t *Timetable) encodeTrips(w *writeCounter) error {
 
 	for _, info := range t.tripInfos {
 		for _, value := range []string{
-			info.TripID,
-			info.ServiceID,
+			string(info.TripID),
+			string(info.ServiceID),
 			info.Route,
 			info.Destination,
 			info.ShapeID,
@@ -166,7 +166,7 @@ func (t *Timetable) encodeDepartures(w *writeCounter) error {
 
 // encodeDepartureSpanTable writes the span count and, per stop, the
 // stop ID, entry count, and byte offset into the rows array.
-func (t *Timetable) encodeDepartureSpanTable(w *writeCounter, stopIDs []string) error {
+func (t *Timetable) encodeDepartureSpanTable(w *writeCounter, stopIDs []StopID) error {
 	if err := w.uint32(uint32(len(stopIDs))); err != nil {
 		return err
 	}
@@ -176,7 +176,7 @@ func (t *Timetable) encodeDepartureSpanTable(w *writeCounter, stopIDs []string) 
 	for _, stopID := range stopIDs {
 		entries := len(t.departures[stopID])
 
-		if err := w.string(stopID); err != nil {
+		if err := w.string(string(stopID)); err != nil {
 			return err
 		}
 
@@ -205,7 +205,7 @@ func writeAlignmentPadding(w *writeCounter) error {
 
 // encodeDepartureRows writes the total row count followed by the
 // shared rows array: every stop's departures in stop ID order.
-func (t *Timetable) encodeDepartureRows(w *writeCounter, stopIDs []string) error {
+func (t *Timetable) encodeDepartureRows(w *writeCounter, stopIDs []StopID) error {
 	if err := w.uint64(uint64(t.departureRowCount(stopIDs))); err != nil {
 		return err
 	}
@@ -220,7 +220,7 @@ func (t *Timetable) encodeDepartureRows(w *writeCounter, stopIDs []string) error
 }
 
 // departureRowCount totals the departure rows across the given stops.
-func (t *Timetable) departureRowCount(stopIDs []string) int {
+func (t *Timetable) departureRowCount(stopIDs []StopID) int {
 	total := 0
 
 	for _, stopID := range stopIDs {
@@ -230,7 +230,7 @@ func (t *Timetable) departureRowCount(stopIDs []string) int {
 	return total
 }
 
-func (t *Timetable) encodeStopDepartures(w *writeCounter, stopID string) error {
+func (t *Timetable) encodeStopDepartures(w *writeCounter, stopID StopID) error {
 	for _, departure := range t.departures[stopID] {
 		if err := w.int32(departure.TripIndex); err != nil {
 			return err
@@ -260,8 +260,8 @@ func (t *Timetable) encodeServiceCalendars(w *writeCounter) error {
 
 // encodeServiceCalendar writes one calendar: service ID, start and
 // end dates, and the weekday flags.
-func encodeServiceCalendar(w *writeCounter, serviceID string, calendar serviceCalendar) error {
-	if err := w.string(serviceID); err != nil {
+func encodeServiceCalendar(w *writeCounter, serviceID ServiceID, calendar serviceCalendar) error {
+	if err := w.string(string(serviceID)); err != nil {
 		return err
 	}
 
@@ -299,8 +299,8 @@ func (t *Timetable) encodeCalendarExceptions(w *writeCounter) error {
 
 // encodeServiceExceptions writes one service's exceptions: the
 // service ID, the date count, and each date key with its type.
-func encodeServiceExceptions(w *writeCounter, serviceID string, exceptions map[string]int) error {
-	if err := w.string(serviceID); err != nil {
+func encodeServiceExceptions(w *writeCounter, serviceID ServiceID, exceptions map[string]int) error {
+	if err := w.string(string(serviceID)); err != nil {
 		return err
 	}
 
@@ -324,7 +324,7 @@ func encodeServiceExceptions(w *writeCounter, serviceID string, exceptions map[s
 }
 
 func (t *Timetable) encodeFocusTrips(w *writeCounter) error {
-	return writeCounted(w, t.focusTrips, func(w *writeCounter, _ string, trip *focusTrip) error {
+	return writeCounted(w, t.focusTrips, func(w *writeCounter, _ TripID, trip *focusTrip) error {
 		return encodeFocusTrip(w, trip)
 	})
 }
@@ -354,10 +354,10 @@ var focusTripWriteSteps = []func(*writeCounter, *focusTrip) error{
 // order: trip ID, route, destination, service ID, shape ID.
 func encodeFocusTripFields(w *writeCounter, trip *focusTrip) error {
 	for _, value := range []string{
-		trip.TripID,
+		string(trip.TripID),
 		trip.Route,
 		trip.Destination,
-		trip.ServiceID,
+		string(trip.ServiceID),
 		trip.ShapeID,
 	} {
 		if err := w.string(value); err != nil {
@@ -387,7 +387,7 @@ func encodeFocusTripStops(w *writeCounter, trip *focusTrip) error {
 }
 
 func encodeFocusTripStop(w *writeCounter, stop focusTripStop) error {
-	if err := w.string(stop.StopID); err != nil {
+	if err := w.string(string(stop.StopID)); err != nil {
 		return err
 	}
 

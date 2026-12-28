@@ -8,7 +8,7 @@ import (
 
 func (t *Timetable) loadFocusTrips(
 	reader *zip.Reader,
-	stopNumbers []string,
+	stopNumbers []StopNumber,
 ) error {
 	focusStopIDs := t.focusStopIDSet(stopNumbers)
 	tripIndexes := t.focusTripIndexes(focusStopIDs)
@@ -37,8 +37,8 @@ func (t *Timetable) loadFocusTrips(
 
 // focusStopIDSet resolves stop numbers to the stop IDs the timetable
 // knows, dropping unknown numbers.
-func (t *Timetable) focusStopIDSet(stopNumbers []string) map[string]bool {
-	focusStopIDs := make(map[string]bool, len(stopNumbers))
+func (t *Timetable) focusStopIDSet(stopNumbers []StopNumber) map[StopID]bool {
+	focusStopIDs := make(map[StopID]bool, len(stopNumbers))
 
 	for _, stopNumber := range stopNumbers {
 		if stopID, ok := t.stopIDs[stopNumber]; ok {
@@ -52,11 +52,11 @@ func (t *Timetable) focusStopIDSet(stopNumbers []string) map[string]bool {
 // assembleFocusTrips builds the focus trip for each stop-time entry,
 // skipping trips that do not serve a focus stop.
 func (t *Timetable) assembleFocusTrips(
-	stopsByTrip map[string][]focusTripStop,
+	stopsByTrip map[TripID][]focusTripStop,
 	shapes map[string][]shapePoint,
-	focusStopIDs map[string]bool,
-) map[string]*focusTrip {
-	trips := make(map[string]*focusTrip, len(stopsByTrip))
+	focusStopIDs map[StopID]bool,
+) map[TripID]*focusTrip {
+	trips := make(map[TripID]*focusTrip, len(stopsByTrip))
 
 	for tripID, stops := range stopsByTrip {
 		if trip := t.buildFocusTrip(tripID, stops, shapes, focusStopIDs); trip != nil {
@@ -72,10 +72,10 @@ func (t *Timetable) assembleFocusTrips(
 // stops themselves when the trip has no shape), and the per-stop
 // shape distances. It returns nil when the trip serves no focus stop.
 func (t *Timetable) buildFocusTrip(
-	tripID string,
+	tripID TripID,
 	stops []focusTripStop,
 	shapes map[string][]shapePoint,
-	focusStopIDs map[string]bool,
+	focusStopIDs map[StopID]bool,
 ) *focusTrip {
 	info := t.tripInfos[t.tripIndex[tripID]]
 
@@ -105,7 +105,7 @@ func (t *Timetable) buildFocusTrip(
 
 // focusStopIndex returns the index of the trip's first stop serving
 // a focus stop, or -1 when it serves none.
-func focusStopIndex(stops []focusTripStop, focusStopIDs map[string]bool) int {
+func focusStopIndex(stops []focusTripStop, focusStopIDs map[StopID]bool) int {
 	for i, stop := range stops {
 		if focusStopIDs[stop.StopID] {
 			return i
@@ -116,9 +116,9 @@ func focusStopIndex(stops []focusTripStop, focusStopIDs map[string]bool) int {
 }
 
 func (t *Timetable) focusTripIndexes(
-	focusStopIDs map[string]bool,
-) map[string]int {
-	tripIndexes := make(map[string]int)
+	focusStopIDs map[StopID]bool,
+) map[TripID]int {
+	tripIndexes := make(map[TripID]int)
 
 	for stopID := range focusStopIDs {
 		for _, scheduled := range t.departures[stopID] {
@@ -132,18 +132,18 @@ func (t *Timetable) focusTripIndexes(
 
 func (t *Timetable) loadFocusStopTimes(
 	reader *zip.Reader,
-	tripIndexes map[string]int,
-	focusStopIDs map[string]bool,
-) (map[string][]focusTripStop, error) {
-	stopsByTrip := make(map[string][]focusTripStop, len(tripIndexes))
+	tripIndexes map[TripID]int,
+	focusStopIDs map[StopID]bool,
+) (map[TripID][]focusTripStop, error) {
+	stopsByTrip := make(map[TripID][]focusTripStop, len(tripIndexes))
 
 	err := t.streamCSV(reader, "stop_times.txt", func(record []string, headers map[string]int) error {
-		tripID := field(record, headers, "trip_id")
+		tripID := TripID(field(record, headers, "trip_id"))
 		if _, wanted := tripIndexes[tripID]; !wanted {
 			return nil
 		}
 
-		stopID := field(record, headers, "stop_id")
+		stopID := StopID(field(record, headers, "stop_id"))
 
 		timeValue := field(record, headers, "departure_time")
 		if timeValue == "" {
@@ -190,7 +190,7 @@ func (t *Timetable) loadFocusStopTimes(
 
 func (t *Timetable) loadFocusShapes(
 	reader *zip.Reader,
-	tripIndexes map[string]int,
+	tripIndexes map[TripID]int,
 ) (map[string][]shapePoint, error) {
 	wanted := t.wantedShapeIDs(tripIndexes)
 	if len(wanted) == 0 {
@@ -212,7 +212,7 @@ func (t *Timetable) loadFocusShapes(
 }
 
 // wantedShapeIDs collects the non-empty shape IDs of the given trips.
-func (t *Timetable) wantedShapeIDs(tripIndexes map[string]int) map[string]bool {
+func (t *Timetable) wantedShapeIDs(tripIndexes map[TripID]int) map[string]bool {
 	wanted := make(map[string]bool)
 
 	for _, index := range tripIndexes {

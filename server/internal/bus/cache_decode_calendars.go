@@ -24,7 +24,7 @@ func readServiceCalendars(cursor cacheCursor, timetable *Timetable) error {
 			return err
 		}
 
-		timetable.calendars[serviceID] = calendar
+		timetable.calendars[ServiceID(serviceID)] = calendar
 	}
 
 	return nil
@@ -99,8 +99,10 @@ func readServiceExceptions(cursor cacheCursor, timetable *Timetable) error {
 		return err
 	}
 
-	if timetable.exceptions[serviceID] == nil {
-		timetable.exceptions[serviceID] = make(map[string]int)
+	key := ServiceID(serviceID)
+
+	if timetable.exceptions[key] == nil {
+		timetable.exceptions[key] = make(map[string]int)
 	}
 
 	for j := uint32(0); j < entryCount; j++ {
@@ -114,7 +116,7 @@ func readServiceExceptions(cursor cacheCursor, timetable *Timetable) error {
 			return err
 		}
 
-		timetable.exceptions[serviceID][dateKey] = int(exceptionType)
+		timetable.exceptions[key][dateKey] = int(exceptionType)
 	}
 
 	return nil

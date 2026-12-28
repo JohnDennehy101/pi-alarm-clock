@@ -28,7 +28,7 @@ func focusStopDelay(
 ) (time.Duration, bool) {
 	focusStop := trip.Stops[trip.focusIndex]
 
-	expected, ok := updates[focusStop.StopID][trip.TripID]
+	expected, ok := updates[string(focusStop.StopID)][string(trip.TripID)]
 	if !ok {
 		return 0, false
 	}
@@ -43,18 +43,18 @@ func anyStopDelay(
 	serviceDate time.Time,
 	updates map[string]map[string]time.Time,
 ) (time.Duration, bool) {
-	stopDurations := make(map[string]time.Duration, len(trip.Stops))
+	stopDurations := make(map[StopID]time.Duration, len(trip.Stops))
 	for _, stop := range trip.Stops {
 		stopDurations[stop.StopID] = stop.Duration
 	}
 
 	for stopID, byTrip := range updates {
-		expected, ok := byTrip[trip.TripID]
+		expected, ok := byTrip[string(trip.TripID)]
 		if !ok {
 			continue
 		}
 
-		duration, ok := stopDurations[stopID]
+		duration, ok := stopDurations[StopID(stopID)]
 		if !ok {
 			continue
 		}

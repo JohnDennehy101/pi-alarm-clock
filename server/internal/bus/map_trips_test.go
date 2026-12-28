@@ -80,7 +80,7 @@ func TestTripDelayAtFocusStop(t *testing.T) {
 
 	updates := map[string]map[string]time.Time{
 		"s2": {
-			trip.TripID: serviceDate.Add(24 * time.Minute),
+			string(trip.TripID): serviceDate.Add(24 * time.Minute),
 		},
 	}
 

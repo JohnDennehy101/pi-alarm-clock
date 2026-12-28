@@ -37,7 +37,7 @@ func loadBusTimetable(
 		string(datasetPath),
 		filepath.Join(dataDir, "bus", "timetable.cache"),
 		location,
-		focusStopNumber,
+		bus.StopNumber(focusStopNumber),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("loading bus timetable: %w", err)

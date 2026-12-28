@@ -138,16 +138,26 @@ func readCounted[T any](cursor cacheCursor, readOne func(cacheCursor) (T, error)
 	return items, nil
 }
 
-func stringSlicesEqual(a, b []string) bool {
+func stringSlicesEqual[A ~string, B ~string](a []A, b []B) bool {
 	if len(a) != len(b) {
 		return false
 	}
 
 	for i := range a {
-		if a[i] != b[i] {
+		if string(a[i]) != string(b[i]) {
 			return false
 		}
 	}
 
 	return true
+}
+
+// stringsOf converts named string values to plain strings.
+func stringsOf[T ~string](values []T) []string {
+	out := make([]string, len(values))
+	for i, value := range values {
+		out[i] = string(value)
+	}
+
+	return out
 }

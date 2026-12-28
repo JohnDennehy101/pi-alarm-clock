@@ -12,7 +12,7 @@ const (
 )
 
 func (t *Timetable) MapTrips(
-	stopNumber string,
+	stopNumber StopNumber,
 	now time.Time,
 	windowMinutes int,
 	updates map[string]map[string]time.Time,
@@ -46,7 +46,7 @@ func (t *Timetable) MapTrips(
 // anchor the service-date scan on, the lookahead window, and the
 // realtime updates.
 type mapTripQuery struct {
-	stopID  string
+	stopID  StopID
 	now     time.Time
 	today   time.Time
 	window  time.Duration
@@ -55,7 +55,7 @@ type mapTripQuery struct {
 
 // newMapTripQuery resolves and validates the MapTrips inputs.
 func (t *Timetable) newMapTripQuery(
-	stopNumber string,
+	stopNumber StopNumber,
 	now time.Time,
 	windowMinutes int,
 	updates map[string]map[string]time.Time,
@@ -124,7 +124,7 @@ func (t *Timetable) mapTripAt(
 	snapshot := snapshotTripAt(trip, query.now.Sub(serviceDate)-delay)
 
 	return MapTrip{
-		TripID:      trip.TripID,
+		TripID:      string(trip.TripID),
 		Route:       trip.Route,
 		Destination: trip.Destination,
 		ShapeID:     trip.ShapeID,
@@ -202,7 +202,7 @@ func snapshotTripAt(trip *focusTrip, offset time.Duration) tripSnapshot {
 	}
 }
 
-func (t *Timetable) StopPosition(stopNumber string) (MapCoordinate, error) {
+func (t *Timetable) StopPosition(stopNumber StopNumber) (MapCoordinate, error) {
 	stopID, err := t.stopID(stopNumber)
 	if err != nil {
 		return MapCoordinate{}, err

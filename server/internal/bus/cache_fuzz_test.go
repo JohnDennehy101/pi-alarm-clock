@@ -17,7 +17,7 @@ func FuzzDecodeCache(f *testing.F) {
 		f.Fatalf("load location: %v", err)
 	}
 	sum := [32]byte{1, 2, 3}
-	focus := []string{"000001"}
+	focus := []StopNumber{"000001"}
 
 	// Seed with a valid encoded cache so the fuzzer starts from
 	// realistic input.
@@ -65,7 +65,7 @@ func FuzzDecodeCacheValidPrefix(f *testing.F) {
 		f.Fatalf("load location: %v", err)
 	}
 	sum := [32]byte{1, 2, 3}
-	focus := []string{"000001"}
+	focus := []StopNumber{"000001"}
 
 	timetable, err := NewTimetable(
 		filepath.Join("testdata", "gtfs.zip"),
@@ -126,7 +126,7 @@ func FuzzReadStringSlice(f *testing.F) {
 // The golden file is stored in testdata/ and serves as a regression
 // guard against unintended codec changes.
 func TestCacheGoldenRoundTrip(t *testing.T) {
-	focus := []string{"000001"}
+	focus := []StopNumber{"000001"}
 	sum := [32]byte{0xaa, 0xbb, 0xcc}
 	loc := testLocation(t)
 
@@ -204,7 +204,7 @@ func TestCacheGoldenDecodeOnly(t *testing.T) {
 	}
 
 	sum := [32]byte{0xaa, 0xbb, 0xcc}
-	focus := []string{"000001"}
+	focus := []StopNumber{"000001"}
 	loc := testLocation(t)
 
 	timetable, err := decodeCacheFromBytesForTest(golden, sum, loc, focus)

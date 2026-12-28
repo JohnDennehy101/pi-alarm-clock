@@ -32,7 +32,7 @@ func OpenTimetable(
 	zipPath string,
 	cachePath string,
 	location *time.Location,
-	focusStopNumbers ...string,
+	focusStopNumbers ...StopNumber,
 ) (*Timetable, error) {
 	sum, sumErr := GTFSChecksum(zipPath)
 
@@ -65,7 +65,7 @@ func OpenTimetable(
 func (t *Timetable) WriteCache(
 	path string,
 	gtfsSum [32]byte,
-	focusStopNumbers []string,
+	focusStopNumbers []StopNumber,
 ) error {
 	tmpPath := path + ".tmp"
 

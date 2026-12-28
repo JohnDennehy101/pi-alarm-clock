@@ -29,16 +29,16 @@ type BoardRenderer interface {
 // BoardTimetable is the consumer-owned port for bus timetable data.
 // The bus.Timetable infrastructure adapter implements this.
 type BoardTimetable interface {
-	MapTrips(stopNumber string, now time.Time, windowMinutes int, updates map[string]map[string]time.Time) ([]bus.MapTrip, error)
-	StopPosition(stopNumber string) (bus.MapCoordinate, error)
-	GetDepartures(stopNumber string, now time.Time, limit int) ([]bus.Departure, error)
+	MapTrips(stopNumber bus.StopNumber, now time.Time, windowMinutes int, updates map[string]map[string]time.Time) ([]bus.MapTrip, error)
+	StopPosition(stopNumber bus.StopNumber) (bus.MapCoordinate, error)
+	GetDepartures(stopNumber bus.StopNumber, now time.Time, limit int) ([]bus.Departure, error)
 }
 
 // BoardRealtime is the consumer-owned port for realtime bus updates.
 // The bus.RealtimeService infrastructure adapter implements this.
 type BoardRealtime interface {
 	Updates() map[string]map[string]time.Time
-	Refresh(ctx context.Context, stopNumber string) error
+	Refresh(ctx context.Context, stopNumber bus.StopNumber) error
 	Enrich(scheduled []bus.Departure) []bus.Departure
 }
 
