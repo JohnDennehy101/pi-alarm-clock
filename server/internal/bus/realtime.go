@@ -150,7 +150,7 @@ func appendRealtimeStopTimeUpdate(
 		return err
 	}
 
-	if skipped || tripID == "" || stopID == "" || at.IsZero() {
+	if unusableStopTimeUpdate(skipped, tripID, stopID, at) {
 		return nil
 	}
 
@@ -161,6 +161,13 @@ func appendRealtimeStopTimeUpdate(
 	})
 
 	return nil
+}
+
+// unusableStopTimeUpdate reports whether a parsed StopTimeUpdate
+// carries nothing worth recording: a SKIPPED schedule relationship,
+// or a missing trip ID, stop ID, or event time.
+func unusableStopTimeUpdate(skipped bool, tripID, stopID string, at time.Time) bool {
+	return skipped || tripID == "" || stopID == "" || at.IsZero()
 }
 
 func parseRealtimeStopTimeUpdate(data []byte) (string, time.Time, bool, error) {
