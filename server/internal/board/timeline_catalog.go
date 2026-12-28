@@ -839,6 +839,17 @@ func (c *TimelineCatalog) ResolveForCast(
 		return nil, err
 	}
 
+	return c.buildForCast(entries, intro, introDuration)
+}
+
+// buildForCast builds a timeline from order entries and an intro
+// expression, rescaling the resolved intro steps so the intro totals
+// introDuration when one is set.
+func (c *TimelineCatalog) buildForCast(
+	entries []viewEntry,
+	intro string,
+	introDuration *time.Duration,
+) (*Timeline, error) {
 	introEntries, err := c.introFromExpression(intro)
 	if err != nil {
 		return nil, fmt.Errorf("board intro %q: %w", intro, err)

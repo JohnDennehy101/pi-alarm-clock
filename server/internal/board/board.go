@@ -408,6 +408,22 @@ func (b *BoardService) ResolvePresetTimelineForCast(
 	store := b.presets
 	b.mu.Unlock()
 
+	entries, err := loadPresetEntries(store, preset)
+	if err != nil {
+		return nil, err
+	}
+
+	if catalog == nil {
+		catalog = DefaultTimelineCatalog()
+	}
+
+	return catalog.buildForCast(entries, intro, introDuration)
+}
+
+// loadPresetEntries resolves a preset reference to its composition
+// entries: the name is normalized, the row read from the store, and the
+// stored composition parsed.
+func loadPresetEntries(store BoardPresetStore, preset string) ([]viewEntry, error) {
 	normalizedName, err := normalizePresetName(strings.TrimSpace(preset))
 	if err != nil {
 		return nil, err
@@ -422,32 +438,12 @@ func (b *BoardService) ResolvePresetTimelineForCast(
 		return nil, err
 	}
 
-	if catalog == nil {
-		catalog = DefaultTimelineCatalog()
-	}
-
 	entries, err := entriesFromStrings(strings.Split(row.Composition, ","))
 	if err != nil {
 		return nil, fmt.Errorf("preset %q: parsing composition: %w", row.Name, err)
 	}
 
-	introEntries, err := catalog.introFromExpression(intro)
-	if err != nil {
-		return nil, fmt.Errorf("board intro %q: %w", intro, err)
-	}
-
-	timeline, err := catalog.build(entries, introEntries)
-	if err != nil {
-		return nil, err
-	}
-
-	if introDuration != nil {
-		if err := timeline.scaleIntroToDuration(*introDuration); err != nil {
-			return nil, err
-		}
-	}
-
-	return timeline, nil
+	return entries, nil
 }
 
 func (b *BoardService) SetRenderer(renderer BoardRenderer) {
