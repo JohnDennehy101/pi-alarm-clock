@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 )
 
 // videoTmpInFlightWindow bounds how recent a clip's .tmp file may be to
@@ -186,7 +188,7 @@ type videoEncodePlan struct {
 	// renderer draws each frame; calendarID and preview select the day
 	// content the frames show.
 	renderer   BoardRenderer
-	calendarID string
+	calendarID calendar.CalendarID
 	preview    bool
 }
 
@@ -265,7 +267,7 @@ func (b *BoardService) planVideoEncode(
 // and never fail the encode.
 func (b *BoardService) resolveVideoDayContent(
 	ctx context.Context,
-	calendarID string,
+	calendarID calendar.CalendarID,
 	stepStart time.Time,
 	preview bool,
 ) {

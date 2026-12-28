@@ -176,7 +176,7 @@ func TestCalendarPinnedEntryWins(t *testing.T) {
 
 	now := time.Date(2025, 12, 7, 7, 0, 0, 0, time.UTC)
 
-	content, err := service.DayContent(context.Background(), calendar.ID, now)
+	content, err := service.DayContent(context.Background(), calpkg.CalendarID(calendar.ID), now)
 	if err != nil {
 		t.Fatalf("day content: %v", err)
 	}
@@ -195,7 +195,7 @@ func TestCalendarPinnedEntryWins(t *testing.T) {
 
 	wordsOnly, err := service.DayContent(
 		context.Background(),
-		calendar.ID,
+		calpkg.CalendarID(calendar.ID),
 		time.Date(2025, 12, 8, 7, 0, 0, 0, time.UTC),
 	)
 	if err != nil {
@@ -227,7 +227,7 @@ func TestCalendarDrawnAssignmentRecordedOnce(t *testing.T) {
 
 	now := time.Date(2025, 12, 3, 7, 0, 0, 0, time.UTC)
 
-	content, err := service.DayContent(context.Background(), calendar.ID, now)
+	content, err := service.DayContent(context.Background(), calpkg.CalendarID(calendar.ID), now)
 	if err != nil {
 		t.Fatalf("day content: %v", err)
 	}
@@ -252,7 +252,7 @@ func TestCalendarDrawnAssignmentRecordedOnce(t *testing.T) {
 		calpkg.NewContentPort(db.MediaRepository),
 	)
 
-	again, err := reread.DayContent(context.Background(), calendar.ID, now)
+	again, err := reread.DayContent(context.Background(), calpkg.CalendarID(calendar.ID), now)
 	if err != nil {
 		t.Fatalf("re-read day content: %v", err)
 	}
@@ -293,7 +293,7 @@ func TestCalendarTransientDrawRecordsNothing(t *testing.T) {
 
 	now := time.Date(2025, 12, 3, 7, 0, 0, 0, time.UTC)
 
-	transient, err := service.DayContentTransient(calendar.ID, now)
+	transient, err := service.DayContentTransient(calpkg.CalendarID(calendar.ID), now)
 	if err != nil {
 		t.Fatalf("transient day content: %v", err)
 	}
@@ -302,7 +302,7 @@ func TestCalendarTransientDrawRecordsNothing(t *testing.T) {
 		t.Fatal("expected content with an image on the transiently drawn day")
 	}
 
-	again, err := service.DayContentTransient(calendar.ID, now)
+	again, err := service.DayContentTransient(calpkg.CalendarID(calendar.ID), now)
 	if err != nil {
 		t.Fatalf("second transient day content: %v", err)
 	}
@@ -311,12 +311,12 @@ func TestCalendarTransientDrawRecordsNothing(t *testing.T) {
 		t.Fatal("repeated transient reads resolved different choices")
 	}
 
-	wouldDraw, err := service.WouldDraw(calendar.ID, "2025-12-03")
+	wouldDraw, err := service.WouldDraw(calpkg.CalendarID(calendar.ID), "2025-12-03")
 	if err != nil {
 		t.Fatalf("would draw: %v", err)
 	}
 
-	if wouldDraw != a.ID && wouldDraw != b.ID {
+	if wouldDraw != calpkg.MediaID(a.ID) && wouldDraw != calpkg.MediaID(b.ID) {
 		t.Fatalf("would draw = %q, want a pool item", wouldDraw)
 	}
 
@@ -329,7 +329,7 @@ func TestCalendarTransientDrawRecordsNothing(t *testing.T) {
 		t.Fatalf("assignments = %+v, want none: the transient draw must not record", assignments)
 	}
 
-	recorded, err := service.DayContent(context.Background(), calendar.ID, now)
+	recorded, err := service.DayContent(context.Background(), calpkg.CalendarID(calendar.ID), now)
 	if err != nil {
 		t.Fatalf("recording day content: %v", err)
 	}
@@ -343,7 +343,7 @@ func TestCalendarTransientDrawRecordsNothing(t *testing.T) {
 		t.Fatalf("listing assignments after the recording draw: %v", err)
 	}
 
-	if len(assignments) != 1 || assignments[0].Date != "2025-12-03" || assignments[0].MediaID != wouldDraw {
+	if len(assignments) != 1 || assignments[0].Date != "2025-12-03" || assignments[0].MediaID != string(wouldDraw) {
 		t.Fatalf(
 			"assignments = %+v, want the one draw the transient reads answered",
 			assignments,
@@ -381,12 +381,12 @@ func TestCalendarWouldDrawGating(t *testing.T) {
 		t.Fatalf("recording assignment: %v", err)
 	}
 
-	unassigned, err := service.WouldDraw(calendar.ID, "2025-12-07")
+	unassigned, err := service.WouldDraw(calpkg.CalendarID(calendar.ID), "2025-12-07")
 	if err != nil {
 		t.Fatalf("unassigned day: %v", err)
 	}
 
-	if unassigned != a.ID && unassigned != c.ID {
+	if unassigned != calpkg.MediaID(a.ID) && unassigned != calpkg.MediaID(c.ID) {
 		t.Fatalf("unassigned would draw = %q, want the unused pool item", unassigned)
 	}
 
@@ -399,7 +399,7 @@ func TestCalendarWouldDrawGating(t *testing.T) {
 		{"before the range", "2025-11-30"},
 		{"after the range", "2025-12-25"},
 	} {
-		got, err := service.WouldDraw(calendar.ID, test.date)
+		got, err := service.WouldDraw(calpkg.CalendarID(calendar.ID), calpkg.CalendarDate(test.date))
 		if err != nil {
 			t.Fatalf("%s: %v", test.name, err)
 		}
@@ -426,7 +426,7 @@ func TestCalendarDrawsNeverRepeat(t *testing.T) {
 	for day := 1; day <= 3; day++ {
 		now := time.Date(2025, 12, day, 7, 0, 0, 0, time.UTC)
 
-		if _, err := service.DayContent(context.Background(), calendar.ID, now); err != nil {
+		if _, err := service.DayContent(context.Background(), calpkg.CalendarID(calendar.ID), now); err != nil {
 			t.Fatalf("day %d: %v", day, err)
 		}
 	}
@@ -459,7 +459,7 @@ func TestCalendarPoolExhaustedResolvesWithoutContent(t *testing.T) {
 
 	first, err := service.DayContent(
 		context.Background(),
-		calendar.ID,
+		calpkg.CalendarID(calendar.ID),
 		time.Date(2025, 12, 1, 7, 0, 0, 0, time.UTC),
 	)
 	if err != nil {
@@ -472,7 +472,7 @@ func TestCalendarPoolExhaustedResolvesWithoutContent(t *testing.T) {
 
 	second, err := service.DayContent(
 		context.Background(),
-		calendar.ID,
+		calpkg.CalendarID(calendar.ID),
 		time.Date(2025, 12, 2, 7, 0, 0, 0, time.UTC),
 	)
 	if err != nil {
@@ -498,7 +498,7 @@ func TestCalendarOutsideRangeResolvesWithoutContent(t *testing.T) {
 	}
 
 	for _, now := range tests {
-		content, err := service.DayContent(context.Background(), calendar.ID, now)
+		content, err := service.DayContent(context.Background(), calpkg.CalendarID(calendar.ID), now)
 		if err != nil {
 			t.Fatalf("day content %s: %v", now, err)
 		}
@@ -536,7 +536,7 @@ func TestCalendarDayContentResolvesAgainstAddressedCalendar(t *testing.T) {
 
 	december := time.Date(2025, 12, 7, 7, 0, 0, 0, time.UTC)
 
-	content, err := service.DayContent(context.Background(), north.ID, december)
+	content, err := service.DayContent(context.Background(), calpkg.CalendarID(north.ID), december)
 	if err != nil {
 		t.Fatalf("north day content: %v", err)
 	}
@@ -546,7 +546,7 @@ func TestCalendarDayContentResolvesAgainstAddressedCalendar(t *testing.T) {
 	}
 
 	// The same December date falls outside South's range.
-	content, err = service.DayContent(context.Background(), south.ID, december)
+	content, err = service.DayContent(context.Background(), calpkg.CalendarID(south.ID), december)
 	if err != nil {
 		t.Fatalf("south day content: %v", err)
 	}
@@ -557,7 +557,7 @@ func TestCalendarDayContentResolvesAgainstAddressedCalendar(t *testing.T) {
 
 	january := time.Date(2026, 1, 15, 7, 0, 0, 0, time.UTC)
 
-	content, err = service.DayContent(context.Background(), south.ID, january)
+	content, err = service.DayContent(context.Background(), calpkg.CalendarID(south.ID), january)
 	if err != nil {
 		t.Fatalf("south january content: %v", err)
 	}
@@ -595,7 +595,7 @@ func TestCalendarNormalisesImages(t *testing.T) {
 
 	now := time.Date(2025, 12, 9, 7, 0, 0, 0, time.UTC)
 
-	content, err := service.DayContent(context.Background(), calendar.ID, now)
+	content, err := service.DayContent(context.Background(), calpkg.CalendarID(calendar.ID), now)
 	if err != nil {
 		t.Fatalf("day content: %v", err)
 	}
@@ -627,7 +627,7 @@ func TestCalendarNormalisationLetterboxesPortraitImages(t *testing.T) {
 
 	now := time.Date(2025, 12, 9, 7, 0, 0, 0, time.UTC)
 
-	content, err := service.DayContent(context.Background(), calendar.ID, now)
+	content, err := service.DayContent(context.Background(), calpkg.CalendarID(calendar.ID), now)
 	if err != nil {
 		t.Fatalf("day content: %v", err)
 	}
@@ -704,7 +704,7 @@ func TestCalendarGridDoorsInsideCalendarRange(t *testing.T) {
 
 	november := time.Date(2026, 11, 30, 7, 0, 0, 0, time.UTC)
 
-	content, err := service.DayContent(context.Background(), calendar.ID, november)
+	content, err := service.DayContent(context.Background(), calpkg.CalendarID(calendar.ID), november)
 	if err != nil {
 		t.Fatalf("november day content: %v", err)
 	}
@@ -713,7 +713,7 @@ func TestCalendarGridDoorsInsideCalendarRange(t *testing.T) {
 		t.Fatal("expected content inside the calendar's range")
 	}
 
-	if grid := service.GridData(calendar.ID, november); grid.Style != display.CalendarGridDoors {
+	if grid := service.GridData(calpkg.CalendarID(calendar.ID), november); grid.Style != display.CalendarGridDoors {
 		t.Fatalf("november grid style = %v, want doors inside the range", grid.Style)
 	}
 }

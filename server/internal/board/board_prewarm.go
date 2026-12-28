@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/scheduler"
 )
@@ -127,7 +128,7 @@ func (p *BoardPrewarmer) prewarmOccurrences(
 			Order:         a.Chromecast.BoardTimeline,
 			Intro:         a.Chromecast.BoardIntro,
 			IntroDuration: boardIntroDuration(a.Chromecast),
-			CalendarID:    a.Chromecast.CalendarID,
+			CalendarID:    calendar.CalendarID(a.Chromecast.CalendarID),
 		})
 
 		next, ok := scheduler.NextOccurrence(
@@ -152,7 +153,7 @@ type PrewarmRequest struct {
 	Order         string
 	Intro         string
 	IntroDuration *time.Duration
-	CalendarID    string
+	CalendarID    calendar.CalendarID
 }
 
 // PrewarmAlarmBoard warms one upcoming alarm board session. The
@@ -207,7 +208,7 @@ func (b *BoardService) prewarmTimelineCycle(
 	ctx context.Context,
 	start time.Time,
 	timeline *Timeline,
-	calendarID string,
+	calendarID calendar.CalendarID,
 ) {
 	PrewarmVideoSlots(ctx, b, VideoCycle{
 		SessionStart: start,
@@ -224,7 +225,7 @@ func (b *BoardService) prewarmTimelineCycle(
 type VideoCycle struct {
 	SessionStart time.Time
 	Timeline     *Timeline
-	CalendarID   string
+	CalendarID   calendar.CalendarID
 }
 
 // PrewarmVideoSlots walks one full timeline cycle and kicks off a

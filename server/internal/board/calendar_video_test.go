@@ -280,7 +280,7 @@ func keyRequest(timeline *Timeline, calendarID string, at time.Time, preview boo
 		Timeline:     timeline,
 		SessionStart: at,
 		RenderTime:   at,
-		CalendarID:   calendarID,
+		CalendarID:   calendar.CalendarID(calendarID),
 		Preview:      preview,
 	}
 }
@@ -496,9 +496,9 @@ func TestVideoCacheKeySeparatesCalendars(t *testing.T) {
 	north := createCalendar(t, db, "North", "2025-12-01", "2025-12-24", nil)
 	south := createCalendar(t, db, "South", "2025-12-01", "2025-12-24", nil)
 
-	for _, calendar := range []database.Calendar{north, south} {
+	for _, cal := range []database.Calendar{north, south} {
 		if err := db.CalendarRepository.SetEntry(
-			calendar.ID, "2025-12-07", "", "same entry",
+			cal.ID, "2025-12-07", "", "same entry",
 		); err != nil {
 			t.Fatalf("pinning entry: %v", err)
 		}
@@ -702,7 +702,7 @@ func previewTimeline(t *testing.T, board *BoardService) *Timeline {
 }
 
 func TestRenderPreviewVideoRecordsNoAssignment(t *testing.T) {
-	board, db, _, calendar := contentVideoBoardService(t)
+	board, db, _, cal := contentVideoBoardService(t)
 
 	// 2026-12-14 sits inside the calendar's range with no entry and no
 	// assignment: the transient draw resolves the content, but the
@@ -710,7 +710,7 @@ func TestRenderPreviewVideoRecordsNoAssignment(t *testing.T) {
 	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
 	url, err := board.RenderPreviewVideo(
-		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+		context.Background(), calendar.CalendarID(cal.ID), display.PanelCalendarReveal, at,
 	)
 	if err != nil {
 		t.Fatalf("preview render: %v", err)
@@ -724,7 +724,7 @@ func TestRenderPreviewVideoRecordsNoAssignment(t *testing.T) {
 		t.Fatalf("encodes = %d, want 1", encoder.invocations())
 	}
 
-	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	assignments, err := db.CalendarRepository.ListAssignments(cal.ID)
 	if err != nil {
 		t.Fatalf("listing assignments: %v", err)
 	}
@@ -735,20 +735,20 @@ func TestRenderPreviewVideoRecordsNoAssignment(t *testing.T) {
 }
 
 func TestPreviewClipKeysStayInTheirOwnNamespace(t *testing.T) {
-	board, _, _, calendar := contentVideoBoardService(t)
+	board, _, _, cal := contentVideoBoardService(t)
 
 	timeline := previewTimeline(t, board)
 	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
 	castKey, err := board.videoCacheKeyForRequest(
-		context.Background(), keyRequest(timeline, calendar.ID, at, false),
+		context.Background(), keyRequest(timeline, cal.ID, at, false),
 	)
 	if err != nil {
 		t.Fatalf("cast key: %v", err)
 	}
 
 	previewKey, err := board.videoCacheKeyForRequest(
-		context.Background(), keyRequest(timeline, calendar.ID, at, true),
+		context.Background(), keyRequest(timeline, cal.ID, at, true),
 	)
 	if err != nil {
 		t.Fatalf("preview key: %v", err)
@@ -765,7 +765,7 @@ func TestPreviewClipKeysStayInTheirOwnNamespace(t *testing.T) {
 	// The key carries the workbench render's moment: a preview for
 	// another moment is a different clip.
 	previewLater, err := board.videoCacheKeyForRequest(
-		context.Background(), keyRequest(timeline, calendar.ID, at.Add(time.Hour), true),
+		context.Background(), keyRequest(timeline, cal.ID, at.Add(time.Hour), true),
 	)
 	if err != nil {
 		t.Fatalf("later preview key: %v", err)
@@ -777,13 +777,13 @@ func TestPreviewClipKeysStayInTheirOwnNamespace(t *testing.T) {
 }
 
 func TestAlarmCastEncodesItsOwnClipAfterPreview(t *testing.T) {
-	board, _, _, calendar := contentVideoBoardService(t)
+	board, _, _, cal := contentVideoBoardService(t)
 
 	timeline := previewTimeline(t, board)
 	start := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
 	previewURL, err := board.RenderPreviewVideo(
-		context.Background(), calendar.ID, display.PanelCalendarReveal, start,
+		context.Background(), calendar.CalendarID(cal.ID), display.PanelCalendarReveal, start,
 	)
 	if err != nil {
 		t.Fatalf("preview render: %v", err)
@@ -795,7 +795,7 @@ func TestAlarmCastEncodesItsOwnClipAfterPreview(t *testing.T) {
 		SessionStart: start,
 		RenderTime:   start,
 		Timeline:     timeline,
-		CalendarID:   calendar.ID,
+		CalendarID:   calendar.CalendarID(cal.ID),
 	})
 	if err != nil {
 		t.Fatalf("cast render: %v", err)
@@ -835,14 +835,14 @@ func (g *gatedStoryboardEncoder) Encode(
 }
 
 func TestStartPreviewVideoRenderEncodesInBackground(t *testing.T) {
-	board, db, _, calendar := contentVideoBoardService(t)
+	board, db, _, cal := contentVideoBoardService(t)
 
 	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
 	// The answer comes back without waiting for the encode: the status
 	// reports the clip as encoding the moment the call returns.
 	status, err := board.StartPreviewVideoRender(
-		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+		context.Background(), calendar.CalendarID(cal.ID), display.PanelCalendarReveal, at,
 	)
 	if err != nil {
 		t.Fatalf("start preview render: %v", err)
@@ -860,7 +860,7 @@ func TestStartPreviewVideoRenderEncodesInBackground(t *testing.T) {
 	waitForInvocations(t, encoder, 1)
 
 	// The background encode lands the clip in the cache.
-	final, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	final, err := board.VideoPreviewStatus(calendar.CalendarID(cal.ID), display.PanelCalendarReveal, at)
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
@@ -869,7 +869,7 @@ func TestStartPreviewVideoRenderEncodesInBackground(t *testing.T) {
 		t.Fatalf("status = %+v, want ready after the background encode", final)
 	}
 
-	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	assignments, err := db.CalendarRepository.ListAssignments(cal.ID)
 	if err != nil {
 		t.Fatalf("listing assignments: %v", err)
 	}
@@ -880,7 +880,7 @@ func TestStartPreviewVideoRenderEncodesInBackground(t *testing.T) {
 }
 
 func TestSecondPreviewRenderTriggerJoinsTheInFlightEncode(t *testing.T) {
-	board, _, _, calendar := contentVideoBoardService(t)
+	board, _, _, cal := contentVideoBoardService(t)
 
 	gated := &gatedStoryboardEncoder{
 		entered: make(chan struct{}),
@@ -891,7 +891,7 @@ func TestSecondPreviewRenderTriggerJoinsTheInFlightEncode(t *testing.T) {
 	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
 	first, err := board.StartPreviewVideoRender(
-		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+		context.Background(), calendar.CalendarID(cal.ID), display.PanelCalendarReveal, at,
 	)
 	if err != nil {
 		t.Fatalf("first trigger: %v", err)
@@ -907,7 +907,7 @@ func TestSecondPreviewRenderTriggerJoinsTheInFlightEncode(t *testing.T) {
 	// so the second trigger answers the encoding status instead of
 	// double-encoding.
 	second, err := board.StartPreviewVideoRender(
-		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+		context.Background(), calendar.CalendarID(cal.ID), display.PanelCalendarReveal, at,
 	)
 	if err != nil {
 		t.Fatalf("second trigger: %v", err)
@@ -929,7 +929,7 @@ func TestSecondPreviewRenderTriggerJoinsTheInFlightEncode(t *testing.T) {
 }
 
 func TestVideoPreviewStatusAnswersCachedAlarmCastClip(t *testing.T) {
-	board, _, _, calendar := contentVideoBoardService(t)
+	board, _, _, cal := contentVideoBoardService(t)
 
 	timeline := previewTimeline(t, board)
 	start := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
@@ -942,13 +942,13 @@ func TestVideoPreviewStatusAnswersCachedAlarmCastClip(t *testing.T) {
 		SessionStart: start,
 		RenderTime:   start,
 		Timeline:     timeline,
-		CalendarID:   calendar.ID,
+		CalendarID:   calendar.CalendarID(cal.ID),
 	})
 	if err != nil {
 		t.Fatalf("cast render: %v", err)
 	}
 
-	status, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, start)
+	status, err := board.VideoPreviewStatus(calendar.CalendarID(cal.ID), display.PanelCalendarReveal, start)
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
@@ -978,7 +978,7 @@ func TestVideoPreviewStatusAnswersCachedAlarmCastClip(t *testing.T) {
 }
 
 func TestVideoPreviewStatusReportsEncodingFromInFlightSet(t *testing.T) {
-	board, _, _, calendar := contentVideoBoardService(t)
+	board, _, _, cal := contentVideoBoardService(t)
 
 	gated := &gatedStoryboardEncoder{
 		entered: make(chan struct{}),
@@ -989,7 +989,7 @@ func TestVideoPreviewStatusReportsEncodingFromInFlightSet(t *testing.T) {
 	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
 	if _, err := board.StartPreviewVideoRender(
-		context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+		context.Background(), calendar.CalendarID(cal.ID), display.PanelCalendarReveal, at,
 	); err != nil {
 		t.Fatalf("start preview render: %v", err)
 	}
@@ -998,7 +998,7 @@ func TestVideoPreviewStatusReportsEncodingFromInFlightSet(t *testing.T) {
 
 	// The encode is claimed in the single-flight set but has written no
 	// cache file yet: the status reports encoding from the in-memory set.
-	status, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	status, err := board.VideoPreviewStatus(calendar.CalendarID(cal.ID), display.PanelCalendarReveal, at)
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
@@ -1011,14 +1011,14 @@ func TestVideoPreviewStatusReportsEncodingFromInFlightSet(t *testing.T) {
 }
 
 func TestVideoPreviewStatusReportsFailedEncode(t *testing.T) {
-	board, _, _, calendar := contentVideoBoardService(t)
+	board, _, _, cal := contentVideoBoardService(t)
 	board.video.encoder = failingEncoder{}
 
 	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
 	render := func() {
 		if _, err := board.RenderPreviewVideo(
-			context.Background(), calendar.ID, display.PanelCalendarReveal, at,
+			context.Background(), calendar.CalendarID(cal.ID), display.PanelCalendarReveal, at,
 		); err == nil {
 			t.Fatal("expected the failing encoder to error")
 		}
@@ -1026,7 +1026,7 @@ func TestVideoPreviewStatusReportsFailedEncode(t *testing.T) {
 
 	render()
 
-	status, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	status, err := board.VideoPreviewStatus(calendar.CalendarID(cal.ID), display.PanelCalendarReveal, at)
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
@@ -1039,7 +1039,7 @@ func TestVideoPreviewStatusReportsFailedEncode(t *testing.T) {
 	// unavailable rather than a failed clip that will never appear.
 	render()
 
-	status, err = board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	status, err = board.VideoPreviewStatus(calendar.CalendarID(cal.ID), display.PanelCalendarReveal, at)
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
@@ -1050,14 +1050,14 @@ func TestVideoPreviewStatusReportsFailedEncode(t *testing.T) {
 }
 
 func TestPreviewRenderEncodeOutlivesItsRequest(t *testing.T) {
-	board, _, _, calendar := contentVideoBoardService(t)
+	board, _, _, cal := contentVideoBoardService(t)
 
 	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
 	ctx, cancel := context.WithCancel(context.Background())
 
 	if _, err := board.StartPreviewVideoRender(
-		ctx, calendar.ID, display.PanelCalendarReveal, at,
+		ctx, calendar.CalendarID(cal.ID), display.PanelCalendarReveal, at,
 	); err != nil {
 		t.Fatalf("start preview render: %v", err)
 	}
@@ -1069,7 +1069,7 @@ func TestPreviewRenderEncodeOutlivesItsRequest(t *testing.T) {
 	encoder := board.video.encoder.(*fakeStoryboardEncoder)
 	waitForInvocations(t, encoder, 1)
 
-	status, err := board.VideoPreviewStatus(calendar.ID, display.PanelCalendarReveal, at)
+	status, err := board.VideoPreviewStatus(calendar.CalendarID(cal.ID), display.PanelCalendarReveal, at)
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}

@@ -51,17 +51,17 @@ type MediaLibrary interface {
 // handlers call. *calendar.Service satisfies this port in production.
 type CalendarService interface {
 	List() ([]calendar.Calendar, error)
-	Get(id string) (calendar.Calendar, error)
+	Get(id calendar.CalendarID) (calendar.Calendar, error)
 	Create(draft calendar.CalendarDraft) (calendar.Calendar, error)
-	Update(id string, draft calendar.CalendarDraft) (calendar.Calendar, error)
-	Delete(id string) error
-	Pool(calendarID string) ([]string, error)
-	SetEntry(calendarID, date, mediaID, message string) error
-	DeleteEntry(calendarID, date string) error
-	ListAssignments(calendarID string) ([]calendar.Assignment, error)
-	ReplaceAssignments(calendarID string, assignments map[string]string) error
-	RandomAssignments(calendarID string) (map[string]string, error)
-	DayView(calendarID, date string) (*calendar.DayResult, error)
+	Update(id calendar.CalendarID, draft calendar.CalendarDraft) (calendar.Calendar, error)
+	Delete(id calendar.CalendarID) error
+	Pool(calendarID calendar.CalendarID) ([]calendar.MediaID, error)
+	SetEntry(calendarID calendar.CalendarID, date calendar.CalendarDate, mediaID calendar.MediaID, message string) error
+	DeleteEntry(calendarID calendar.CalendarID, date calendar.CalendarDate) error
+	ListAssignments(calendarID calendar.CalendarID) ([]calendar.Assignment, error)
+	ReplaceAssignments(calendarID calendar.CalendarID, assignments map[calendar.CalendarDate]calendar.MediaID) error
+	RandomAssignments(calendarID calendar.CalendarID) (map[calendar.CalendarDate]calendar.MediaID, error)
+	DayView(calendarID calendar.CalendarID, date calendar.CalendarDate) (*calendar.DayResult, error)
 }
 
 // KasaController is the portion of kasaapp.KasaService the kasa
@@ -137,8 +137,8 @@ type BoardController interface {
 	SetTimelineOrder(expr string) error
 	SetTimelineOrderViews(views []string) error
 	SetTimelineIntro(views []string) error
-	StartPreviewVideoRender(ctx context.Context, calendarID string, panel display.Panel, at time.Time) (board.VideoClipStatus, error)
-	VideoPreviewStatus(calendarID string, panel display.Panel, at time.Time) (board.VideoClipStatus, error)
+	StartPreviewVideoRender(ctx context.Context, calendarID calendar.CalendarID, panel display.Panel, at time.Time) (board.VideoClipStatus, error)
+	VideoPreviewStatus(calendarID calendar.CalendarID, panel display.Panel, at time.Time) (board.VideoClipStatus, error)
 }
 
 // Services is the dependency container for the API handlers. The

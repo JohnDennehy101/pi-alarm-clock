@@ -27,9 +27,22 @@ var (
 
 // Calendar types.
 const (
-	TypeAdvent   = "advent"
-	TypeStandard = "standard"
+	TypeAdvent   CalendarType = "advent"
+	TypeStandard CalendarType = "standard"
 )
+
+// CalendarID addresses a stored calendar.
+type CalendarID string
+
+// MediaID addresses a library media item.
+type MediaID string
+
+// CalendarType is a calendar's kind: advent or standard.
+type CalendarType string
+
+// CalendarDate is a calendar day in YYYY-MM-DD form. Dates compare
+// lexically, so range checks read as plain inequalities.
+type CalendarDate string
 
 // Summary counts the content a calendar holds.
 type Summary struct {
@@ -49,20 +62,20 @@ type Alarm struct {
 // value instead of a long argument list.
 type CalendarDraft struct {
 	Name      string
-	Type      string
-	StartDate string
-	EndDate   string
-	Pool      []string
+	Type      CalendarType
+	StartDate CalendarDate
+	EndDate   CalendarDate
+	Pool      []MediaID
 }
 
 // Calendar is a stored calendar with its referencing alarms and content
 // summary.
 type Calendar struct {
-	ID        string
+	ID        CalendarID
 	Name      string
-	Type      string
-	StartDate string
-	EndDate   string
+	Type      CalendarType
+	StartDate CalendarDate
+	EndDate   CalendarDate
 	Alarms    []Alarm
 	Summary   Summary
 }
@@ -70,16 +83,16 @@ type Calendar struct {
 // Entry is a pinned entry for one date. An entry's media link is
 // optional: an entry naming no media item carries only its message.
 type Entry struct {
-	Date     string
-	MediaID  string
+	Date     CalendarDate
+	MediaID  MediaID
 	HasMedia bool
 	Message  string
 }
 
 // Assignment maps one date to a media item.
 type Assignment struct {
-	Date    string
-	MediaID string
+	Date    CalendarDate
+	MediaID MediaID
 }
 
 // DayResolution is the per-calendar input the content resolution derives
@@ -90,9 +103,9 @@ type DayResolution struct {
 	HasEntry      bool
 	Assignment    Assignment
 	HasAssignment bool
-	Pool          []string
+	Pool          []MediaID
 	HasPool       bool
-	Used          map[string]bool
+	Used          map[MediaID]bool
 }
 
 // Repository is the consumer-owned port for calendar storage.
@@ -100,25 +113,25 @@ type DayResolution struct {
 // implement this interface.
 type Repository interface {
 	List() ([]Calendar, error)
-	Get(id string) (Calendar, error)
+	Get(id CalendarID) (Calendar, error)
 	Create(draft CalendarDraft) (Calendar, error)
-	Update(id string, draft CalendarDraft) (Calendar, error)
-	Delete(id string) error
-	Pool(calendarID string) ([]string, error)
-	ListEntries(calendarID string) ([]Entry, error)
-	SetEntry(calendarID, date, mediaID, message string) error
-	DeleteEntry(calendarID, date string) error
-	ListAssignments(calendarID string) ([]Assignment, error)
-	SetAssignment(calendarID, date, mediaID string) error
-	DeleteAssignment(calendarID, date string) error
-	ReplaceAssignments(calendarID string, assignments map[string]string) error
-	DayResolution(calendarID, date string) (DayResolution, error)
+	Update(id CalendarID, draft CalendarDraft) (Calendar, error)
+	Delete(id CalendarID) error
+	Pool(calendarID CalendarID) ([]MediaID, error)
+	ListEntries(calendarID CalendarID) ([]Entry, error)
+	SetEntry(calendarID CalendarID, date CalendarDate, mediaID MediaID, message string) error
+	DeleteEntry(calendarID CalendarID, date CalendarDate) error
+	ListAssignments(calendarID CalendarID) ([]Assignment, error)
+	SetAssignment(calendarID CalendarID, date CalendarDate, mediaID MediaID) error
+	DeleteAssignment(calendarID CalendarID, date CalendarDate) error
+	ReplaceAssignments(calendarID CalendarID, assignments map[CalendarDate]MediaID) error
+	DayResolution(calendarID CalendarID, date CalendarDate) (DayResolution, error)
 }
 
 // ContentStore is the consumer-owned port for loading media content
 // (images) referenced by calendar entries and assignments.
 type ContentStore interface {
-	StoredPaths(id string) (original, thumbnail string, err error)
+	StoredPaths(id MediaID) (original, thumbnail string, err error)
 }
 
 // DayContent is the resolved content for one calendar day: the display
@@ -133,10 +146,10 @@ type DayContent struct {
 // calendar's range, the pinned entry, the recorded assignment, and the
 // transient would-draw.
 type DayResult struct {
-	CalendarID string
-	Date       string
-	StartDate  string
-	EndDate    string
+	CalendarID CalendarID
+	Date       CalendarDate
+	StartDate  CalendarDate
+	EndDate    CalendarDate
 	Entry      *DayEntry
 	Assignment *DayAssignment
 	WouldDraw  *DayAssignment
@@ -144,25 +157,25 @@ type DayResult struct {
 
 // DayEntry is a pinned entry on a calendar day.
 type DayEntry struct {
-	MediaID string
+	MediaID MediaID
 	Message string
 }
 
 // DayAssignment maps a date to a media item, used for both recorded
 // assignments and the transient would-draw.
 type DayAssignment struct {
-	MediaID string
+	MediaID MediaID
 }
 
 // ValidateRange checks that startDate does not precede endDate,
 // returning an error naming the problem.
-func ValidateRange(startDate, endDate string) error {
-	start, err := time.Parse("2006-01-02", startDate)
+func ValidateRange(startDate, endDate CalendarDate) error {
+	start, err := time.Parse("2006-01-02", string(startDate))
 	if err != nil {
 		return errors.New("startDate: expected date YYYY-MM-DD")
 	}
 
-	end, err := time.Parse("2006-01-02", endDate)
+	end, err := time.Parse("2006-01-02", string(endDate))
 	if err != nil {
 		return errors.New("endDate: expected date YYYY-MM-DD")
 	}
@@ -175,11 +188,11 @@ func ValidateRange(startDate, endDate string) error {
 }
 
 // NormalizeDate parses and reformats a date string to YYYY-MM-DD form.
-func NormalizeDate(value string) (string, error) {
+func NormalizeDate(value string) (CalendarDate, error) {
 	parsed, err := time.Parse("2006-01-02", value)
 	if err != nil {
 		return "", errors.New("expected date YYYY-MM-DD")
 	}
 
-	return parsed.Format("2006-01-02"), nil
+	return CalendarDate(parsed.Format("2006-01-02")), nil
 }

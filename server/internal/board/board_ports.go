@@ -45,16 +45,16 @@ type BoardRealtime interface {
 // BoardCalendarView is the consumer-owned port for calendar view
 // construction. The calendar.Service application service implements this.
 type BoardCalendarView interface {
-	GridView(calendarID string, now time.Time) *display.CalendarView
-	CountdownView(calendarID string, now time.Time, remaining time.Duration) *display.CalendarView
-	RevealView(ctx context.Context, calendarID string, now time.Time, stage int) *display.CalendarView
-	ContentView(ctx context.Context, calendarID string, now time.Time) *display.CalendarView
-	GridData(calendarID string, now time.Time) *display.CalendarGrid
+	GridView(calendarID calendar.CalendarID, now time.Time) *display.CalendarView
+	CountdownView(calendarID calendar.CalendarID, now time.Time, remaining time.Duration) *display.CalendarView
+	RevealView(ctx context.Context, calendarID calendar.CalendarID, now time.Time, stage int) *display.CalendarView
+	ContentView(ctx context.Context, calendarID calendar.CalendarID, now time.Time) *display.CalendarView
+	GridData(calendarID calendar.CalendarID, now time.Time) *display.CalendarGrid
 	ThemeFor(now time.Time) *display.CalendarTheme
-	DayContent(ctx context.Context, calendarID string, now time.Time) (*calendar.DayContent, error)
-	DayContentTransient(calendarID string, now time.Time) (*calendar.DayContent, error)
-	ContentKeyFor(calendarID, date string) string
-	ContentKeyTransientFor(calendarID, date string) string
+	DayContent(ctx context.Context, calendarID calendar.CalendarID, now time.Time) (*calendar.DayContent, error)
+	DayContentTransient(calendarID calendar.CalendarID, now time.Time) (*calendar.DayContent, error)
+	ContentKeyFor(calendarID calendar.CalendarID, date calendar.CalendarDate) string
+	ContentKeyTransientFor(calendarID calendar.CalendarID, date calendar.CalendarDate) string
 	FestiveLightingFor(now time.Time) ([]string, int, bool)
 }
 

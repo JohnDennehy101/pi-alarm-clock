@@ -163,7 +163,7 @@ func (s *Service) List() ([]Calendar, error) {
 }
 
 // Get returns one calendar by ID with its referencing alarms.
-func (s *Service) Get(id string) (Calendar, error) {
+func (s *Service) Get(id CalendarID) (Calendar, error) {
 	if s.repo == nil {
 		return Calendar{}, ErrStoreUnavailable
 	}
@@ -181,7 +181,7 @@ func (s *Service) Create(draft CalendarDraft) (Calendar, error) {
 }
 
 // Update replaces a calendar's name, type, range, and pool.
-func (s *Service) Update(id string, draft CalendarDraft) (Calendar, error) {
+func (s *Service) Update(id CalendarID, draft CalendarDraft) (Calendar, error) {
 	if s.repo == nil {
 		return Calendar{}, ErrStoreUnavailable
 	}
@@ -190,7 +190,7 @@ func (s *Service) Update(id string, draft CalendarDraft) (Calendar, error) {
 }
 
 // Delete removes a calendar and cascades its content.
-func (s *Service) Delete(id string) error {
+func (s *Service) Delete(id CalendarID) error {
 	if s.repo == nil {
 		return ErrStoreUnavailable
 	}
@@ -199,7 +199,7 @@ func (s *Service) Delete(id string) error {
 }
 
 // Pool returns a calendar's pool media IDs in position order.
-func (s *Service) Pool(calendarID string) ([]string, error) {
+func (s *Service) Pool(calendarID CalendarID) ([]MediaID, error) {
 	if s.repo == nil {
 		return nil, ErrStoreUnavailable
 	}
@@ -208,7 +208,7 @@ func (s *Service) Pool(calendarID string) ([]string, error) {
 }
 
 // SetEntry pins (or re-pins) the entry for a date.
-func (s *Service) SetEntry(calendarID, date, mediaID, message string) error {
+func (s *Service) SetEntry(calendarID CalendarID, date CalendarDate, mediaID MediaID, message string) error {
 	if s.repo == nil {
 		return ErrStoreUnavailable
 	}
@@ -217,7 +217,7 @@ func (s *Service) SetEntry(calendarID, date, mediaID, message string) error {
 }
 
 // DeleteEntry unpins the entry for a date.
-func (s *Service) DeleteEntry(calendarID, date string) error {
+func (s *Service) DeleteEntry(calendarID CalendarID, date CalendarDate) error {
 	if s.repo == nil {
 		return ErrStoreUnavailable
 	}
@@ -226,7 +226,7 @@ func (s *Service) DeleteEntry(calendarID, date string) error {
 }
 
 // ListAssignments returns a calendar's assignments ordered by date.
-func (s *Service) ListAssignments(calendarID string) ([]Assignment, error) {
+func (s *Service) ListAssignments(calendarID CalendarID) ([]Assignment, error) {
 	if s.repo == nil {
 		return nil, ErrStoreUnavailable
 	}
@@ -235,7 +235,7 @@ func (s *Service) ListAssignments(calendarID string) ([]Assignment, error) {
 }
 
 // ReplaceAssignments swaps a calendar's whole assignment set in one write.
-func (s *Service) ReplaceAssignments(calendarID string, assignments map[string]string) error {
+func (s *Service) ReplaceAssignments(calendarID CalendarID, assignments map[CalendarDate]MediaID) error {
 	if s.repo == nil {
 		return ErrStoreUnavailable
 	}
@@ -248,7 +248,7 @@ func (s *Service) ReplaceAssignments(calendarID string, assignments map[string]s
 // addressedCalendar looks the addressed calendar up by ID. An empty or
 // unknown reference resolves to no calendar: the panels render their
 // off-season fallbacks.
-func (s *Service) addressedCalendar(calendarID string) (Calendar, bool) {
+func (s *Service) addressedCalendar(calendarID CalendarID) (Calendar, bool) {
 	if s.repo == nil || calendarID == "" {
 		return Calendar{}, false
 	}
@@ -270,9 +270,9 @@ func (s *Service) addressedCalendar(calendarID string) (Calendar, bool) {
 // addressed calendar it keeps the historic December 1-24 default, so
 // the doors grid still frames the season even before any calendar is
 // addressed.
-func (s *Service) adventActive(calendarID string, now time.Time) bool {
+func (s *Service) adventActive(calendarID CalendarID, now time.Time) bool {
 	if cal, ok := s.addressedCalendar(calendarID); ok {
-		today := now.Format("2006-01-02")
+		today := CalendarDate(now.Format("2006-01-02"))
 
 		return today >= cal.StartDate && today <= cal.EndDate
 	}
@@ -286,7 +286,7 @@ func (s *Service) adventActive(calendarID string, now time.Time) bool {
 // drawn marks a choice the recording variant stores as an assignment.
 type dayChoice struct {
 	message string
-	mediaID string
+	mediaID MediaID
 	drawn   bool
 }
 
@@ -298,8 +298,8 @@ type dayChoice struct {
 // to no content: an empty or unknown reference, a date outside the
 // calendar's range, or an exhausted pool.
 func (s *Service) resolveDay(
-	calendarID string,
-	date string,
+	calendarID CalendarID,
+	date CalendarDate,
 ) (Calendar, *dayChoice, error) {
 	cal, ok := s.addressedCalendar(calendarID)
 	if !ok {
@@ -318,7 +318,7 @@ func (s *Service) resolveDay(
 	}
 
 	if resolution.HasEntry {
-		mediaID := ""
+		var mediaID MediaID
 		if resolution.Entry.HasMedia {
 			mediaID = resolution.Entry.MediaID
 		}
@@ -333,7 +333,7 @@ func (s *Service) resolveDay(
 		return cal, &dayChoice{mediaID: resolution.Assignment.MediaID}, nil
 	}
 
-	available := make([]string, 0, len(resolution.Pool))
+	available := make([]MediaID, 0, len(resolution.Pool))
 	for _, mediaID := range resolution.Pool {
 		if !resolution.Used[mediaID] {
 			available = append(available, mediaID)
@@ -351,7 +351,7 @@ func (s *Service) resolveDay(
 
 	// Modulo in uint64 space: the hash of a calendar ID and date can
 	// exceed the signed int range.
-	chosen := available[int(sumHash(cal.ID+date)%uint64(len(available)))]
+	chosen := available[int(sumHash(string(cal.ID)+string(date))%uint64(len(available)))]
 
 	return cal, &dayChoice{mediaID: chosen, drawn: true}, nil
 }
@@ -364,7 +364,7 @@ func (s *Service) resolveDay(
 // panels render their off-season fallbacks.
 func (s *Service) DayContent(
 	ctx context.Context,
-	calendarID string,
+	calendarID CalendarID,
 	now time.Time,
 ) (*DayContent, error) {
 	// The mutex keeps resolveDay's read of the used set and the
@@ -373,7 +373,7 @@ func (s *Service) DayContent(
 	s.drawMu.Lock()
 	defer s.drawMu.Unlock()
 
-	date := now.Format("2006-01-02")
+	date := CalendarDate(now.Format("2006-01-02"))
 
 	cal, choice, err := s.resolveDay(calendarID, date)
 	if err != nil || choice == nil {
@@ -394,10 +394,10 @@ func (s *Service) DayContent(
 // assignment, then the deterministic draw — without recording a drawn
 // choice, so previewing a date never mutates the ledger.
 func (s *Service) DayContentTransient(
-	calendarID string,
+	calendarID CalendarID,
 	now time.Time,
 ) (*DayContent, error) {
-	_, choice, err := s.resolveDay(calendarID, now.Format("2006-01-02"))
+	_, choice, err := s.resolveDay(calendarID, CalendarDate(now.Format("2006-01-02")))
 	if err != nil || choice == nil {
 		return nil, err
 	}
@@ -410,7 +410,7 @@ func (s *Service) DayContentTransient(
 // recording the draw — the day endpoint's would-draw answer. Empty
 // when the date is outside the calendar's range, already carries an
 // entry or assignment, or the pool is exhausted.
-func (s *Service) WouldDraw(calendarID, date string) (string, error) {
+func (s *Service) WouldDraw(calendarID CalendarID, date CalendarDate) (MediaID, error) {
 	_, choice, err := s.resolveDay(calendarID, date)
 	if err != nil || choice == nil || !choice.drawn {
 		return "", err
@@ -423,7 +423,7 @@ func (s *Service) WouldDraw(calendarID, date string) (string, error) {
 // pinned entry wins over the recorded assignment, and an in-range date
 // with neither reports the pool draw's would-pick without recording
 // it.
-func (s *Service) DayView(calendarID, date string) (*DayResult, error) {
+func (s *Service) DayView(calendarID CalendarID, date CalendarDate) (*DayResult, error) {
 	if s.repo == nil {
 		return nil, ErrStoreUnavailable
 	}
@@ -479,7 +479,7 @@ func (s *Service) DayView(calendarID, date string) (*DayResult, error) {
 // unassigned. Nothing is recorded — applying the proposal is a
 // client-side decision. The pool is re-seeded per call, so two calls
 // for the same calendar produce different mappings.
-func (s *Service) RandomAssignments(calendarID string) (map[string]string, error) {
+func (s *Service) RandomAssignments(calendarID CalendarID) (map[CalendarDate]MediaID, error) {
 	if s.repo == nil {
 		return nil, ErrStoreUnavailable
 	}
@@ -510,7 +510,7 @@ func (s *Service) RandomAssignments(calendarID string) (map[string]string, error
 		return nil, fmt.Errorf("seeding random sweep: %w", err)
 	}
 
-	shuffled := make([]string, len(pool))
+	shuffled := make([]MediaID, len(pool))
 	copy(shuffled, pool)
 
 	rng := mathrand.New(mathrand.NewPCG(0, seedUint64(seed)))
@@ -518,7 +518,7 @@ func (s *Service) RandomAssignments(calendarID string) (map[string]string, error
 		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
 	})
 
-	proposal := make(map[string]string, len(dates))
+	proposal := make(map[CalendarDate]MediaID, len(dates))
 	for _, date := range dates {
 		if len(shuffled) == 0 {
 			break
@@ -536,7 +536,7 @@ func (s *Service) RandomAssignments(calendarID string) (map[string]string, error
 // entry's media and message, or the assignment's media. Call it after
 // DayContent so any pool draw for the date is already recorded. Empty
 // when the date resolves to no content.
-func (s *Service) contentKeyFor(calendarID, date string) string {
+func (s *Service) contentKeyFor(calendarID CalendarID, date CalendarDate) string {
 	cal, ok := s.addressedCalendar(calendarID)
 	if !ok {
 		return ""
@@ -557,9 +557,9 @@ func (s *Service) contentKeyFor(calendarID, date string) string {
 
 	switch {
 	case resolution.HasEntry:
-		return resolution.Entry.MediaID + "|" + resolution.Entry.Message
+		return string(resolution.Entry.MediaID) + "|" + resolution.Entry.Message
 	case resolution.HasAssignment:
-		return resolution.Assignment.MediaID
+		return string(resolution.Assignment.MediaID)
 	default:
 		return ""
 	}
@@ -567,7 +567,7 @@ func (s *Service) contentKeyFor(calendarID, date string) string {
 
 // ContentKeyFor reports the identity of the content a date resolves to
 // for the video cache key. Exported for the board video pipeline.
-func (s *Service) ContentKeyFor(calendarID, date string) string {
+func (s *Service) ContentKeyFor(calendarID CalendarID, date CalendarDate) string {
 	return s.contentKeyFor(calendarID, date)
 }
 
@@ -577,29 +577,29 @@ func (s *Service) ContentKeyFor(calendarID, date string) string {
 // preview clip's cache key reflects the content its frames carry
 // without an assignment row existing. Empty when the date resolves to
 // no content.
-func (s *Service) contentKeyTransientFor(calendarID, date string) string {
+func (s *Service) contentKeyTransientFor(calendarID CalendarID, date CalendarDate) string {
 	_, choice, err := s.resolveDay(calendarID, date)
 	if err != nil || choice == nil {
 		return ""
 	}
 
 	if choice.message != "" {
-		return choice.mediaID + "|" + choice.message
+		return string(choice.mediaID) + "|" + choice.message
 	}
 
-	return choice.mediaID
+	return string(choice.mediaID)
 }
 
 // ContentKeyTransientFor mirrors ContentKeyFor for a workbench preview.
 // Exported for the board video pipeline.
-func (s *Service) ContentKeyTransientFor(calendarID, date string) string {
+func (s *Service) ContentKeyTransientFor(calendarID CalendarID, date CalendarDate) string {
 	return s.contentKeyTransientFor(calendarID, date)
 }
 
 func (s *Service) contentFor(
 	now time.Time,
 	message string,
-	mediaID string,
+	mediaID MediaID,
 ) (*DayContent, error) {
 	content := &DayContent{Title: ordinalDay(now), Message: message}
 
@@ -619,7 +619,7 @@ func (s *Service) contentFor(
 
 // mediaImage decodes a library media item's stored original through the
 // normalised board-canvas cache.
-func (s *Service) mediaImage(mediaID string) (image.Image, error) {
+func (s *Service) mediaImage(mediaID MediaID) (image.Image, error) {
 	if s.content == nil {
 		return nil, errors.New("content store unavailable")
 	}
@@ -641,7 +641,7 @@ func calendarPhase(now time.Time) float64 {
 }
 
 // GridView builds the calendar grid view for the addressed calendar.
-func (s *Service) GridView(calendarID string, now time.Time) *display.CalendarView {
+func (s *Service) GridView(calendarID CalendarID, now time.Time) *display.CalendarView {
 	grid := s.gridData(calendarID, now)
 
 	return &display.CalendarView{
@@ -653,11 +653,11 @@ func (s *Service) GridView(calendarID string, now time.Time) *display.CalendarVi
 
 // GridData builds the calendar grid data for the addressed calendar.
 // Exported for the board video pipeline.
-func (s *Service) GridData(calendarID string, now time.Time) *display.CalendarGrid {
+func (s *Service) GridData(calendarID CalendarID, now time.Time) *display.CalendarGrid {
 	return s.gridData(calendarID, now)
 }
 
-func (s *Service) gridData(calendarID string, now time.Time) *display.CalendarGrid {
+func (s *Service) gridData(calendarID CalendarID, now time.Time) *display.CalendarGrid {
 	grid := &display.CalendarGrid{
 		Year:  now.Year(),
 		Month: now.Month(),
@@ -680,7 +680,7 @@ func (s *Service) gridData(calendarID string, now time.Time) *display.CalendarGr
 
 // CountdownView builds the calendar countdown view.
 func (s *Service) CountdownView(
-	calendarID string,
+	calendarID CalendarID,
 	now time.Time,
 	remaining time.Duration,
 ) *display.CalendarView {
@@ -699,7 +699,7 @@ func (s *Service) CountdownView(
 // RevealView builds the calendar reveal view at the given stage.
 func (s *Service) RevealView(
 	ctx context.Context,
-	calendarID string,
+	calendarID CalendarID,
 	now time.Time,
 	stage int,
 ) *display.CalendarView {
@@ -728,7 +728,7 @@ func (s *Service) RevealView(
 // ContentView builds the calendar content view.
 func (s *Service) ContentView(
 	ctx context.Context,
-	calendarID string,
+	calendarID CalendarID,
 	now time.Time,
 ) *display.CalendarView {
 	content, err := s.DayContent(ctx, calendarID, now)
@@ -1111,20 +1111,20 @@ func normaliseMediaFile(source, target string) error {
 
 // datesInRange lists every date from start to end inclusive, one per
 // day, in "2006-01-02" form.
-func datesInRange(start, end string) ([]string, error) {
-	from, err := time.Parse("2006-01-02", start)
+func datesInRange(start, end CalendarDate) ([]CalendarDate, error) {
+	from, err := time.Parse("2006-01-02", string(start))
 	if err != nil {
 		return nil, fmt.Errorf("parsing start date %q: %w", start, err)
 	}
 
-	to, err := time.Parse("2006-01-02", end)
+	to, err := time.Parse("2006-01-02", string(end))
 	if err != nil {
 		return nil, fmt.Errorf("parsing end date %q: %w", end, err)
 	}
 
-	var dates []string
+	var dates []CalendarDate
 	for day := from; !day.After(to); day = day.AddDate(0, 0, 1) {
-		dates = append(dates, day.Format("2006-01-02"))
+		dates = append(dates, CalendarDate(day.Format("2006-01-02")))
 	}
 
 	return dates, nil

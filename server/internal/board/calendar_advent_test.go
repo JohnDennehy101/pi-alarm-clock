@@ -19,11 +19,11 @@ func TestCalendarRandomSweepCoversRangeWithoutRepeats(t *testing.T) {
 		pool = append(pool, item.ID)
 	}
 
-	calendar := createCalendar(
+	cal := createCalendar(
 		t, db, "Winter Advent", "2025-12-01", "2025-12-24", pool,
 	)
 
-	proposal, err := service.RandomAssignments(calendar.ID)
+	proposal, err := service.RandomAssignments(calendar.CalendarID(cal.ID))
 	if err != nil {
 		t.Fatalf("random sweep: %v", err)
 	}
@@ -37,16 +37,16 @@ func TestCalendarRandomSweepCoversRangeWithoutRepeats(t *testing.T) {
 	for day := 1; day <= 24; day++ {
 		date := fmt.Sprintf("2025-12-%02d", day)
 
-		mediaID, ok := proposal[date]
+		mediaID, ok := proposal[calendar.CalendarDate(date)]
 		if !ok {
 			t.Fatalf("date %s is unproposed, want every in-range date covered", date)
 		}
 
-		if other, repeated := drawn[mediaID]; repeated {
+		if other, repeated := drawn[string(mediaID)]; repeated {
 			t.Fatalf("media %s drawn twice: on %s and %s", mediaID, other, date)
 		}
 
-		drawn[mediaID] = date
+		drawn[string(mediaID)] = date
 	}
 }
 
@@ -62,11 +62,11 @@ func TestCalendarRandomSweepLeavesDatesUnassignedWhenPoolExhausted(t *testing.T)
 		pool = append(pool, item.ID)
 	}
 
-	calendar := createCalendar(
+	cal := createCalendar(
 		t, db, "Short Advent", "2025-12-01", "2025-12-05", pool,
 	)
 
-	proposal, err := service.RandomAssignments(calendar.ID)
+	proposal, err := service.RandomAssignments(calendar.CalendarID(cal.ID))
 	if err != nil {
 		t.Fatalf("random sweep: %v", err)
 	}
@@ -77,13 +77,13 @@ func TestCalendarRandomSweepLeavesDatesUnassignedWhenPoolExhausted(t *testing.T)
 
 	// The sweep fills the range in date order until the pool runs out.
 	for _, date := range []string{"2025-12-01", "2025-12-02", "2025-12-03"} {
-		if _, ok := proposal[date]; !ok {
+		if _, ok := proposal[calendar.CalendarDate(date)]; !ok {
 			t.Fatalf("date %s is unproposed, want the range covered in order", date)
 		}
 	}
 
 	for _, date := range []string{"2025-12-04", "2025-12-05"} {
-		if _, ok := proposal[date]; ok {
+		if _, ok := proposal[calendar.CalendarDate(date)]; ok {
 			t.Fatalf(
 				"date %s is proposed after the pool is exhausted; leftover dates must stay unassigned",
 				date,
@@ -91,7 +91,7 @@ func TestCalendarRandomSweepLeavesDatesUnassignedWhenPoolExhausted(t *testing.T)
 		}
 	}
 
-	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	assignments, err := db.CalendarRepository.ListAssignments(cal.ID)
 	if err != nil {
 		t.Fatalf("listing assignments: %v", err)
 	}
@@ -112,16 +112,16 @@ func TestCalendarRandomSweepDiffersBetweenCalls(t *testing.T) {
 		pool = append(pool, item.ID)
 	}
 
-	calendar := createCalendar(
+	cal := createCalendar(
 		t, db, "Winter Advent", "2025-12-01", "2025-12-24", pool,
 	)
 
-	first, err := service.RandomAssignments(calendar.ID)
+	first, err := service.RandomAssignments(calendar.CalendarID(cal.ID))
 	if err != nil {
 		t.Fatalf("first sweep: %v", err)
 	}
 
-	second, err := service.RandomAssignments(calendar.ID)
+	second, err := service.RandomAssignments(calendar.CalendarID(cal.ID))
 	if err != nil {
 		t.Fatalf("second sweep: %v", err)
 	}

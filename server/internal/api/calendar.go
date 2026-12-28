@@ -95,7 +95,7 @@ func (a *API) listCalendars(w http.ResponseWriter, r *http.Request) {
 // app's edit-variant builder prefills from this answer. An unknown id
 // answers 404.
 func (a *API) getCalendar(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id := calendar.CalendarID(r.PathValue("id"))
 
 	calendar, err := a.services.Calendar.Get(id)
 	if err != nil {
@@ -112,13 +112,13 @@ func (a *API) getCalendar(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, calendarDetailResponse{
-		ID:        calendar.ID,
+		ID:        string(calendar.ID),
 		Name:      calendar.Name,
-		Type:      calendar.Type,
-		StartDate: calendar.StartDate,
-		EndDate:   calendar.EndDate,
+		Type:      string(calendar.Type),
+		StartDate: string(calendar.StartDate),
+		EndDate:   string(calendar.EndDate),
 		Alarms:    calendarAlarmViewsOf(calendar.Alarms),
-		Pool:      pool,
+		Pool:      calendarMediaStringsOf(pool),
 	})
 }
 
@@ -139,10 +139,10 @@ func (a *API) createCalendar(w http.ResponseWriter, r *http.Request) {
 
 	draft := calendar.CalendarDraft{
 		Name:      request.Name,
-		Type:      request.Type,
-		StartDate: startDate,
-		EndDate:   endDate,
-		Pool:      request.Pool,
+		Type:      calendar.CalendarType(request.Type),
+		StartDate: calendar.CalendarDate(startDate),
+		EndDate:   calendar.CalendarDate(endDate),
+		Pool:      calendarMediaIDsOf(request.Pool),
 	}
 
 	calendar, err := a.services.Calendar.Create(draft)
@@ -170,13 +170,15 @@ func (a *API) updateCalendar(w http.ResponseWriter, r *http.Request) {
 
 	draft := calendar.CalendarDraft{
 		Name:      request.Name,
-		Type:      request.Type,
-		StartDate: startDate,
-		EndDate:   endDate,
-		Pool:      request.Pool,
+		Type:      calendar.CalendarType(request.Type),
+		StartDate: calendar.CalendarDate(startDate),
+		EndDate:   calendar.CalendarDate(endDate),
+		Pool:      calendarMediaIDsOf(request.Pool),
 	}
 
-	calendar, err := a.services.Calendar.Update(r.PathValue("id"), draft)
+	id := calendar.CalendarID(r.PathValue("id"))
+
+	calendar, err := a.services.Calendar.Update(id, draft)
 	if err != nil {
 		writeCalendarError(w, err, "pool carries an unknown media item")
 
@@ -191,12 +193,14 @@ func (a *API) updateCalendar(w http.ResponseWriter, r *http.Request) {
 // references the calendar; that refusal answers 409. An unknown id
 // answers 404.
 func (a *API) deleteCalendar(w http.ResponseWriter, r *http.Request) {
-	err := a.services.Calendar.Delete(r.PathValue("id"))
+	id := calendar.CalendarID(r.PathValue("id"))
+
+	err := a.services.Calendar.Delete(id)
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, calendar.ErrReferenced):
-		writeError(w, http.StatusConflict, calendarReferencedMessage(a.services.Calendar, r.PathValue("id")))
+		writeError(w, http.StatusConflict, calendarReferencedMessage(a.services.Calendar, id))
 	case errors.Is(err, calendar.ErrNotFound):
 		writeError(w, http.StatusNotFound, "calendar not found")
 	default:
@@ -207,7 +211,7 @@ func (a *API) deleteCalendar(w http.ResponseWriter, r *http.Request) {
 // calendarReferencedMessage explains the refused delete, naming the
 // alarms that block it. The refusal keeps the calendar stored, so the
 // lookup resolves; a failed lookup falls back to the generic wording.
-func calendarReferencedMessage(svc CalendarService, id string) string {
+func calendarReferencedMessage(svc CalendarService, id calendar.CalendarID) string {
 	generic := "the calendar cannot be deleted while alarms reference it"
 
 	cal, err := svc.Get(id)
@@ -242,7 +246,10 @@ func (a *API) calendarDay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := a.services.Calendar.DayView(r.PathValue("id"), date)
+	result, err := a.services.Calendar.DayView(
+		calendar.CalendarID(r.PathValue("id")),
+		calendar.CalendarDate(date),
+	)
 	if err != nil {
 		writeCalendarError(w, err, "")
 
@@ -250,29 +257,29 @@ func (a *API) calendarDay(w http.ResponseWriter, r *http.Request) {
 	}
 
 	view := calendarDayView{
-		Date:      result.Date,
+		Date:      string(result.Date),
 		Available: result.StartDate <= result.Date && result.Date <= result.EndDate,
 	}
 
 	if result.Entry != nil {
 		view.Entry = &calendarEntryView{
-			Date:    result.Date,
-			MediaID: result.Entry.MediaID,
+			Date:    string(result.Date),
+			MediaID: string(result.Entry.MediaID),
 			Message: result.Entry.Message,
 		}
 	}
 
 	if result.Assignment != nil {
 		view.Assignment = &calendarAssignmentView{
-			Date:    result.Date,
-			MediaID: result.Assignment.MediaID,
+			Date:    string(result.Date),
+			MediaID: string(result.Assignment.MediaID),
 		}
 	}
 
 	if result.WouldDraw != nil {
 		view.WouldDraw = &calendarAssignmentView{
-			Date:    result.Date,
-			MediaID: result.WouldDraw.MediaID,
+			Date:    string(result.Date),
+			MediaID: string(result.WouldDraw.MediaID),
 		}
 	}
 
@@ -295,7 +302,10 @@ func (a *API) putCalendarEntry(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err := a.services.Calendar.SetEntry(
-		r.PathValue("id"), date, request.MediaID, request.Message,
+		calendar.CalendarID(r.PathValue("id")),
+		calendar.CalendarDate(date),
+		calendar.MediaID(request.MediaID),
+		request.Message,
 	)
 	if err != nil {
 		writeCalendarError(w, err, "mediaId names an unknown media item")
@@ -318,7 +328,10 @@ func (a *API) deleteCalendarEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := a.services.Calendar.DeleteEntry(r.PathValue("id"), date)
+	err := a.services.Calendar.DeleteEntry(
+		calendar.CalendarID(r.PathValue("id")),
+		calendar.CalendarDate(date),
+	)
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
@@ -332,7 +345,7 @@ func (a *API) deleteCalendarEntry(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) listCalendarAssignments(w http.ResponseWriter, r *http.Request) {
-	assignments, err := a.services.Calendar.ListAssignments(r.PathValue("id"))
+	assignments, err := a.services.Calendar.ListAssignments(calendar.CalendarID(r.PathValue("id")))
 	if err != nil {
 		writeCalendarError(w, err, "")
 
@@ -360,7 +373,8 @@ func (a *API) putCalendarAssignments(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err := a.services.Calendar.ReplaceAssignments(
-		r.PathValue("id"), request.Assignments,
+		calendar.CalendarID(r.PathValue("id")),
+		calendarAssignmentsOf(request.Assignments),
 	)
 	if err != nil {
 		writeCalendarError(w, err, "assignments carry an unknown media item")
@@ -368,7 +382,7 @@ func (a *API) putCalendarAssignments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	assignments, err := a.services.Calendar.ListAssignments(r.PathValue("id"))
+	assignments, err := a.services.Calendar.ListAssignments(calendar.CalendarID(r.PathValue("id")))
 	if err != nil {
 		writeInternalError(w, err)
 
@@ -386,22 +400,25 @@ func (a *API) putCalendarAssignments(w http.ResponseWriter, r *http.Request) {
 // recorded — applying the proposal is a client-side decision made
 // through the assignment PUT. An unknown id answers 404.
 func (a *API) proposeRandomAssignments(w http.ResponseWriter, r *http.Request) {
-	proposal, err := a.services.Calendar.RandomAssignments(r.PathValue("id"))
+	proposal, err := a.services.Calendar.RandomAssignments(calendar.CalendarID(r.PathValue("id")))
 	if err != nil {
 		writeCalendarError(w, err, "")
 
 		return
 	}
 
-	dates := make([]string, 0, len(proposal))
+	dates := make([]calendar.CalendarDate, 0, len(proposal))
 	for date := range proposal {
 		dates = append(dates, date)
 	}
-	sort.Strings(dates)
+	sort.Slice(dates, func(i, j int) bool { return dates[i] < dates[j] })
 
 	views := make([]calendarAssignmentView, 0, len(dates))
 	for _, date := range dates {
-		views = append(views, calendarAssignmentView{Date: date, MediaID: proposal[date]})
+		views = append(views, calendarAssignmentView{
+			Date:    string(date),
+			MediaID: string(proposal[date]),
+		})
 	}
 
 	writeJSON(w, http.StatusOK, calendarAssignmentsResponse{Assignments: views})
@@ -476,11 +493,11 @@ func calendarViewsOf(calendars []calendar.Calendar) []calendarView {
 
 func calendarViewOf(cal calendar.Calendar) calendarView {
 	return calendarView{
-		ID:        cal.ID,
+		ID:        string(cal.ID),
 		Name:      cal.Name,
-		Type:      cal.Type,
-		StartDate: cal.StartDate,
-		EndDate:   cal.EndDate,
+		Type:      string(cal.Type),
+		StartDate: string(cal.StartDate),
+		EndDate:   string(cal.EndDate),
 		Alarms:    calendarAlarmViewsOf(cal.Alarms),
 		Summary: calendarSummary{
 			PoolItems:   cal.Summary.PoolItems,
@@ -505,12 +522,45 @@ func calendarAssignmentViewsOf(assignments []calendar.Assignment) []calendarAssi
 	views := make([]calendarAssignmentView, 0, len(assignments))
 	for _, assignment := range assignments {
 		views = append(views, calendarAssignmentView{
-			Date:    assignment.Date,
-			MediaID: assignment.MediaID,
+			Date:    string(assignment.Date),
+			MediaID: string(assignment.MediaID),
 		})
 	}
 
 	return views
+}
+
+// calendarMediaIDsOf converts request pool strings to the calendar
+// package's MediaID type, preserving order.
+func calendarMediaIDsOf(ids []string) []calendar.MediaID {
+	result := make([]calendar.MediaID, len(ids))
+	for i, id := range ids {
+		result[i] = calendar.MediaID(id)
+	}
+
+	return result
+}
+
+// calendarMediaStringsOf converts MediaIDs to plain strings for JSON
+// responses, preserving order.
+func calendarMediaStringsOf(ids []calendar.MediaID) []string {
+	result := make([]string, len(ids))
+	for i, id := range ids {
+		result[i] = string(id)
+	}
+
+	return result
+}
+
+// calendarAssignmentsOf converts the request's date-to-mediaId map to
+// the calendar package's typed map.
+func calendarAssignmentsOf(assignments map[string]string) map[calendar.CalendarDate]calendar.MediaID {
+	result := make(map[calendar.CalendarDate]calendar.MediaID, len(assignments))
+	for date, mediaID := range assignments {
+		result[calendar.CalendarDate(date)] = calendar.MediaID(mediaID)
+	}
+
+	return result
 }
 
 // renderCalendarVideo starts the encode of the addressed calendar's
@@ -527,7 +577,7 @@ func (a *API) renderCalendarVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	calendar, err := a.services.Calendar.Get(r.PathValue("id"))
+	calendar, err := a.services.Calendar.Get(calendar.CalendarID(r.PathValue("id")))
 	if err != nil {
 		writeCalendarError(w, err, "")
 
@@ -561,7 +611,7 @@ func (a *API) calendarVideoStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	calendar, err := a.services.Calendar.Get(r.PathValue("id"))
+	calendar, err := a.services.Calendar.Get(calendar.CalendarID(r.PathValue("id")))
 	if err != nil {
 		writeCalendarError(w, err, "")
 
@@ -592,7 +642,7 @@ func (a *API) castCalendarVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	calendar, err := a.services.Calendar.Get(r.PathValue("id"))
+	calendar, err := a.services.Calendar.Get(calendar.CalendarID(r.PathValue("id")))
 	if err != nil {
 		writeCalendarError(w, err, "")
 

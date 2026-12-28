@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
@@ -42,7 +43,7 @@ func adventPrewarmRequest(sessionStart time.Time, calendarID string) PrewarmRequ
 	return PrewarmRequest{
 		SessionStart: sessionStart,
 		Intro:        "advent-intro",
-		CalendarID:   calendarID,
+		CalendarID:   calendar.CalendarID(calendarID),
 	}
 }
 

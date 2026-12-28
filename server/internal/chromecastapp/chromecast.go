@@ -15,6 +15,7 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecast"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/fsutil"
@@ -654,7 +655,7 @@ func (s *ChromecastService) playInitialBoardVideo(
 		SessionStart: start,
 		RenderTime:   now,
 		Timeline:     timeline,
-		CalendarID:   calendarID,
+		CalendarID:   calendar.CalendarID(calendarID),
 	})
 	if err != nil {
 		// Sentinels (encoder unavailable, encode in flight) are logged
@@ -693,7 +694,7 @@ func (s *ChromecastService) loadBoardVideo(
 		SessionStart: start,
 		RenderTime:   now,
 		Timeline:     timeline,
-		CalendarID:   calendarID,
+		CalendarID:   calendar.CalendarID(calendarID),
 	})
 	if err != nil {
 		// Sentinels are logged too (see playInitialBoardVideo): a
@@ -732,7 +733,7 @@ func (s *ChromecastService) prewarmBoardVideos(ctx context.Context,
 	board.PrewarmVideoSlots(ctx, provider, board.VideoCycle{
 		SessionStart: start,
 		Timeline:     timeline,
-		CalendarID:   calendarID,
+		CalendarID:   calendar.CalendarID(calendarID),
 	}, func(panel display.Panel, err error) {
 		log.Printf("Chromecast: prewarming board video failed: %v", err)
 	})
@@ -835,7 +836,7 @@ func (s *ChromecastService) boardURL(
 		SessionStart: sessionStart,
 		RenderTime:   renderTime,
 		Timeline:     timeline,
-		CalendarID:   calendarID,
+		CalendarID:   calendar.CalendarID(calendarID),
 	}, stopNumber)
 }
 

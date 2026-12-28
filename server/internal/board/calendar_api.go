@@ -9,13 +9,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
 // LiveCalendarView builds the calendar payload for the media server's live
 // board endpoint, so calendar panels can be eyeballed without a cast.
 // calendarID addresses the calendar the preview renders; without one the
-// panels render their no-content state.
+// panels render their no-content state. It stays a plain string because
+// the display package's CalendarSource port — which cannot import the
+// calendar package — defines this function's type.
 func (b *BoardService) LiveCalendarView(
 	ctx context.Context,
 	now time.Time,
@@ -23,22 +26,24 @@ func (b *BoardService) LiveCalendarView(
 	calendarID string,
 ) *display.CalendarView {
 	b.mu.Lock()
-	calendar := b.calendar
+	service := b.calendar
 	b.mu.Unlock()
 
-	if calendar == nil {
+	if service == nil {
 		return nil
 	}
 
+	id := calendar.CalendarID(calendarID)
+
 	switch panel {
 	case display.PanelCalendarCountdown:
-		return calendar.CountdownView(calendarID, now, 90*time.Second)
+		return service.CountdownView(id, now, 90*time.Second)
 	case display.PanelCalendarReveal:
-		return calendar.RevealView(ctx, calendarID, now, 2)
+		return service.RevealView(ctx, id, now, 2)
 	case display.PanelCalendarContent:
-		return calendar.ContentView(ctx, calendarID, now)
+		return service.ContentView(ctx, id, now)
 	default:
-		return calendar.GridView(calendarID, now)
+		return service.GridView(id, now)
 	}
 }
 
@@ -49,7 +54,7 @@ func (b *BoardService) LiveCalendarView(
 // cast never reuses or plays the clip.
 func (b *BoardService) RenderPreviewVideo(
 	ctx context.Context,
-	calendarID string,
+	calendarID calendar.CalendarID,
 	panel display.Panel,
 	at time.Time,
 ) (string, error) {
@@ -92,7 +97,7 @@ type VideoClipStatus struct {
 // untouched.
 func (b *BoardService) StartPreviewVideoRender(
 	ctx context.Context,
-	calendarID string,
+	calendarID calendar.CalendarID,
 	panel display.Panel,
 	at time.Time,
 ) (VideoClipStatus, error) {
@@ -180,7 +185,7 @@ func (b *BoardService) StartPreviewVideoRender(
 // answers ready with its URL, so the morning's render stays viewable
 // after its alarm has ended.
 func (b *BoardService) VideoPreviewStatus(
-	calendarID string,
+	calendarID calendar.CalendarID,
 	panel display.Panel,
 	at time.Time,
 ) (VideoClipStatus, error) {

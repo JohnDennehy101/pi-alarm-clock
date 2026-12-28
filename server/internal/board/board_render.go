@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
@@ -35,7 +36,7 @@ type BoardRenderRequest struct {
 	Timeline     *Timeline
 	// CalendarID addresses the calendar the board renders; an empty
 	// reference renders the calendar panels' no-content state.
-	CalendarID string
+	CalendarID calendar.CalendarID
 	// Preview marks a workbench render: the day content resolves
 	// transiently (no assignment is recorded) and the clip is keyed
 	// into the preview namespace, so an alarm cast never reuses it.

@@ -148,14 +148,14 @@ type fakeCalendarService struct {
 	updateResult     calendar.Calendar
 	updateErr        error
 	deleteErr        error
-	poolResult       []string
+	poolResult       []calendar.MediaID
 	poolErr          error
 	setEntryErr      error
 	deleteEntryErr   error
 	listAssignResult []calendar.Assignment
 	listAssignErr    error
 	replaceAssignErr error
-	randomResult     map[string]string
+	randomResult     map[calendar.CalendarDate]calendar.MediaID
 	randomErr        error
 	dayViewResult    *calendar.DayResult
 	dayViewErr       error
@@ -165,7 +165,7 @@ func (f *fakeCalendarService) List() ([]calendar.Calendar, error) {
 	return f.listResult, f.listErr
 }
 
-func (f *fakeCalendarService) Get(id string) (calendar.Calendar, error) {
+func (f *fakeCalendarService) Get(id calendar.CalendarID) (calendar.Calendar, error) {
 	return f.getResult, f.getErr
 }
 
@@ -173,39 +173,39 @@ func (f *fakeCalendarService) Create(draft calendar.CalendarDraft) (calendar.Cal
 	return f.createResult, f.createErr
 }
 
-func (f *fakeCalendarService) Update(id string, draft calendar.CalendarDraft) (calendar.Calendar, error) {
+func (f *fakeCalendarService) Update(id calendar.CalendarID, draft calendar.CalendarDraft) (calendar.Calendar, error) {
 	return f.updateResult, f.updateErr
 }
 
-func (f *fakeCalendarService) Delete(id string) error {
+func (f *fakeCalendarService) Delete(id calendar.CalendarID) error {
 	return f.deleteErr
 }
 
-func (f *fakeCalendarService) Pool(calendarID string) ([]string, error) {
+func (f *fakeCalendarService) Pool(calendarID calendar.CalendarID) ([]calendar.MediaID, error) {
 	return f.poolResult, f.poolErr
 }
 
-func (f *fakeCalendarService) SetEntry(calendarID, date, mediaID, message string) error {
+func (f *fakeCalendarService) SetEntry(calendarID calendar.CalendarID, date calendar.CalendarDate, mediaID calendar.MediaID, message string) error {
 	return f.setEntryErr
 }
 
-func (f *fakeCalendarService) DeleteEntry(calendarID, date string) error {
+func (f *fakeCalendarService) DeleteEntry(calendarID calendar.CalendarID, date calendar.CalendarDate) error {
 	return f.deleteEntryErr
 }
 
-func (f *fakeCalendarService) ListAssignments(calendarID string) ([]calendar.Assignment, error) {
+func (f *fakeCalendarService) ListAssignments(calendarID calendar.CalendarID) ([]calendar.Assignment, error) {
 	return f.listAssignResult, f.listAssignErr
 }
 
-func (f *fakeCalendarService) ReplaceAssignments(calendarID string, assignments map[string]string) error {
+func (f *fakeCalendarService) ReplaceAssignments(calendarID calendar.CalendarID, assignments map[calendar.CalendarDate]calendar.MediaID) error {
 	return f.replaceAssignErr
 }
 
-func (f *fakeCalendarService) RandomAssignments(calendarID string) (map[string]string, error) {
+func (f *fakeCalendarService) RandomAssignments(calendarID calendar.CalendarID) (map[calendar.CalendarDate]calendar.MediaID, error) {
 	return f.randomResult, f.randomErr
 }
 
-func (f *fakeCalendarService) DayView(calendarID, date string) (*calendar.DayResult, error) {
+func (f *fakeCalendarService) DayView(calendarID calendar.CalendarID, date calendar.CalendarDate) (*calendar.DayResult, error) {
 	return f.dayViewResult, f.dayViewErr
 }
 
@@ -507,11 +507,11 @@ func (f *fakeBoardController) SetTimelineIntro(views []string) error {
 	return f.setIntroErr
 }
 
-func (f *fakeBoardController) StartPreviewVideoRender(ctx context.Context, calendarID string, panel display.Panel, at time.Time) (board.VideoClipStatus, error) {
+func (f *fakeBoardController) StartPreviewVideoRender(ctx context.Context, calendarID calendar.CalendarID, panel display.Panel, at time.Time) (board.VideoClipStatus, error) {
 	return f.startRenderResult, f.startRenderErr
 }
 
-func (f *fakeBoardController) VideoPreviewStatus(calendarID string, panel display.Panel, at time.Time) (board.VideoClipStatus, error) {
+func (f *fakeBoardController) VideoPreviewStatus(calendarID calendar.CalendarID, panel display.Panel, at time.Time) (board.VideoClipStatus, error) {
 	return f.videoStatusResult, f.videoStatusErr
 }
 

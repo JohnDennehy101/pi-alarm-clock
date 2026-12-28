@@ -50,7 +50,7 @@ func (b *BoardService) videoCacheKey(
 	stepStart time.Time,
 	req BoardRenderRequest,
 ) (string, error) {
-	date := stepStart.Format("2006-01-02")
+	date := calendar.CalendarDate(stepStart.Format("2006-01-02"))
 
 	// The day content was resolved just before this key is computed —
 	// recorded for the cast, transient for the preview — so the content

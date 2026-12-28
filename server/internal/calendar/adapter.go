@@ -33,8 +33,8 @@ func (a *repositoryAdapter) List() ([]Calendar, error) {
 	return result, nil
 }
 
-func (a *repositoryAdapter) Get(id string) (Calendar, error) {
-	c, err := a.repo.Get(id)
+func (a *repositoryAdapter) Get(id CalendarID) (Calendar, error) {
+	c, err := a.repo.Get(string(id))
 	if err != nil {
 		return Calendar{}, adaptError(err)
 	}
@@ -44,7 +44,11 @@ func (a *repositoryAdapter) Get(id string) (Calendar, error) {
 
 func (a *repositoryAdapter) Create(draft CalendarDraft) (Calendar, error) {
 	c, err := a.repo.Create(
-		draft.Name, draft.Type, draft.StartDate, draft.EndDate, draft.Pool,
+		draft.Name,
+		string(draft.Type),
+		string(draft.StartDate),
+		string(draft.EndDate),
+		mediaStringsOf(draft.Pool),
 	)
 	if err != nil {
 		return Calendar{}, adaptError(err)
@@ -53,9 +57,14 @@ func (a *repositoryAdapter) Create(draft CalendarDraft) (Calendar, error) {
 	return fromDB(c), nil
 }
 
-func (a *repositoryAdapter) Update(id string, draft CalendarDraft) (Calendar, error) {
+func (a *repositoryAdapter) Update(id CalendarID, draft CalendarDraft) (Calendar, error) {
 	c, err := a.repo.Update(
-		id, draft.Name, draft.Type, draft.StartDate, draft.EndDate, draft.Pool,
+		string(id),
+		draft.Name,
+		string(draft.Type),
+		string(draft.StartDate),
+		string(draft.EndDate),
+		mediaStringsOf(draft.Pool),
 	)
 	if err != nil {
 		return Calendar{}, adaptError(err)
@@ -64,21 +73,21 @@ func (a *repositoryAdapter) Update(id string, draft CalendarDraft) (Calendar, er
 	return fromDB(c), nil
 }
 
-func (a *repositoryAdapter) Delete(id string) error {
-	return adaptError(a.repo.Delete(id))
+func (a *repositoryAdapter) Delete(id CalendarID) error {
+	return adaptError(a.repo.Delete(string(id)))
 }
 
-func (a *repositoryAdapter) Pool(calendarID string) ([]string, error) {
-	pool, err := a.repo.Pool(calendarID)
+func (a *repositoryAdapter) Pool(calendarID CalendarID) ([]MediaID, error) {
+	pool, err := a.repo.Pool(string(calendarID))
 	if err != nil {
 		return nil, adaptError(err)
 	}
 
-	return pool, nil
+	return mediaIDsOf(pool), nil
 }
 
-func (a *repositoryAdapter) ListEntries(calendarID string) ([]Entry, error) {
-	entries, err := a.repo.ListEntries(calendarID)
+func (a *repositoryAdapter) ListEntries(calendarID CalendarID) ([]Entry, error) {
+	entries, err := a.repo.ListEntries(string(calendarID))
 	if err != nil {
 		return nil, adaptError(err)
 	}
@@ -86,8 +95,8 @@ func (a *repositoryAdapter) ListEntries(calendarID string) ([]Entry, error) {
 	result := make([]Entry, 0, len(entries))
 	for _, e := range entries {
 		result = append(result, Entry{
-			Date:     e.Date,
-			MediaID:  e.MediaID,
+			Date:     CalendarDate(e.Date),
+			MediaID:  MediaID(e.MediaID),
 			HasMedia: e.HasMedia,
 			Message:  e.Message,
 		})
@@ -96,16 +105,16 @@ func (a *repositoryAdapter) ListEntries(calendarID string) ([]Entry, error) {
 	return result, nil
 }
 
-func (a *repositoryAdapter) SetEntry(calendarID, date, mediaID, message string) error {
-	return adaptError(a.repo.SetEntry(calendarID, date, mediaID, message))
+func (a *repositoryAdapter) SetEntry(calendarID CalendarID, date CalendarDate, mediaID MediaID, message string) error {
+	return adaptError(a.repo.SetEntry(string(calendarID), string(date), string(mediaID), message))
 }
 
-func (a *repositoryAdapter) DeleteEntry(calendarID, date string) error {
-	return adaptError(a.repo.DeleteEntry(calendarID, date))
+func (a *repositoryAdapter) DeleteEntry(calendarID CalendarID, date CalendarDate) error {
+	return adaptError(a.repo.DeleteEntry(string(calendarID), string(date)))
 }
 
-func (a *repositoryAdapter) ListAssignments(calendarID string) ([]Assignment, error) {
-	assignments, err := a.repo.ListAssignments(calendarID)
+func (a *repositoryAdapter) ListAssignments(calendarID CalendarID) ([]Assignment, error) {
+	assignments, err := a.repo.ListAssignments(string(calendarID))
 	if err != nil {
 		return nil, adaptError(err)
 	}
@@ -113,48 +122,48 @@ func (a *repositoryAdapter) ListAssignments(calendarID string) ([]Assignment, er
 	result := make([]Assignment, 0, len(assignments))
 	for _, as := range assignments {
 		result = append(result, Assignment{
-			Date:    as.Date,
-			MediaID: as.MediaID,
+			Date:    CalendarDate(as.Date),
+			MediaID: MediaID(as.MediaID),
 		})
 	}
 
 	return result, nil
 }
 
-func (a *repositoryAdapter) SetAssignment(calendarID, date, mediaID string) error {
-	return adaptError(a.repo.SetAssignment(calendarID, date, mediaID))
+func (a *repositoryAdapter) SetAssignment(calendarID CalendarID, date CalendarDate, mediaID MediaID) error {
+	return adaptError(a.repo.SetAssignment(string(calendarID), string(date), string(mediaID)))
 }
 
-func (a *repositoryAdapter) DeleteAssignment(calendarID, date string) error {
-	return adaptError(a.repo.DeleteAssignment(calendarID, date))
+func (a *repositoryAdapter) DeleteAssignment(calendarID CalendarID, date CalendarDate) error {
+	return adaptError(a.repo.DeleteAssignment(string(calendarID), string(date)))
 }
 
-func (a *repositoryAdapter) ReplaceAssignments(calendarID string, assignments map[string]string) error {
-	return adaptError(a.repo.ReplaceAssignments(calendarID, assignments))
+func (a *repositoryAdapter) ReplaceAssignments(calendarID CalendarID, assignments map[CalendarDate]MediaID) error {
+	return adaptError(a.repo.ReplaceAssignments(string(calendarID), assignmentStringsOf(assignments)))
 }
 
-func (a *repositoryAdapter) DayResolution(calendarID, date string) (DayResolution, error) {
-	r, err := a.repo.DayResolution(calendarID, date)
+func (a *repositoryAdapter) DayResolution(calendarID CalendarID, date CalendarDate) (DayResolution, error) {
+	r, err := a.repo.DayResolution(string(calendarID), string(date))
 	if err != nil {
 		return DayResolution{}, adaptError(err)
 	}
 
 	return DayResolution{
 		Entry: Entry{
-			Date:     r.Entry.Date,
-			MediaID:  r.Entry.MediaID,
+			Date:     CalendarDate(r.Entry.Date),
+			MediaID:  MediaID(r.Entry.MediaID),
 			HasMedia: r.Entry.HasMedia,
 			Message:  r.Entry.Message,
 		},
 		HasEntry: r.HasEntry,
 		Assignment: Assignment{
-			Date:    r.Assignment.Date,
-			MediaID: r.Assignment.MediaID,
+			Date:    CalendarDate(r.Assignment.Date),
+			MediaID: MediaID(r.Assignment.MediaID),
 		},
 		HasAssignment: r.HasAssignment,
-		Pool:          r.Pool,
+		Pool:          mediaIDsOf(r.Pool),
 		HasPool:       r.HasPool,
-		Used:          r.Used,
+		Used:          usedSetOf(r.Used),
 	}, nil
 }
 
@@ -170,8 +179,8 @@ func NewContentPort(repo *database.MediaRepository) ContentStore {
 	return &contentAdapter{repo: repo}
 }
 
-func (a *contentAdapter) StoredPaths(id string) (original, thumbnail string, err error) {
-	return a.repo.StoredPaths(id)
+func (a *contentAdapter) StoredPaths(id MediaID) (original, thumbnail string, err error) {
+	return a.repo.StoredPaths(string(id))
 }
 
 func fromDB(c database.Calendar) Calendar {
@@ -181,11 +190,11 @@ func fromDB(c database.Calendar) Calendar {
 	}
 
 	return Calendar{
-		ID:        c.ID,
+		ID:        CalendarID(c.ID),
 		Name:      c.Name,
-		Type:      c.Type,
-		StartDate: c.StartDate,
-		EndDate:   c.EndDate,
+		Type:      CalendarType(c.Type),
+		StartDate: CalendarDate(c.StartDate),
+		EndDate:   CalendarDate(c.EndDate),
 		Alarms:    alarms,
 		Summary: Summary{
 			PoolItems:   c.Summary.PoolItems,
@@ -193,6 +202,50 @@ func fromDB(c database.Calendar) Calendar {
 			Assignments: c.Summary.Assignments,
 		},
 	}
+}
+
+// mediaIDsOf converts database media ID strings to the port's MediaID
+// type, preserving order.
+func mediaIDsOf(ids []string) []MediaID {
+	result := make([]MediaID, len(ids))
+	for i, id := range ids {
+		result[i] = MediaID(id)
+	}
+
+	return result
+}
+
+// mediaStringsOf converts MediaIDs to the plain strings the database
+// repository accepts, preserving order.
+func mediaStringsOf(ids []MediaID) []string {
+	result := make([]string, len(ids))
+	for i, id := range ids {
+		result[i] = string(id)
+	}
+
+	return result
+}
+
+// assignmentStringsOf converts the port's date-to-media map to the
+// plain string map the database repository accepts.
+func assignmentStringsOf(assignments map[CalendarDate]MediaID) map[string]string {
+	result := make(map[string]string, len(assignments))
+	for date, mediaID := range assignments {
+		result[string(date)] = string(mediaID)
+	}
+
+	return result
+}
+
+// usedSetOf converts the database's used-media set to the port's
+// MediaID-keyed set.
+func usedSetOf(used map[string]bool) map[MediaID]bool {
+	result := make(map[MediaID]bool, len(used))
+	for id, drawn := range used {
+		result[MediaID(id)] = drawn
+	}
+
+	return result
 }
 
 // errorMapping pairs a database sentinel error with the calendar port
