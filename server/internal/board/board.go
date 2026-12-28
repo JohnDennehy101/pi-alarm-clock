@@ -632,48 +632,81 @@ func (b *BoardService) buildBoardView(
 	view := display.BoardView{Panel: slot.Panel}
 
 	switch slot.Panel {
+	case display.PanelBus, display.PanelBusMap, display.PanelBusProgress:
+		if err := b.populateBusView(ctx, &view, req, stopNumber); err != nil {
+			return display.BoardView{}, err
+		}
+	case display.PanelCalendarCountdown, display.PanelCalendarGrid,
+		display.PanelCalendarReveal, display.PanelCalendarContent:
+		b.populateCalendarView(ctx, &view, req)
+	}
+
+	return view, nil
+}
+
+// populateBusView fills the bus panels of a board view: departures,
+// map, and progress.
+func (b *BoardService) populateBusView(
+	ctx context.Context,
+	view *display.BoardView,
+	req BoardRenderRequest,
+	stopNumber string,
+) error {
+	slot := req.Timeline.At(req.SessionStart, req.RenderTime)
+
+	switch view.Panel {
 	case display.PanelBus:
 		departures, err := b.loadBusDepartures(ctx, stopNumber, req.RenderTime)
 		if err != nil {
-			return display.BoardView{}, fmt.Errorf("loading bus departures: %w", err)
+			return fmt.Errorf("loading bus departures: %w", err)
 		}
 		view.Departures = departures
 	case display.PanelBusMap:
 		mapBoard, err := b.loadBusMap(stopNumber, req.RenderTime)
 		if err != nil {
-			return display.BoardView{}, fmt.Errorf("loading bus map: %w", err)
+			return fmt.Errorf("loading bus map: %w", err)
 		}
 		view.Map = mapBoard
 	case display.PanelBusProgress:
 		progress, err := b.loadBusProgress(stopNumber, req.RenderTime, slot.Tick)
 		if err != nil {
-			return display.BoardView{}, fmt.Errorf("loading bus progress: %w", err)
+			return fmt.Errorf("loading bus progress: %w", err)
 		}
 		view.Progress = progress
-	case display.PanelCalendarCountdown:
-		if b.calendar != nil {
-			remaining := req.Timeline.StepRemaining(req.SessionStart, req.RenderTime, slot)
-			view.Calendar = b.calendar.CountdownView(req.CalendarID, req.RenderTime, remaining)
-		}
-	case display.PanelCalendarGrid:
-		if b.calendar != nil {
-			view.Calendar = b.calendar.GridView(req.CalendarID, req.RenderTime)
-		}
-	case display.PanelCalendarReveal:
-		if b.calendar != nil {
-			stage := min(
-				int(req.Timeline.StepElapsed(req.SessionStart, req.RenderTime, slot)/degradedVideoRefresh),
-				calendarRevealStages-1,
-			)
-			view.Calendar = b.calendar.RevealView(ctx, req.CalendarID, req.RenderTime, stage)
-		}
-	case display.PanelCalendarContent:
-		if b.calendar != nil {
-			view.Calendar = b.calendar.ContentView(ctx, req.CalendarID, req.RenderTime)
-		}
 	}
 
-	return view, nil
+	return nil
+}
+
+// populateCalendarView fills the calendar panels of a board view when
+// a calendar source is configured; without one the panels keep their
+// zero value.
+func (b *BoardService) populateCalendarView(
+	ctx context.Context,
+	view *display.BoardView,
+	req BoardRenderRequest,
+) {
+	if b.calendar == nil {
+		return
+	}
+
+	slot := req.Timeline.At(req.SessionStart, req.RenderTime)
+
+	switch view.Panel {
+	case display.PanelCalendarCountdown:
+		remaining := req.Timeline.StepRemaining(req.SessionStart, req.RenderTime, slot)
+		view.Calendar = b.calendar.CountdownView(req.CalendarID, req.RenderTime, remaining)
+	case display.PanelCalendarGrid:
+		view.Calendar = b.calendar.GridView(req.CalendarID, req.RenderTime)
+	case display.PanelCalendarReveal:
+		stage := min(
+			int(req.Timeline.StepElapsed(req.SessionStart, req.RenderTime, slot)/degradedVideoRefresh),
+			calendarRevealStages-1,
+		)
+		view.Calendar = b.calendar.RevealView(ctx, req.CalendarID, req.RenderTime, stage)
+	case display.PanelCalendarContent:
+		view.Calendar = b.calendar.ContentView(ctx, req.CalendarID, req.RenderTime)
+	}
 }
 
 const calendarRevealStages = 4
