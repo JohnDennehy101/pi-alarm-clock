@@ -45,7 +45,11 @@ func FuzzDecodeCache(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		// Must not panic. Error return is fine.
-		_, _ = decodeCacheBytes(data, sum, loc, focus)
+		_, _ = decodeCacheBytes(data, cacheDecodeContext{
+			gtfsSum:          sum,
+			location:         loc,
+			focusStopNumbers: focus,
+		})
 	})
 }
 
@@ -75,7 +79,11 @@ func FuzzDecodeCacheValidPrefix(f *testing.F) {
 	f.Add(buf.Bytes())
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		_, _ = decodeCacheBytes(data, sum, loc, focus)
+		_, _ = decodeCacheBytes(data, cacheDecodeContext{
+			gtfsSum:          sum,
+			location:         loc,
+			focusStopNumbers: focus,
+		})
 	})
 }
 

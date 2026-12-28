@@ -47,7 +47,11 @@ func decodeCacheFromBytesForTest(
 ) (*Timetable, error) {
 	cursor := &bytesCursor{data: data}
 
-	return decodeCache(cursor, gtfsSum, location, focus, func(rows int) ([]stopDeparture, error) {
+	return decodeCache(cursor, cacheDecodeContext{
+		gtfsSum:          gtfsSum,
+		location:         location,
+		focusStopNumbers: focus,
+	}, func(rows int) ([]stopDeparture, error) {
 		base := cursor.pos()
 
 		entries := make([]stopDeparture, rows)
@@ -102,7 +106,11 @@ func TestCacheRoundTrip(t *testing.T) {
 					t.Fatalf("write cache: %v", err)
 				}
 
-				return loadTimetableCache(path, sum, testLocation(t), focus)
+				return loadTimetableCache(path, cacheDecodeContext{
+					gtfsSum:          sum,
+					location:         testLocation(t),
+					focusStopNumbers: focus,
+				})
 			},
 		},
 	}
@@ -286,7 +294,11 @@ func TestCacheInvalidation(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := loadTimetableCache(path, test.sum, testLocation(t), test.focus)
+			_, err := loadTimetableCache(path, cacheDecodeContext{
+				gtfsSum:          test.sum,
+				location:         testLocation(t),
+				focusStopNumbers: test.focus,
+			})
 			if (err != nil) != test.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, test.wantErr)
 			}
@@ -312,7 +324,11 @@ func TestCacheTruncated(t *testing.T) {
 			t.Fatalf("write truncated cache: %v", err)
 		}
 
-		if _, err := loadTimetableCache(path, [32]byte{9}, testLocation(t), focus); err == nil {
+		if _, err := loadTimetableCache(path, cacheDecodeContext{
+			gtfsSum:          [32]byte{9},
+			location:         testLocation(t),
+			focusStopNumbers: focus,
+		}); err == nil {
 			t.Errorf("truncated cache at %d bytes decoded without error", cut)
 		}
 	}

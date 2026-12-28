@@ -10,11 +10,18 @@ import (
 	"unsafe"
 )
 
+// cacheDecodeContext carries the parameters every cache decode shares:
+// the GTFS fingerprint the cache must match, the timezone stop times
+// resolve in, and the focus stops the cache was built for.
+type cacheDecodeContext struct {
+	gtfsSum          [32]byte
+	location         *time.Location
+	focusStopNumbers []string
+}
+
 func loadTimetableCache(
 	path string,
-	gtfsSum [32]byte,
-	location *time.Location,
-	focusStopNumbers []string,
+	params cacheDecodeContext,
 ) (*Timetable, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -27,7 +34,7 @@ func loadTimetableCache(
 		return nil, err
 	}
 
-	timetable, err := loadTimetableCacheMmap(file, info.Size(), gtfsSum, location, focusStopNumbers)
+	timetable, err := loadTimetableCacheMmap(file, info.Size(), params)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +43,7 @@ func loadTimetableCache(
 		return timetable, nil
 	}
 
-	return loadTimetableCacheStream(file, gtfsSum, location, focusStopNumbers)
+	return loadTimetableCacheStream(file, params)
 }
 
 // loadTimetableCacheMmap attempts the mmap fast path. It returns a nil
@@ -46,9 +53,7 @@ func loadTimetableCache(
 func loadTimetableCacheMmap(
 	file *os.File,
 	size int64,
-	gtfsSum [32]byte,
-	location *time.Location,
-	focusStopNumbers []string,
+	params cacheDecodeContext,
 ) (*Timetable, error) {
 	if size == 0 {
 		return nil, nil
@@ -65,7 +70,7 @@ func loadTimetableCacheMmap(
 		return nil, nil
 	}
 
-	timetable, decodeErr := decodeCacheBytes(data, gtfsSum, location, focusStopNumbers)
+	timetable, decodeErr := decodeCacheBytes(data, params)
 	if decodeErr != nil {
 		_ = syscall.Munmap(data)
 
@@ -81,13 +86,11 @@ func loadTimetableCacheMmap(
 // the fallback when the file cannot be memory-mapped.
 func loadTimetableCacheStream(
 	file *os.File,
-	gtfsSum [32]byte,
-	location *time.Location,
-	focusStopNumbers []string,
+	params cacheDecodeContext,
 ) (*Timetable, error) {
 	counter := &readCounter{r: bufio.NewReaderSize(file, 1<<20)}
 
-	timetable, err := decodeCache(counter, gtfsSum, location, focusStopNumbers, func(rows int) ([]stopDeparture, error) {
+	timetable, err := decodeCache(counter, params, func(rows int) ([]stopDeparture, error) {
 		entries := make([]stopDeparture, rows)
 
 		if err := binary.Read(counter.r, binary.LittleEndian, &entries); err != nil {
@@ -136,13 +139,11 @@ func (c *bytesCursor) pos() int64 {
 
 func decodeCacheBytes(
 	data []byte,
-	gtfsSum [32]byte,
-	location *time.Location,
-	focusStopNumbers []string,
+	params cacheDecodeContext,
 ) (*Timetable, error) {
 	cursor := &bytesCursor{data: data}
 
-	return decodeCache(cursor, gtfsSum, location, focusStopNumbers,
+	return decodeCache(cursor, params,
 		func(rows int) ([]stopDeparture, error) {
 			if rows == 0 {
 				return nil, nil
@@ -162,9 +163,7 @@ func decodeCacheBytes(
 
 func decodeCache(
 	cursor cacheCursor,
-	gtfsSum [32]byte,
-	location *time.Location,
-	focusStopNumbers []string,
+	params cacheDecodeContext,
 	loadRows func(rows int) ([]stopDeparture, error),
 ) (*Timetable, error) {
 	magic, err := cursor.next(len(cacheMagic))
@@ -178,7 +177,7 @@ func decodeCache(
 	}
 
 	sum, err := cursor.next(32)
-	if err != nil || string(sum) != string(gtfsSum[:]) {
+	if err != nil || string(sum) != string(params.gtfsSum[:]) {
 		return nil, ErrCacheInvalid
 	}
 
@@ -187,11 +186,11 @@ func decodeCache(
 		return nil, err
 	}
 
-	if !stringSlicesEqual(focus, focusStopNumbers) {
+	if !stringSlicesEqual(focus, params.focusStopNumbers) {
 		return nil, ErrCacheInvalid
 	}
 
-	timetable, err := readStops(cursor, location)
+	timetable, err := readStops(cursor, params.location)
 	if err != nil {
 		return nil, err
 	}

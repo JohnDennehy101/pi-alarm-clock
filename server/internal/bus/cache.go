@@ -39,9 +39,11 @@ func OpenTimetable(
 	if sumErr == nil && cachePath != "" {
 		timetable, err := loadTimetableCache(
 			cachePath,
-			sum,
-			location,
-			focusStopNumbers,
+			cacheDecodeContext{
+				gtfsSum:          sum,
+				location:         location,
+				focusStopNumbers: focusStopNumbers,
+			},
 		)
 		if err == nil {
 			return timetable, nil
