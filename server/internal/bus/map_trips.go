@@ -446,117 +446,20 @@ func (t *Timetable) MapTrips(
 	windowMinutes int,
 	updates map[string]map[string]time.Time,
 ) ([]MapTrip, error) {
-	stopID, err := t.stopID(stopNumber)
+	query, err := t.newMapTripQuery(stopNumber, now, windowMinutes, updates)
 	if err != nil {
 		return nil, err
 	}
 
-	if t.focusTrips == nil {
-		return nil, fmt.Errorf("map trips unavailable for stop %q", stopNumber)
-	}
-
-	if windowMinutes <= 0 {
-		windowMinutes = mapTripWindowMinutes
-	}
-
-	now = now.In(t.location)
-
-	today := time.Date(
-		now.Year(),
-		now.Month(),
-		now.Day(),
-		0, 0, 0, 0,
-		t.location,
-	)
-
 	var trips []MapTrip
 
 	for offset := -1; offset <= 1; offset++ {
-		serviceDate := today.AddDate(0, 0, offset)
+		serviceDate := query.today.AddDate(0, 0, offset)
 
 		for _, trip := range t.focusTrips {
-			if trip.Stops[trip.focusIndex].StopID != stopID {
-				continue
+			if mapped, ok := t.mapTripAt(trip, serviceDate, query); ok {
+				trips = append(trips, mapped)
 			}
-
-			if !t.isServiceActive(trip.ServiceID, serviceDate) {
-				continue
-			}
-
-			arrival := serviceDate.Add(
-				trip.Stops[trip.focusIndex].Duration,
-			)
-
-			delay, isRealtime := tripDelay(trip, serviceDate, updates)
-			expected := arrival.Add(delay)
-
-			if expected.Before(now) {
-				continue
-			}
-
-			if expected.After(now.Add(
-				time.Duration(windowMinutes) * time.Minute,
-			)) {
-				continue
-			}
-
-			tripOffset := now.Sub(serviceDate) - delay
-			lat, lon := positionOnShapeAt(trip, tripOffset)
-			prevLat, prevLon := positionOnShapeAt(
-				trip,
-				tripOffset-time.Minute,
-			)
-
-			distNow, segmentIndex := distanceOnShapeAt(trip, tripOffset)
-			distPrev, _ := distanceOnShapeAt(
-				trip,
-				tripOffset-time.Minute,
-			)
-
-			focusDist := trip.shapeAtStop[trip.focusIndex]
-			if focusDist <= 0 {
-				focusDist = 1
-			}
-
-			stopFractions := make([]float64, 0, trip.focusIndex+1)
-			for i := 0; i <= trip.focusIndex; i++ {
-				stopFractions = append(
-					stopFractions,
-					trip.shapeAtStop[i]/focusDist,
-				)
-			}
-
-			stopsRemaining := trip.focusIndex - segmentIndex
-			if stopsRemaining < 0 {
-				stopsRemaining = 0
-			}
-
-			trips = append(trips, MapTrip{
-				TripID:      trip.TripID,
-				Route:       trip.Route,
-				Destination: trip.Destination,
-				ShapeID:     trip.ShapeID,
-
-				Lat:     lat,
-				Lon:     lon,
-				PrevLat: prevLat,
-				PrevLon: prevLon,
-
-				Arrival: expected,
-				MinutesToStop: int(math.Ceil(
-					expected.Sub(now).Minutes(),
-				)),
-				IsRealtime: isRealtime,
-
-				ProgressFraction: distNow / focusDist,
-				PreviousFraction: distPrev / focusDist,
-				StopFractions:    stopFractions,
-				StopsRemaining:   stopsRemaining,
-				ScheduledArrival: arrival,
-
-				Polyline: shapeCoordinates(trip.Shape),
-				Stops:    stopCoordinates(trip.Stops),
-			})
 		}
 	}
 
@@ -565,6 +468,167 @@ func (t *Timetable) MapTrips(
 	})
 
 	return trips, nil
+}
+
+// mapTripQuery is the resolved input for one MapTrips call: the focus
+// stop, the current time in the timetable's location, the day to
+// anchor the service-date scan on, the lookahead window, and the
+// realtime updates.
+type mapTripQuery struct {
+	stopID  string
+	now     time.Time
+	today   time.Time
+	window  time.Duration
+	updates map[string]map[string]time.Time
+}
+
+// newMapTripQuery resolves and validates the MapTrips inputs.
+func (t *Timetable) newMapTripQuery(
+	stopNumber string,
+	now time.Time,
+	windowMinutes int,
+	updates map[string]map[string]time.Time,
+) (mapTripQuery, error) {
+	stopID, err := t.stopID(stopNumber)
+	if err != nil {
+		return mapTripQuery{}, err
+	}
+
+	if t.focusTrips == nil {
+		return mapTripQuery{}, fmt.Errorf(
+			"map trips unavailable for stop %q",
+			stopNumber,
+		)
+	}
+
+	if windowMinutes <= 0 {
+		windowMinutes = mapTripWindowMinutes
+	}
+
+	now = now.In(t.location)
+
+	return mapTripQuery{
+		stopID: stopID,
+		now:    now,
+		today: time.Date(
+			now.Year(),
+			now.Month(),
+			now.Day(),
+			0, 0, 0, 0,
+			t.location,
+		),
+		window:  time.Duration(windowMinutes) * time.Minute,
+		updates: updates,
+	}, nil
+}
+
+// mapTripAt evaluates one focus trip against one service date,
+// returning the mapped trip and whether it serves the focus stop
+// inside the query window.
+func (t *Timetable) mapTripAt(
+	trip *focusTrip,
+	serviceDate time.Time,
+	query mapTripQuery,
+) (MapTrip, bool) {
+	focusStop := trip.Stops[trip.focusIndex]
+
+	if focusStop.StopID != query.stopID {
+		return MapTrip{}, false
+	}
+
+	if !t.isServiceActive(trip.ServiceID, serviceDate) {
+		return MapTrip{}, false
+	}
+
+	arrival := serviceDate.Add(focusStop.Duration)
+
+	delay, isRealtime := tripDelay(trip, serviceDate, query.updates)
+	expected := arrival.Add(delay)
+
+	if expected.Before(query.now) ||
+		expected.After(query.now.Add(query.window)) {
+		return MapTrip{}, false
+	}
+
+	snapshot := snapshotTripAt(trip, query.now.Sub(serviceDate)-delay)
+
+	return MapTrip{
+		TripID:      trip.TripID,
+		Route:       trip.Route,
+		Destination: trip.Destination,
+		ShapeID:     trip.ShapeID,
+
+		Lat:     snapshot.lat,
+		Lon:     snapshot.lon,
+		PrevLat: snapshot.prevLat,
+		PrevLon: snapshot.prevLon,
+
+		Arrival: expected,
+		MinutesToStop: int(math.Ceil(
+			expected.Sub(query.now).Minutes(),
+		)),
+		IsRealtime: isRealtime,
+
+		ProgressFraction: snapshot.progress,
+		PreviousFraction: snapshot.previous,
+		StopFractions:    snapshot.stopFractions,
+		StopsRemaining:   snapshot.stopsRemaining,
+		ScheduledArrival: arrival,
+
+		Polyline: shapeCoordinates(trip.Shape),
+		Stops:    stopCoordinates(trip.Stops),
+	}, true
+}
+
+// tripSnapshot captures a trip's position and progress at one moment.
+type tripSnapshot struct {
+	lat            float64
+	lon            float64
+	prevLat        float64
+	prevLon        float64
+	progress       float64
+	previous       float64
+	stopFractions  []float64
+	stopsRemaining int
+}
+
+// snapshotTripAt computes the trip's position and progress at the
+// given offset from the service date.
+func snapshotTripAt(trip *focusTrip, offset time.Duration) tripSnapshot {
+	lat, lon := positionOnShapeAt(trip, offset)
+	prevLat, prevLon := positionOnShapeAt(trip, offset-time.Minute)
+
+	distNow, segmentIndex := distanceOnShapeAt(trip, offset)
+	distPrev, _ := distanceOnShapeAt(trip, offset-time.Minute)
+
+	focusDist := trip.shapeAtStop[trip.focusIndex]
+	if focusDist <= 0 {
+		focusDist = 1
+	}
+
+	stopFractions := make([]float64, 0, trip.focusIndex+1)
+	for i := 0; i <= trip.focusIndex; i++ {
+		stopFractions = append(
+			stopFractions,
+			trip.shapeAtStop[i]/focusDist,
+		)
+	}
+
+	stopsRemaining := trip.focusIndex - segmentIndex
+	if stopsRemaining < 0 {
+		stopsRemaining = 0
+	}
+
+	return tripSnapshot{
+		lat:            lat,
+		lon:            lon,
+		prevLat:        prevLat,
+		prevLon:        prevLon,
+		progress:       distNow / focusDist,
+		previous:       distPrev / focusDist,
+		stopFractions:  stopFractions,
+		stopsRemaining: stopsRemaining,
+	}
 }
 
 func (t *Timetable) StopPosition(stopNumber string) (MapCoordinate, error) {
