@@ -185,11 +185,18 @@ func streamCSVRows(
 
 func field(record []string, headers map[string]int, name string) string {
 	index, ok := headers[name]
-	if !ok || index >= len(record) || index < 0 {
+	if !usableFieldIndex(index, ok, len(record)) {
 		return ""
 	}
 
 	return record[index]
+}
+
+// usableFieldIndex reports whether a header lookup result addresses
+// a field within the record: the column exists and its index falls
+// inside the record's fields.
+func usableFieldIndex(index int, ok bool, recordLen int) bool {
+	return ok && index >= 0 && index < recordLen
 }
 
 func (t *Timetable) loadStops(reader *zip.Reader) error {
