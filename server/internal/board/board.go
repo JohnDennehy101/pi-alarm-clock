@@ -551,17 +551,12 @@ func (b *BoardService) BoardURLForTimeline(
 		return "", fmt.Errorf("render time is before board session start")
 	}
 
-	slot := state.timeline.At(sessionStart, renderTime)
-
-	view, err := b.buildBoardView(
-		ctx,
-		stopNumber,
-		sessionStart,
-		renderTime,
-		slot,
-		state.timeline,
-		req.CalendarID,
-	)
+	view, err := b.buildBoardView(ctx, BoardRenderRequest{
+		SessionStart: sessionStart,
+		RenderTime:   renderTime,
+		Timeline:     state.timeline,
+		CalendarID:   req.CalendarID,
+	}, stopNumber)
 	if err != nil {
 		return "", err
 	}
@@ -629,54 +624,52 @@ func (b *BoardService) loadTimelineState(timeline *Timeline) (boardRenderState, 
 
 func (b *BoardService) buildBoardView(
 	ctx context.Context,
+	req BoardRenderRequest,
 	stopNumber string,
-	sessionStart time.Time,
-	renderTime time.Time,
-	slot BoardSlot,
-	timeline *Timeline,
-	calendarID string,
 ) (display.BoardView, error) {
+	slot := req.Timeline.At(req.SessionStart, req.RenderTime)
+
 	view := display.BoardView{Panel: slot.Panel}
 
 	switch slot.Panel {
 	case display.PanelBus:
-		departures, err := b.loadBusDepartures(ctx, stopNumber, renderTime)
+		departures, err := b.loadBusDepartures(ctx, stopNumber, req.RenderTime)
 		if err != nil {
 			return display.BoardView{}, fmt.Errorf("loading bus departures: %w", err)
 		}
 		view.Departures = departures
 	case display.PanelBusMap:
-		mapBoard, err := b.loadBusMap(stopNumber, renderTime)
+		mapBoard, err := b.loadBusMap(stopNumber, req.RenderTime)
 		if err != nil {
 			return display.BoardView{}, fmt.Errorf("loading bus map: %w", err)
 		}
 		view.Map = mapBoard
 	case display.PanelBusProgress:
-		progress, err := b.loadBusProgress(stopNumber, renderTime, slot.Tick)
+		progress, err := b.loadBusProgress(stopNumber, req.RenderTime, slot.Tick)
 		if err != nil {
 			return display.BoardView{}, fmt.Errorf("loading bus progress: %w", err)
 		}
 		view.Progress = progress
 	case display.PanelCalendarCountdown:
 		if b.calendar != nil {
-			remaining := timeline.StepRemaining(sessionStart, renderTime, slot)
-			view.Calendar = b.calendar.CountdownView(calendarID, renderTime, remaining)
+			remaining := req.Timeline.StepRemaining(req.SessionStart, req.RenderTime, slot)
+			view.Calendar = b.calendar.CountdownView(req.CalendarID, req.RenderTime, remaining)
 		}
 	case display.PanelCalendarGrid:
 		if b.calendar != nil {
-			view.Calendar = b.calendar.GridView(calendarID, renderTime)
+			view.Calendar = b.calendar.GridView(req.CalendarID, req.RenderTime)
 		}
 	case display.PanelCalendarReveal:
 		if b.calendar != nil {
 			stage := min(
-				int(timeline.StepElapsed(sessionStart, renderTime, slot)/degradedVideoRefresh),
+				int(req.Timeline.StepElapsed(req.SessionStart, req.RenderTime, slot)/degradedVideoRefresh),
 				calendarRevealStages-1,
 			)
-			view.Calendar = b.calendar.RevealView(ctx, calendarID, renderTime, stage)
+			view.Calendar = b.calendar.RevealView(ctx, req.CalendarID, req.RenderTime, stage)
 		}
 	case display.PanelCalendarContent:
 		if b.calendar != nil {
-			view.Calendar = b.calendar.ContentView(ctx, calendarID, renderTime)
+			view.Calendar = b.calendar.ContentView(ctx, req.CalendarID, req.RenderTime)
 		}
 	}
 
