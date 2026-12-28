@@ -51,13 +51,31 @@ func main() {
 	)
 	flag.Parse()
 
-	if *minutes < 1 {
+	opts := previewOptions{
+		minutes: *minutes,
+		stop:    *stop,
+		order:   *order,
+		video:   *video,
+		date:    *date,
+	}
+
+	if opts.minutes < 1 {
 		log.Fatalf("-minutes must be at least 1")
 	}
 
-	if err := run(*minutes, *stop, *order, *video, *date); err != nil {
+	if err := run(opts); err != nil {
 		log.Fatalf("board preview failed: %v", err)
 	}
+}
+
+// previewOptions carries the command-line flag values through the setup
+// and render phases as a single value, avoiding long parameter lists.
+type previewOptions struct {
+	minutes int
+	stop    string
+	order   string
+	video   string
+	date    string
 }
 
 // previewSetup groups the constructed services and resolved configuration
@@ -71,7 +89,7 @@ type previewSetup struct {
 	stop       string
 }
 
-func run(minutes int, stop string, order string, video string, date string) error {
+func run(opts previewOptions) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("loading configuration: %w", err)
@@ -79,16 +97,16 @@ func run(minutes int, stop string, order string, video string, date string) erro
 
 	ctx := context.Background()
 
-	setup, err := setupPreview(ctx, cfg, stop, order)
+	setup, err := setupPreview(ctx, cfg, opts)
 	if err != nil {
 		return err
 	}
 
-	if video != "" {
-		return renderVideoClip(ctx, setup.boardSvc, cfg.DataDir, video, date)
+	if opts.video != "" {
+		return renderVideoClip(ctx, setup, opts)
 	}
 
-	return walkFrames(ctx, setup, minutes, date)
+	return walkFrames(ctx, setup, opts)
 }
 
 // setupPreview constructs the board service, calendar content, and
@@ -99,9 +117,9 @@ func run(minutes int, stop string, order string, video string, date string) erro
 func setupPreview(
 	ctx context.Context,
 	cfg *config.Config,
-	stop string,
-	order string,
+	opts previewOptions,
 ) (*previewSetup, error) {
+	stop := opts.stop
 	if stop == "" {
 		stop = cfg.BusStopNumber
 	}
@@ -111,7 +129,7 @@ func setupPreview(
 		log.Printf("Bus timetable unavailable: %v", err)
 	}
 
-	timeline, catalog, err := loadPreviewTimeline(cfg, order)
+	timeline, catalog, err := loadPreviewTimeline(cfg, opts.order)
 	if err != nil {
 		return nil, err
 	}
@@ -241,13 +259,12 @@ func setupPreviewRenderer(cfg *config.Config) (*display.BoardRenderer, error) {
 func walkFrames(
 	ctx context.Context,
 	setup *previewSetup,
-	minutes int,
-	date string,
+	opts previewOptions,
 ) error {
-	start := sessionStart(date)
-	end := start.Add(time.Duration(minutes) * time.Minute)
+	start := sessionStart(opts.date)
+	end := start.Add(time.Duration(opts.minutes) * time.Minute)
 
-	fmt.Printf("Rendering %d minutes to %s\n", minutes, setup.boardsRoot)
+	fmt.Printf("Rendering %d minutes to %s\n", opts.minutes, setup.boardsRoot)
 
 	renderAt := start
 	for renderAt.Before(end) {
@@ -293,28 +310,26 @@ func sessionStart(date string) time.Time {
 
 func renderVideoClip(
 	ctx context.Context,
-	boardSvc *board.BoardService,
-	dataDir string,
-	video string,
-	date string,
+	setup *previewSetup,
+	opts previewOptions,
 ) error {
-	panel, err := display.ParsePanel(video)
+	panel, err := display.ParsePanel(opts.video)
 	if err != nil {
 		return fmt.Errorf("-video: %w", err)
 	}
 
-	at := sessionStart(date)
-	if date == "" {
+	at := sessionStart(opts.date)
+	if opts.date == "" {
 		at = time.Now().Truncate(time.Minute)
 	}
 
-	url, err := boardSvc.RenderPreviewVideo(ctx, "", panel, at)
+	url, err := setup.boardSvc.RenderPreviewVideo(ctx, "", panel, at)
 	if err != nil {
-		return fmt.Errorf("rendering %s: %w", video, err)
+		return fmt.Errorf("rendering %s: %w", opts.video, err)
 	}
 
 	key := strings.TrimSuffix(path.Base(url), ".mp4")
-	target := filepath.Join(dataDir, "boards", "videos", key+".mp4")
+	target := filepath.Join(setup.cfg.DataDir, "boards", "videos", key+".mp4")
 
 	fmt.Printf("Clip rendered: %s\n", target)
 	fmt.Println("No Chromecast devices were contacted.")
