@@ -729,7 +729,11 @@ func (s *ChromecastService) prewarmBoardVideos(ctx context.Context,
 		return
 	}
 
-	board.PrewarmVideoSlots(ctx, provider, start, timeline, calendarID, func(panel display.Panel, err error) {
+	board.PrewarmVideoSlots(ctx, provider, board.VideoCycle{
+		SessionStart: start,
+		Timeline:     timeline,
+		CalendarID:   calendarID,
+	}, func(panel display.Panel, err error) {
 		log.Printf("Chromecast: prewarming board video failed: %v", err)
 	})
 }

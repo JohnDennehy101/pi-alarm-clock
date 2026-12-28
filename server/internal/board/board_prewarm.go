@@ -209,51 +209,62 @@ func (b *BoardService) prewarmTimelineCycle(
 	timeline *Timeline,
 	calendarID string,
 ) {
-	PrewarmVideoSlots(ctx, b, start, timeline, calendarID, func(panel display.Panel, err error) {
+	PrewarmVideoSlots(ctx, b, VideoCycle{
+		SessionStart: start,
+		Timeline:     timeline,
+		CalendarID:   calendarID,
+	}, func(panel display.Panel, err error) {
 		log.Printf("Board prewarm: prewarming %s: %v", panel, err)
 	})
 }
 
-// PrewarmVideoSlots walks one full timeline cycle starting at start and
-// kicks off a background encode for each distinct video panel. errLog
-// receives prewarm failures so callers keep their exact log wording.
+// VideoCycle describes one timeline cycle to walk for video
+// prewarming: the session start, the timeline, and the calendar the
+// session renders.
+type VideoCycle struct {
+	SessionStart time.Time
+	Timeline     *Timeline
+	CalendarID   string
+}
+
+// PrewarmVideoSlots walks one full timeline cycle and kicks off a
+// background encode for each distinct video panel. errLog receives
+// prewarm failures so callers keep their exact log wording.
 func PrewarmVideoSlots(
 	ctx context.Context,
 	provider BoardProvider,
-	start time.Time,
-	timeline *Timeline,
-	calendarID string,
+	cycle VideoCycle,
 	errLog func(panel display.Panel, err error),
 ) {
-	if timeline == nil {
+	if cycle.Timeline == nil {
 		return
 	}
 
-	span := timeline.IntroTotal() + timeline.Total()
+	span := cycle.Timeline.IntroTotal() + cycle.Timeline.Total()
 	if span <= 0 {
 		return
 	}
 
 	seen := map[display.Panel]bool{}
-	now := start
+	now := cycle.SessionStart
 
-	for now.Before(start.Add(span)) {
-		slot := timeline.At(start, now)
+	for now.Before(cycle.SessionStart.Add(span)) {
+		slot := cycle.Timeline.At(cycle.SessionStart, now)
 
 		if slot.Kind == StepKindVideo && !seen[slot.Panel] {
 			seen[slot.Panel] = true
 
 			if err := provider.PrewarmVideoForTimeline(ctx, BoardRenderRequest{
-				SessionStart: start,
+				SessionStart: cycle.SessionStart,
 				RenderTime:   now,
-				Timeline:     timeline,
-				CalendarID:   calendarID,
+				Timeline:     cycle.Timeline,
+				CalendarID:   cycle.CalendarID,
 			}); err != nil {
 				errLog(slot.Panel, err)
 			}
 		}
 
-		boundary := timeline.NextBoundary(start, now)
+		boundary := cycle.Timeline.NextBoundary(cycle.SessionStart, now)
 		if !boundary.After(now) {
 			return
 		}
