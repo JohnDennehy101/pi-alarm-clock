@@ -174,27 +174,39 @@ func parseStepKind(value string, viewName ViewName) (StepKind, error) {
 	}
 }
 
+// viewNamePanels maps every accepted view name (lower-case, trimmed)
+// to its panel.
+var viewNamePanels = map[string]display.Panel{
+	"weather":            display.PanelWeather,
+	"bus":                display.PanelBus,
+	"schedule":           display.PanelBus,
+	"timetable":          display.PanelBus,
+	"bus.schedule":       display.PanelBus,
+	"bus.timetable":      display.PanelBus,
+	"map":                display.PanelBusMap,
+	"bus.map":            display.PanelBusMap,
+	"progress":           display.PanelBusProgress,
+	"bus.progress":       display.PanelBusProgress,
+	"track":              display.PanelBusProgress,
+	"bus.track":          display.PanelBusProgress,
+	"calendar":           display.PanelCalendarGrid,
+	"calendar.grid":      display.PanelCalendarGrid,
+	"grid":               display.PanelCalendarGrid,
+	"calendar.countdown": display.PanelCalendarCountdown,
+	"countdown":          display.PanelCalendarCountdown,
+	"calendar.reveal":    display.PanelCalendarReveal,
+	"reveal":             display.PanelCalendarReveal,
+	"calendar.content":   display.PanelCalendarContent,
+	"content":            display.PanelCalendarContent,
+}
+
 func panelForViewName(name string) (display.Panel, error) {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "weather":
-		return display.PanelWeather, nil
-	case "bus", "schedule", "timetable", "bus.schedule", "bus.timetable":
-		return display.PanelBus, nil
-	case "map", "bus.map":
-		return display.PanelBusMap, nil
-	case "progress", "bus.progress", "track", "bus.track":
-		return display.PanelBusProgress, nil
-	case "calendar", "calendar.grid", "grid":
-		return display.PanelCalendarGrid, nil
-	case "calendar.countdown", "countdown":
-		return display.PanelCalendarCountdown, nil
-	case "calendar.reveal", "reveal":
-		return display.PanelCalendarReveal, nil
-	case "calendar.content", "content":
-		return display.PanelCalendarContent, nil
-	default:
+	panel, ok := viewNamePanels[strings.ToLower(strings.TrimSpace(name))]
+	if !ok {
 		return display.PanelWeather, fmt.Errorf("unknown board view %q", name)
 	}
+
+	return panel, nil
 }
 
 func parseEntryList(expr string) ([]viewEntry, error) {
