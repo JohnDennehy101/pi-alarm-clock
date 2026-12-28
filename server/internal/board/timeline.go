@@ -124,27 +124,61 @@ func (tl *Timeline) scaleIntroToDuration(total time.Duration) error {
 		return nil
 	}
 
-	defaultTotal := tl.IntroTotal()
-	defaultSec := int64(defaultTotal / time.Second)
+	defaultSec, err := tl.introBaseSeconds(total)
+	if err != nil {
+		return err
+	}
+
+	if total == tl.IntroTotal() {
+		return nil
+	}
+
+	targetSec, err := introTargetSeconds(total)
+	if err != nil {
+		return err
+	}
+
+	tl.scaleIntroSteps(defaultSec, targetSec)
+
+	if err := tl.validate(); err != nil {
+		return fmt.Errorf("board intro duration %s: %w", total, err)
+	}
+
+	return nil
+}
+
+// introBaseSeconds returns the intro's current total in whole seconds,
+// rejecting intros whose steps are shorter than the 1s step minimum.
+func (tl *Timeline) introBaseSeconds(total time.Duration) (int64, error) {
+	defaultSec := int64(tl.IntroTotal() / time.Second)
 	if defaultSec <= 0 {
-		return fmt.Errorf(
+		return 0, fmt.Errorf(
 			"board intro duration %s: intro steps are shorter than 1s",
 			total,
 		)
 	}
 
-	if total == defaultTotal {
-		return nil
-	}
+	return defaultSec, nil
+}
 
+// introTargetSeconds converts the requested intro duration to whole
+// seconds, rejecting anything below the 1s step minimum.
+func introTargetSeconds(total time.Duration) (int64, error) {
 	targetSec := int64(total / time.Second)
 	if targetSec <= 0 {
-		return fmt.Errorf(
+		return 0, fmt.Errorf(
 			"board intro duration %s is below the 1s step minimum",
 			total,
 		)
 	}
 
+	return targetSec, nil
+}
+
+// scaleIntroSteps rescales the intro steps proportionally to targetSec
+// seconds out of defaultSec, with any rounding remainder landing on the
+// last step. A frames step's refresh is capped at its new duration.
+func (tl *Timeline) scaleIntroSteps(defaultSec, targetSec int64) {
 	var assigned int64
 
 	for i := range tl.Intro {
@@ -162,12 +196,6 @@ func (tl *Timeline) scaleIntroToDuration(total time.Duration) error {
 			step.Refresh = step.Duration
 		}
 	}
-
-	if err := tl.validate(); err != nil {
-		return fmt.Errorf("board intro duration %s: %w", total, err)
-	}
-
-	return nil
 }
 
 func (tl *Timeline) Duration(slot BoardSlot) time.Duration {
@@ -194,23 +222,18 @@ func (tl *Timeline) StepElapsed(start, t time.Time, slot BoardSlot) time.Duratio
 	}
 
 	elapsed := t.Sub(start)
-
 	introLen := len(tl.Intro)
+
 	if slot.Step < introLen {
-		var stepStart time.Duration
-		for i := 0; i < slot.Step; i++ {
-			stepStart += tl.Intro[i].Duration
-		}
-
-		within := elapsed - stepStart
-		if within > 0 {
-			return min(within, tl.Intro[slot.Step].Duration)
-		}
-
-		return 0
+		return elapsedWithinSteps(tl.Intro, slot.Step, elapsed)
 	}
 
-	loopStep := slot.Step - introLen
+	return tl.loopStepElapsed(slot.Step-introLen, elapsed)
+}
+
+// loopStepElapsed returns how far the loop is inside the step at
+// loopStep, wrapping elapsed around the loop total after the intro.
+func (tl *Timeline) loopStepElapsed(loopStep int, elapsed time.Duration) time.Duration {
 	if loopStep < 0 || loopStep >= len(tl.Steps) {
 		return 0
 	}
@@ -220,24 +243,27 @@ func (tl *Timeline) StepElapsed(start, t time.Time, slot BoardSlot) time.Duratio
 		return 0
 	}
 
-	loopElapsed := elapsed - tl.IntroTotal()
-	if loopElapsed < 0 {
-		loopElapsed = 0
-	}
-
+	loopElapsed := max(elapsed-tl.IntroTotal(), 0)
 	offset := loopElapsed % total
 
+	return elapsedWithinSteps(tl.Steps, loopStep, offset)
+}
+
+// elapsedWithinSteps returns how far elapsed sits inside the step at
+// index: the preceding steps' durations subtracted from elapsed,
+// floored at 0 and capped at the step's duration.
+func elapsedWithinSteps(steps []TimelineStep, index int, elapsed time.Duration) time.Duration {
 	var stepStart time.Duration
-	for i := 0; i < loopStep; i++ {
-		stepStart += tl.Steps[i].Duration
+	for i := 0; i < index; i++ {
+		stepStart += steps[i].Duration
 	}
 
-	within := offset - stepStart
+	within := elapsed - stepStart
 	if within <= 0 {
 		return 0
 	}
 
-	return min(within, tl.Steps[loopStep].Duration)
+	return min(within, steps[index].Duration)
 }
 
 func (tl *Timeline) StepRemaining(start, t time.Time, slot BoardSlot) time.Duration {
