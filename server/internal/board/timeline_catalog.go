@@ -755,41 +755,54 @@ func (c *TimelineCatalog) stepsForEntries(entries []viewEntry) ([]TimelineStep, 
 	steps := make([]TimelineStep, 0, len(entries))
 
 	for _, entry := range entries {
-		panel, err := panelForViewName(entry.Name)
+		step, err := c.stepForEntry(entry)
 		if err != nil {
 			return nil, err
 		}
 
-		settings, ok := c.views[panel]
-		if !ok {
-			settings = defaultViewSettings(panel)
-		}
-
-		if entry.Duration != nil {
-			settings.Duration = *entry.Duration
-		}
-
-		if entry.Refresh != nil {
-			if settings.Kind == StepKindVideo {
-				return nil, fmt.Errorf(
-					"view %s: kind video cannot set a refresh",
-					entry.Name,
-				)
-			}
-
-			settings.Refresh = *entry.Refresh
-		}
-
-		settings.Panel = panel
-
-		if settings.Kind == StepKindFrames && settings.Refresh > settings.Duration {
-			settings.Refresh = settings.Duration
-		}
-
-		steps = append(steps, settings)
+		steps = append(steps, step)
 	}
 
 	return steps, nil
+}
+
+// stepForEntry resolves one entry to its timeline step: the catalog
+// settings for the entry's panel (or the panel defaults), with the
+// entry's own duration and refresh overrides applied and the refresh
+// clamped to the duration for frames steps.
+func (c *TimelineCatalog) stepForEntry(entry viewEntry) (TimelineStep, error) {
+	panel, err := panelForViewName(entry.Name)
+	if err != nil {
+		return TimelineStep{}, err
+	}
+
+	settings, ok := c.views[panel]
+	if !ok {
+		settings = defaultViewSettings(panel)
+	}
+
+	if entry.Duration != nil {
+		settings.Duration = *entry.Duration
+	}
+
+	if entry.Refresh != nil {
+		if settings.Kind == StepKindVideo {
+			return TimelineStep{}, fmt.Errorf(
+				"view %s: kind video cannot set a refresh",
+				entry.Name,
+			)
+		}
+
+		settings.Refresh = *entry.Refresh
+	}
+
+	settings.Panel = panel
+
+	if settings.Kind == StepKindFrames && settings.Refresh > settings.Duration {
+		settings.Refresh = settings.Duration
+	}
+
+	return settings, nil
 }
 
 // orderEntries resolves a single-line order expression (from the alarm
