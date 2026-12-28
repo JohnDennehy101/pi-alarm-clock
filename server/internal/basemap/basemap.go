@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
 const (
@@ -54,29 +56,25 @@ func NewMapboxProviderWithClient(token, cacheDir string, client *http.Client) *M
 
 func (p *MapboxProvider) FetchBasemap(
 	ctx context.Context,
-	lat float64,
-	lon float64,
-	zoom float64,
-	width int,
-	height int,
+	req display.BasemapRequest,
 ) (image.Image, error) {
 	key := fmt.Sprintf(
 		"mapbox-dark-%.5f-%.5f-%.1f-%dx%d.png",
-		lat,
-		lon,
-		zoom,
-		width,
-		height,
+		req.Center.Lat,
+		req.Center.Lon,
+		req.Zoom,
+		req.Width,
+		req.Height,
 	)
 
 	url := fmt.Sprintf(
 		"https://api.mapbox.com/styles/v1/mapbox/dark-v11/static/"+
 			"%s,%s,%s/%dx%d?access_token=%s",
-		formatCoord(lon),
-		formatCoord(lat),
-		strconv.FormatFloat(zoom, 'f', 1, 64),
-		width,
-		height,
+		formatCoord(req.Center.Lon),
+		formatCoord(req.Center.Lat),
+		strconv.FormatFloat(req.Zoom, 'f', 1, 64),
+		req.Width,
+		req.Height,
 		p.token,
 	)
 

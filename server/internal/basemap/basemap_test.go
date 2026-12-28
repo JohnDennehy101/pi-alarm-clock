@@ -12,7 +12,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
+
+// testBasemapRequest is the request every FetchBasemap test shares: a
+// Dublin city-centre fix at zoom 14, rendered at 256x256.
+func testBasemapRequest() display.BasemapRequest {
+	return display.BasemapRequest{
+		Center: display.MapPoint{Lat: 53.35, Lon: -6.26},
+		Zoom:   14.0,
+		Width:  256,
+		Height: 256,
+	}
+}
 
 // roundTripFunc adapts a function to http.RoundTripper.
 type roundTripFunc func(req *http.Request) (*http.Response, error)
@@ -66,7 +79,7 @@ func TestFetchBasemapDecodesValidPNG(t *testing.T) {
 
 	provider := NewMapboxProviderWithClient("test-token", t.TempDir(), client)
 
-	img, err := provider.FetchBasemap(context.Background(), 53.35, -6.26, 14.0, 256, 256)
+	img, err := provider.FetchBasemap(context.Background(), testBasemapRequest())
 	if err != nil {
 		t.Fatalf("FetchBasemap: %v", err)
 	}
@@ -93,7 +106,7 @@ func TestFetchBasemapRejectsNonOKStatus(t *testing.T) {
 
 	provider := NewMapboxProviderWithClient("test-token", t.TempDir(), client)
 
-	_, err := provider.FetchBasemap(context.Background(), 53.35, -6.26, 14.0, 256, 256)
+	_, err := provider.FetchBasemap(context.Background(), testBasemapRequest())
 	if err == nil {
 		t.Fatal("expected an error for a 403 status")
 	}
@@ -110,7 +123,7 @@ func TestFetchBasemapPropagatesNetworkError(t *testing.T) {
 
 	provider := NewMapboxProviderWithClient("test-token", t.TempDir(), client)
 
-	_, err := provider.FetchBasemap(context.Background(), 53.35, -6.26, 14.0, 256, 256)
+	_, err := provider.FetchBasemap(context.Background(), testBasemapRequest())
 	if err == nil {
 		t.Fatal("expected an error for a network failure")
 	}
@@ -128,7 +141,7 @@ func TestFetchBasemapRejectsInvalidImageData(t *testing.T) {
 
 	provider := NewMapboxProviderWithClient("test-token", t.TempDir(), client)
 
-	_, err := provider.FetchBasemap(context.Background(), 53.35, -6.26, 14.0, 256, 256)
+	_, err := provider.FetchBasemap(context.Background(), testBasemapRequest())
 	if err == nil {
 		t.Fatal("expected an error for invalid image data")
 	}
@@ -155,7 +168,7 @@ func TestFetchBasemapServesFromDiskCache(t *testing.T) {
 
 	provider := NewMapboxProviderWithClient("test-token", cacheDir, client)
 
-	img, err := provider.FetchBasemap(context.Background(), 53.35, -6.26, 14.0, 256, 256)
+	img, err := provider.FetchBasemap(context.Background(), testBasemapRequest())
 	if err != nil {
 		t.Fatalf("FetchBasemap from disk cache: %v", err)
 	}
@@ -182,12 +195,12 @@ func TestFetchBasemapServesFromMemoryCache(t *testing.T) {
 	provider := NewMapboxProviderWithClient("test-token", t.TempDir(), client)
 
 	// First call fetches from the network.
-	if _, err := provider.FetchBasemap(context.Background(), 53.35, -6.26, 14.0, 256, 256); err != nil {
+	if _, err := provider.FetchBasemap(context.Background(), testBasemapRequest()); err != nil {
 		t.Fatalf("first FetchBasemap: %v", err)
 	}
 
 	// Second call serves from the in-memory cache.
-	if _, err := provider.FetchBasemap(context.Background(), 53.35, -6.26, 14.0, 256, 256); err != nil {
+	if _, err := provider.FetchBasemap(context.Background(), testBasemapRequest()); err != nil {
 		t.Fatalf("second FetchBasemap: %v", err)
 	}
 
@@ -220,7 +233,7 @@ func TestFetchBasemapFallsBackToStaleDiskCache(t *testing.T) {
 
 	provider := NewMapboxProviderWithClient("test-token", cacheDir, client)
 
-	img, err := provider.FetchBasemap(context.Background(), 53.35, -6.26, 14.0, 256, 256)
+	img, err := provider.FetchBasemap(context.Background(), testBasemapRequest())
 	if err != nil {
 		t.Fatalf("FetchBasemap with stale fallback: %v", err)
 	}
@@ -245,7 +258,7 @@ func TestFetchBasemapWritesToDiskCache(t *testing.T) {
 
 	provider := NewMapboxProviderWithClient("test-token", cacheDir, client)
 
-	if _, err := provider.FetchBasemap(context.Background(), 53.35, -6.26, 14.0, 256, 256); err != nil {
+	if _, err := provider.FetchBasemap(context.Background(), testBasemapRequest()); err != nil {
 		t.Fatalf("FetchBasemap: %v", err)
 	}
 

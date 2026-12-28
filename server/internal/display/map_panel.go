@@ -12,15 +12,17 @@ import (
 	"golang.org/x/image/font"
 )
 
+// BasemapRequest describes one basemap fetch: the map centre, zoom
+// level, and pixel dimensions of the image to return.
+type BasemapRequest struct {
+	Center MapPoint
+	Zoom   float64
+	Width  int
+	Height int
+}
+
 type BasemapProvider interface {
-	FetchBasemap(
-		ctx context.Context,
-		lat float64,
-		lon float64,
-		zoom float64,
-		width int,
-		height int,
-	) (image.Image, error)
+	FetchBasemap(ctx context.Context, req BasemapRequest) (image.Image, error)
 }
 
 type MapPoint struct {
@@ -211,14 +213,12 @@ func (r *BoardRenderer) drawBasemap(
 		return false
 	}
 
-	basemap, err := r.basemap.FetchBasemap(
-		ctx,
-		board.StopPosition.Lat,
-		board.StopPosition.Lon,
-		projection.zoom,
-		BoardWidth,
-		BoardHeight,
-	)
+	basemap, err := r.basemap.FetchBasemap(ctx, BasemapRequest{
+		Center: board.StopPosition,
+		Zoom:   projection.zoom,
+		Width:  BoardWidth,
+		Height: BoardHeight,
+	})
 	if err != nil || basemap == nil {
 		return false
 	}
