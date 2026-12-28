@@ -217,15 +217,12 @@ func TestRunBoardCastCarriesCalendarReference(t *testing.T) {
 
 	err := cast.RunBoardCast(
 		context.Background(),
-		"cast-uuid",
-		30,
-		"",
-		"morning",
-		"",
-		"",
-		nil,
-		time.Time{},
-		"cal-1",
+		alarmapp.BoardCastParams{
+			DeviceID:      "cast-uuid",
+			WindowMinutes: 30,
+			Preset:        "morning",
+			CalendarID:    "cal-1",
+		},
 	)
 
 	// The provider halts the cast at its first request.

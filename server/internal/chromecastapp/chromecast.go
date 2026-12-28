@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecast"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
@@ -399,41 +400,34 @@ func (s *ChromecastService) CastBoard(
 // RunBoardCast casts an alarm's board session. The board selection is
 // the alarm's stored preset reference (resolved through the preset
 // store) or, when no reference is set, its custom-order expression;
-// exactly one is set. introDuration, when set, rescales the resolved
-// intro steps so the intro totals it. calendarID is the alarm's stored
-// calendar reference; the cast renders that calendar, and an empty
-// reference renders no calendar content.
+// exactly one is set. params.IntroDuration, when set, rescales the
+// resolved intro steps so the intro totals it. params.CalendarID is the
+// alarm's stored calendar reference; the cast renders that calendar, and
+// an empty reference renders no calendar content.
 func (s *ChromecastService) RunBoardCast(
 	ctx context.Context,
-	deviceID string,
-	windowMinutes int,
-	stopNumber string,
-	preset string,
-	order string,
-	intro string,
-	introDuration *time.Duration,
-	sessionStart time.Time,
-	calendarID string,
+	params alarmapp.BoardCastParams,
 ) error {
+	windowMinutes := params.WindowMinutes
 	if windowMinutes <= 0 {
 		windowMinutes = chromecastDefaultDisplayDurationMinutes
 	}
 
-	timeline, err := s.timelineFor(preset, order, intro, introDuration)
+	timeline, err := s.timelineFor(params.Preset, params.Order, params.Intro, params.IntroDuration)
 	if err != nil {
 		log.Printf(
 			"Chromecast: board preset %q, timeline %q or intro %q invalid, adapting: %v",
-			preset,
-			order,
-			intro,
+			params.Preset,
+			params.Order,
+			params.Intro,
 			err,
 		)
 
-		if timeline, err = s.timelineFor(preset, order, "", nil); err != nil {
+		if timeline, err = s.timelineFor(params.Preset, params.Order, "", nil); err != nil {
 			log.Printf(
 				"Chromecast: board preset %q or timeline %q invalid, using default: %v",
-				preset,
-				order,
+				params.Preset,
+				params.Order,
 				err,
 			)
 
@@ -443,31 +437,31 @@ func (s *ChromecastService) RunBoardCast(
 		}
 	}
 
-	start := boardSessionStart(sessionStart)
+	start := boardSessionStart(params.SessionStart)
 
-	firstURL, err := s.boardURL(ctx, start, start, stopNumber, timeline, calendarID)
+	firstURL, err := s.boardURL(ctx, start, start, params.StopNumber, timeline, params.CalendarID)
 	if err != nil {
 		return err
 	}
 
-	client, err := s.connectBoardRetry(ctx, deviceID, firstURL)
+	client, err := s.connectBoardRetry(ctx, params.DeviceID, firstURL)
 	if err != nil {
 		return err
 	}
 
 	defer client.Close()
 
-	s.playInitialBoardVideo(ctx, client, start, timeline, calendarID)
+	s.playInitialBoardVideo(ctx, client, start, timeline, params.CalendarID)
 
 	return s.refreshBoardCast(
 		ctx,
 		client,
-		deviceID,
+		params.DeviceID,
 		start,
 		windowMinutes,
-		stopNumber,
+		params.StopNumber,
 		timeline,
-		calendarID,
+		params.CalendarID,
 	)
 }
 

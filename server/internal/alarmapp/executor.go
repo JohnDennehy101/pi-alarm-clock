@@ -115,18 +115,15 @@ func (e *Executor) StartBoardDisplay(
 		// server; log and let the alarm board end instead.
 		defer recoverCastPanic("alarm board display")
 
-		if err := e.chromecast.RunBoardCast(
-			ctx,
-			a.Chromecast.DeviceID,
-			a.Chromecast.DisplayDurationMinutes,
-			"",
-			a.Chromecast.BoardTimelinePreset,
-			a.Chromecast.BoardTimeline,
-			a.Chromecast.BoardIntro,
-			BoardIntroDuration(a.Chromecast),
-			time.Time{},
-			a.Chromecast.CalendarID,
-		); err != nil {
+		if err := e.chromecast.RunBoardCast(ctx, BoardCastParams{
+			DeviceID:      a.Chromecast.DeviceID,
+			WindowMinutes: a.Chromecast.DisplayDurationMinutes,
+			Preset:        a.Chromecast.BoardTimelinePreset,
+			Order:         a.Chromecast.BoardTimeline,
+			Intro:         a.Chromecast.BoardIntro,
+			IntroDuration: BoardIntroDuration(a.Chromecast),
+			CalendarID:    a.Chromecast.CalendarID,
+		}); err != nil {
 			log.Printf(
 				"alarm %s: displaying Chromecast board failed: %v",
 				a.ID,

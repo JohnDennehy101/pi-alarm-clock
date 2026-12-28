@@ -70,21 +70,26 @@ type KasaPlugControl interface {
 	SwitchOn(ctx context.Context, plugID string) error
 }
 
+// BoardCastParams carries everything a board cast needs, so the port
+// takes a single params value instead of a long argument list.
+// SessionStart zero means "now"; IntroDuration nil leaves the intro at
+// its resolved length; an empty CalendarID renders no calendar content.
+type BoardCastParams struct {
+	DeviceID      string
+	WindowMinutes int
+	StopNumber    string
+	Preset        string
+	Order         string
+	Intro         string
+	IntroDuration *time.Duration
+	SessionStart  time.Time
+	CalendarID    string
+}
+
 // ChromecastBoardCast is the consumer-owned port for board casting during
 // alarm firing.
 type ChromecastBoardCast interface {
-	RunBoardCast(
-		ctx context.Context,
-		deviceID string,
-		windowMinutes int,
-		stopNumber string,
-		preset string,
-		order string,
-		intro string,
-		introDuration *time.Duration,
-		sessionStart time.Time,
-		calendarID string,
-	) error
+	RunBoardCast(ctx context.Context, params BoardCastParams) error
 }
 
 // BoardIntroDuration converts an alarm's stored intro duration (whole
