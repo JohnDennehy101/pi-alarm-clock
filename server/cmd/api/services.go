@@ -40,14 +40,83 @@ type serviceBundle struct {
 	renderer *display.BoardRenderer
 }
 
+// deviceServices groups the four device integration services that are
+// constructed, cross-wired, restored, and injected into the API
+// container together. Grouping them avoids passing four separate
+// parameters through every function that touches them.
+type deviceServices struct {
+	sonos      *sonosapp.SonosService
+	hue        *hueapp.HueService
+	kasa       *kasaapp.KasaService
+	chromecast *chromecastapp.ChromecastService
+}
+
+func newDeviceServices(cfg *config.Config) deviceServices {
+	return deviceServices{
+		sonos:      sonosapp.NewSonosService(filepath.Join(cfg.DataDir, "sonos.json")),
+		hue:        hueapp.NewHueService(cfg.HueAPIKey),
+		kasa:       kasaapp.NewKasaService(&kasa.Client{}),
+		chromecast: chromecastapp.NewChromecastService(filepath.Join(cfg.DataDir, "chromecast.json")),
+	}
+}
+
+// executor builds the alarm firing executor over the device services.
+func (d deviceServices) executor() *alarmapp.Executor {
+	return alarmapp.NewExecutor(d.sonos, d.hue, d.kasa, d.chromecast)
+}
+
+// restore runs each device service's startup lifecycle: restore
+// persisted connections (Sonos, Chromecast), connect (Hue), and discover
+// (Kasa). Each integration is conditional on its configuration; failures
+// are logged and the service reports itself unavailable rather than
+// preventing startup.
+func (d deviceServices) restore(ctx context.Context, cfg *config.Config) {
+	if cfg.SonosEnabled {
+		if err := d.sonos.Restore(ctx); err != nil {
+			log.Printf("Sonos unavailable at startup: %v", err)
+		}
+	} else {
+		log.Println("Sonos integration disabled")
+	}
+
+	if cfg.HueAPIKey != "" {
+		if err := d.hue.Connect(ctx); err != nil {
+			log.Printf("Hue unavailable at startup: %v", err)
+		}
+	} else {
+		log.Println("Hue not configured: no API key provided")
+	}
+
+	// Kasa discovery is always attempted: legacy plugs need no
+	// configuration or credentials. Failure marks the service unavailable
+	// in the status endpoint (the connect endpoint rediscovers on demand)
+	// and never exits.
+	if err := d.kasa.Discover(ctx); err != nil {
+		log.Printf("Kasa unavailable at startup: %v", err)
+	} else {
+		log.Printf("Kasa: discovered %d plug(s) at startup", len(d.kasa.Plugs()))
+	}
+
+	if cfg.ChromecastEnabled {
+		if err := d.chromecast.Restore(ctx); err != nil {
+			log.Printf("Chromecast unavailable at startup: %v", err)
+		}
+	} else {
+		log.Println("Chromecast integration disabled")
+	}
+}
+
 // newServices constructs and wires all services, then starts the
 // lifecycle (network discovery, restoration, renderer/audio setup).
+// Every failure is handled by degrading gracefully — logging and
+// continuing with the affected integration disabled — so the function
+// never returns an error.
 func newServices(
 	ctx context.Context,
 	cfg *config.Config,
 	db *database.Database,
 	timetable *bus.Timetable,
-) (*serviceBundle, error) {
+) *serviceBundle {
 	var realtimeClient *bus.RealtimeClient
 	if cfg.BusRealtimeAPIKey != "" {
 		realtimeClient = bus.NewRealtimeClient(
@@ -79,16 +148,9 @@ func newServices(
 		calendar.NewContentPort(db.MediaRepository),
 	)
 
-	// Convert a nil concrete timetable to a nil port interface so the
-	// board service's nil checks work correctly.
-	var timetablePort board.BoardTimetable
-	if timetable != nil {
-		timetablePort = timetable
-	}
-
 	boardSvc := board.NewBoardService(
 		filepath.Join(cfg.DataDir, "boards"),
-		timetablePort,
+		timetablePort(timetable),
 		bus.NewRealtimeService(realtimeClient),
 		board.BoardTimelineConfig{
 			Timeline:     boardTimeline,
@@ -98,10 +160,7 @@ func newServices(
 		},
 	)
 
-	sonosSvc := sonosapp.NewSonosService(filepath.Join(cfg.DataDir, "sonos.json"))
-	hueSvc := hueapp.NewHueService(cfg.HueAPIKey)
-	kasaSvc := kasaapp.NewKasaService(&kasa.Client{})
-	chromecastSvc := chromecastapp.NewChromecastService(filepath.Join(cfg.DataDir, "chromecast.json"))
+	devices := newDeviceServices(cfg)
 
 	alarmSvc := alarmapp.NewService(
 		db.AlarmRepository,
@@ -109,19 +168,14 @@ func newServices(
 		alarmapp.NewCalendarStorePort(db.CalendarRepository),
 	)
 
-	executor := alarmapp.NewExecutor(
-		sonosSvc,
-		hueSvc,
-		kasaSvc,
-		chromecastSvc,
-	)
+	executor := devices.executor()
 
 	// Cross-wire services using concrete types.
 	boardSvc.SetCalendar(calendarSvc)
-	chromecastSvc.SetBusStopNumber(cfg.BusStopNumber)
+	devices.chromecast.SetBusStopNumber(cfg.BusStopNumber)
 	boardSvc.SetBusStopNumber(cfg.BusStopNumber)
-	chromecastSvc.SetFestiveLighting(hueSvc, calendarSvc.FestiveLightingFor)
-	chromecastSvc.SetBoardProvider(boardSvc)
+	devices.chromecast.SetFestiveLighting(devices.hue, calendarSvc.FestiveLightingFor)
+	devices.chromecast.SetBoardProvider(boardSvc)
 
 	// Lifecycle startup: audio manager, board renderer, media base URL,
 	// and device service restore/connect/discover.
@@ -131,14 +185,14 @@ func newServices(
 
 	mediaBaseURL := setupMediaBaseURL(cfg, boardSvc)
 
-	restoreDevices(ctx, cfg, sonosSvc, hueSvc, kasaSvc, chromecastSvc)
+	devices.restore(ctx, cfg)
 
 	// Construct the API dependency container with port interfaces.
 	services := &api.Services{
-		Sonos:      sonosSvc,
-		Hue:        hueSvc,
-		Kasa:       kasaSvc,
-		Chromecast: chromecastSvc,
+		Sonos:      devices.sonos,
+		Hue:        devices.hue,
+		Kasa:       devices.kasa,
+		Chromecast: devices.chromecast,
 		Board:      boardSvc,
 		Calendar:   calendarSvc,
 		Alarm:      alarmSvc,
@@ -160,55 +214,18 @@ func newServices(
 		executor: executor,
 		board:    boardSvc,
 		renderer: boardRenderer,
-	}, nil
+	}
 }
 
-// restoreDevices runs each device service's startup lifecycle: restore
-// persisted connections (Sonos, Chromecast), connect (Hue), and discover
-// (Kasa). Each integration is conditional on its configuration; failures
-// are logged and the service reports itself unavailable rather than
-// preventing startup.
-func restoreDevices(
-	ctx context.Context,
-	cfg *config.Config,
-	sonosSvc *sonosapp.SonosService,
-	hueSvc *hueapp.HueService,
-	kasaSvc *kasaapp.KasaService,
-	chromecastSvc *chromecastapp.ChromecastService,
-) {
-	if cfg.SonosEnabled {
-		if err := sonosSvc.Restore(ctx); err != nil {
-			log.Printf("Sonos unavailable at startup: %v", err)
-		}
-	} else {
-		log.Println("Sonos integration disabled")
+// timetablePort converts a nil *bus.Timetable to a nil BoardTimetable
+// interface. A typed nil pointer stored in an interface is non-nil, which
+// would defeat the board service's nil checks.
+func timetablePort(timetable *bus.Timetable) board.BoardTimetable {
+	if timetable == nil {
+		return nil
 	}
 
-	if cfg.HueAPIKey != "" {
-		if err := hueSvc.Connect(ctx); err != nil {
-			log.Printf("Hue unavailable at startup: %v", err)
-		}
-	} else {
-		log.Println("Hue not configured: no API key provided")
-	}
-
-	// Kasa discovery is always attempted: legacy plugs need no
-	// configuration or credentials. Failure marks the service unavailable
-	// in the status endpoint (the connect endpoint rediscovers on demand)
-	// and never exits.
-	if err := kasaSvc.Discover(ctx); err != nil {
-		log.Printf("Kasa unavailable at startup: %v", err)
-	} else {
-		log.Printf("Kasa: discovered %d plug(s) at startup", len(kasaSvc.Plugs()))
-	}
-
-	if cfg.ChromecastEnabled {
-		if err := chromecastSvc.Restore(ctx); err != nil {
-			log.Printf("Chromecast unavailable at startup: %v", err)
-		}
-	} else {
-		log.Println("Chromecast integration disabled")
-	}
+	return timetable
 }
 
 func newBasemapProvider(cfg *config.Config) display.BasemapProvider {

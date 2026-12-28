@@ -76,10 +76,7 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 		log.Printf("Bus timetable unavailable: %v", err)
 	}
 
-	bundle, err := newServices(ctx, cfg, db, timetable)
-	if err != nil {
-		return nil, fmt.Errorf("initialising services: %w", err)
-	}
+	bundle := newServices(ctx, cfg, db, timetable)
 
 	alarmScheduler := scheduler.New(
 		bundle.alarm,
