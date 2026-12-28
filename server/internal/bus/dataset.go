@@ -168,15 +168,38 @@ func validateDataset(filename string) error {
 	}
 	defer reader.Close()
 
-	required := map[string]bool{
-		"agency.txt":     false,
-		"routes.txt":     false,
-		"trips.txt":      false,
-		"stops.txt":      false,
-		"stop_times.txt": false,
+	files := scanDatasetFiles(reader)
+
+	if err := checkRequiredFiles(files.required); err != nil {
+		return err
 	}
 
-	hasCalendar := false
+	if !files.hasCalendar {
+		return fmt.Errorf("missing calendar.txt and calendar_dates.txt")
+	}
+
+	return nil
+}
+
+// datasetFiles is the result of scanning a GTFS archive: which
+// required files are present and whether a calendar file exists.
+type datasetFiles struct {
+	required    map[string]bool
+	hasCalendar bool
+}
+
+// scanDatasetFiles walks the archive once, recording which required
+// files are present and whether any calendar file exists.
+func scanDatasetFiles(reader *zip.ReadCloser) datasetFiles {
+	files := datasetFiles{
+		required: map[string]bool{
+			"agency.txt":     false,
+			"routes.txt":     false,
+			"trips.txt":      false,
+			"stops.txt":      false,
+			"stop_times.txt": false,
+		},
+	}
 
 	for _, file := range reader.File {
 		if file.FileInfo().IsDir() {
@@ -185,23 +208,24 @@ func validateDataset(filename string) error {
 
 		name := path.Base(file.Name)
 
-		if _, ok := required[name]; ok {
-			required[name] = true
+		if _, ok := files.required[name]; ok {
+			files.required[name] = true
 		}
 
 		if name == "calendar.txt" || name == "calendar_dates.txt" {
-			hasCalendar = true
+			files.hasCalendar = true
 		}
 	}
 
+	return files
+}
+
+// checkRequiredFiles reports a required file missing from the scan.
+func checkRequiredFiles(required map[string]bool) error {
 	for name, found := range required {
 		if !found {
 			return fmt.Errorf("missing required GTFS file: %s", name)
 		}
-	}
-
-	if !hasCalendar {
-		return fmt.Errorf("missing calendar.txt and calendar_dates.txt")
 	}
 
 	return nil
