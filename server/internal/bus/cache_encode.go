@@ -129,13 +129,22 @@ func (t *Timetable) encodeDepartures(w *writeCounter) error {
 	}
 	sort.Strings(stopIDs)
 
-	if err := w.uint32(uint32(len(stopIDs))); err != nil {
+	if err := t.encodeDepartureSpanTable(w, stopIDs); err != nil {
 		return err
 	}
 
-	totalRows := 0
-	for _, stopID := range stopIDs {
-		totalRows += len(t.departures[stopID])
+	if err := writeAlignmentPadding(w); err != nil {
+		return err
+	}
+
+	return t.encodeDepartureRows(w, stopIDs)
+}
+
+// encodeDepartureSpanTable writes the span count and, per stop, the
+// stop ID, entry count, and byte offset into the rows array.
+func (t *Timetable) encodeDepartureSpanTable(w *writeCounter, stopIDs []string) error {
+	if err := w.uint32(uint32(len(stopIDs))); err != nil {
+		return err
 	}
 
 	offset := 0
@@ -159,25 +168,52 @@ func (t *Timetable) encodeDepartures(w *writeCounter) error {
 		offset += entries
 	}
 
-	// Pad to a page boundary so a mapped rows array is aligned.
-	pad := (cacheAlignment - int(w.n%cacheAlignment)) % cacheAlignment
-	if err := w.zeros(pad); err != nil {
-		return err
-	}
+	return nil
+}
 
-	if err := w.uint64(uint64(totalRows)); err != nil {
+// writeAlignmentPadding pads the stream to a cacheAlignment boundary
+// so a mapped rows array is naturally aligned on every platform.
+func writeAlignmentPadding(w *writeCounter) error {
+	pad := (cacheAlignment - int(w.n%cacheAlignment)) % cacheAlignment
+
+	return w.zeros(pad)
+}
+
+// encodeDepartureRows writes the total row count followed by the
+// shared rows array: every stop's departures in stop ID order.
+func (t *Timetable) encodeDepartureRows(w *writeCounter, stopIDs []string) error {
+	if err := w.uint64(uint64(t.departureRowCount(stopIDs))); err != nil {
 		return err
 	}
 
 	for _, stopID := range stopIDs {
-		for _, departure := range t.departures[stopID] {
-			if err := w.int32(departure.TripIndex); err != nil {
-				return err
-			}
+		if err := t.encodeStopDepartures(w, stopID); err != nil {
+			return err
+		}
+	}
 
-			if err := w.int32(departure.Seconds); err != nil {
-				return err
-			}
+	return nil
+}
+
+// departureRowCount totals the departure rows across the given stops.
+func (t *Timetable) departureRowCount(stopIDs []string) int {
+	total := 0
+
+	for _, stopID := range stopIDs {
+		total += len(t.departures[stopID])
+	}
+
+	return total
+}
+
+func (t *Timetable) encodeStopDepartures(w *writeCounter, stopID string) error {
+	for _, departure := range t.departures[stopID] {
+		if err := w.int32(departure.TripIndex); err != nil {
+			return err
+		}
+
+		if err := w.int32(departure.Seconds); err != nil {
+			return err
 		}
 	}
 
