@@ -426,14 +426,99 @@ func (b *BoardService) boardVideoURLForTimeline(
 		return "", err
 	}
 
+	plan, err := b.planVideoEncode(ctx, state, req)
+	if err != nil {
+		releaseClaim(claim)
+
+		return "", err
+	}
+
+	if plan.cached {
+		releaseClaim(claim)
+
+		return plan.url, nil
+	}
+
+	// A claim already holds the single-flight slot for its key, so the
+	// .tmp back-off only guards unclaimed background encodes.
+	if background && claim == nil && encodeInFlight(plan.target) {
+		return "", ErrVideoEncoding
+	}
+
+	encoder, err := b.video.encoderInstance()
+	if err != nil {
+		releaseClaim(claim)
+
+		return "", err
+	}
+
+	done, err := b.video.claimedEncoder(claim, plan.key)
+	if err != nil {
+		return "", err
+	}
+
+	render, renderErr := b.storyboardRender(
+		ctx,
+		state,
+		plan.stepStart,
+		plan.slot,
+		req.CalendarID,
+		req.Preview,
+	)
+	if renderErr != nil {
+		done(true)
+
+		return "", renderErr
+	}
+
+	encodeStart := time.Now()
+
+	encodeErr := encoder.Encode(ctx, plan.clip, render, plan.target)
+	done(encodeErr == nil)
+
+	if encodeErr != nil {
+		return "", fmt.Errorf("encoding board video %s: %w", plan.key, encodeErr)
+	}
+
+	log.Printf(
+		"Calendar: encoded board video %s in %s (%d frames at %d fps)",
+		plan.key,
+		time.Since(encodeStart).Round(time.Millisecond),
+		len(plan.clip.Frames),
+		plan.clip.FPS,
+	)
+
+	return plan.url, nil
+}
+
+// videoEncodePlan is the resolved encode job for one video slot: the
+// clip and its cache identity, the render clock base, and whether the
+// clip is already cached.
+type videoEncodePlan struct {
+	slot      BoardSlot
+	clip      *StoryboardClip
+	stepStart time.Time
+	key       string
+	target    string
+	url       string
+	cached    bool
+}
+
+// planVideoEncode resolves everything the encode needs short of running
+// it: the video slot and its clock base, the storyboard clip, the day
+// content resolution, and the cache key and target. Callers release any
+// encode claim when this fails.
+func (b *BoardService) planVideoEncode(
+	ctx context.Context,
+	state boardRenderState,
+	req BoardRenderRequest,
+) (*videoEncodePlan, error) {
 	renderTime := req.RenderTime.Truncate(time.Second)
 	sessionStart := req.SessionStart.Truncate(time.Minute)
 
 	slot := state.timeline.At(sessionStart, renderTime)
 	if slot.Kind != StepKindVideo {
-		releaseClaim(claim)
-
-		return "", fmt.Errorf(
+		return nil, fmt.Errorf(
 			"timeline slot %s at %s is not a video step",
 			slot.Panel,
 			renderTime.Format(time.RFC3339),
@@ -447,105 +532,72 @@ func (b *BoardService) boardVideoURLForTimeline(
 	stepStart := renderTime.Add(-state.timeline.StepElapsed(sessionStart, renderTime, slot))
 
 	if err := ctx.Err(); err != nil {
-		releaseClaim(claim)
-
-		return "", err
+		return nil, err
 	}
 
-	duration := state.timeline.Duration(slot)
-
-	clip, err := storyboardForSlot(slot, duration)
+	clip, err := storyboardForSlot(slot, state.timeline.Duration(slot))
 	if err != nil {
-		releaseClaim(claim)
-
-		return "", err
+		return nil, err
 	}
 
 	if b.calendar == nil {
-		releaseClaim(claim)
-
-		return "", fmt.Errorf("calendar service is not configured")
+		return nil, fmt.Errorf("calendar service is not configured")
 	}
 
-	// Resolve the day content first: the recording variant writes the
-	// day's draw so the cache key and the clip agree, while a preview
-	// resolves transiently and records nothing. An empty reference
-	// resolves no content.
-	if req.Preview {
-		if _, err := b.calendar.DayContentTransient(req.CalendarID, stepStart); err != nil {
-			log.Printf("Calendar: resolving preview day content: %v", err)
-		}
-	} else if _, err := b.calendar.DayContent(ctx, req.CalendarID, stepStart); err != nil {
-		log.Printf("Calendar: resolving day content for video cache key: %v", err)
-	}
+	b.resolveVideoDayContent(ctx, req.CalendarID, stepStart, req.Preview)
 
 	key, err := b.videoCacheKey(state, slot, clip, stepStart, req.CalendarID, req.Preview)
 	if err != nil {
-		releaseClaim(claim)
-
-		return "", err
+		return nil, err
 	}
 
-	videoDir := filepath.Join(state.boardsRoot, "videos")
-	target := filepath.Join(videoDir, key+".mp4")
+	target := filepath.Join(state.boardsRoot, "videos", key+".mp4")
+
+	plan := &videoEncodePlan{
+		slot:      slot,
+		clip:      clip,
+		stepStart: stepStart,
+		key:       key,
+		target:    target,
+		url:       videoURL(state.baseURL, key),
+	}
 
 	if _, err := os.Stat(target); err == nil {
-		releaseClaim(claim)
-
-		return videoURL(state.baseURL, key), nil
+		plan.cached = true
 	}
 
-	// A claim already holds the single-flight slot for its key, so the
-	// .tmp back-off below only guards unclaimed background encodes.
-	if background && claim == nil {
-		// A fresh .tmp means an encode is in flight (the in-memory
-		// single-flight map normally catches this first). An old .tmp is
-		// a corpse from a killed encode (container restart mid-write):
-		// re-encode rather than waiting forever for a writer that no
-		// longer exists — the new encode overwrites the corpse.
-		if info, err := os.Stat(target + ".tmp"); err == nil &&
-			time.Since(info.ModTime()) < videoTmpInFlightWindow {
-			return "", ErrVideoEncoding
+	return plan, nil
+}
+
+// resolveVideoDayContent resolves the day content before the cache key
+// is computed: the recording variant writes the day's draw so the key
+// and the clip agree, while a preview resolves transiently and records
+// nothing. An empty reference resolves no content. Failures are logged
+// and never fail the encode.
+func (b *BoardService) resolveVideoDayContent(
+	ctx context.Context,
+	calendarID string,
+	stepStart time.Time,
+	preview bool,
+) {
+	if preview {
+		if _, err := b.calendar.DayContentTransient(calendarID, stepStart); err != nil {
+			log.Printf("Calendar: resolving preview day content: %v", err)
 		}
+	} else if _, err := b.calendar.DayContent(ctx, calendarID, stepStart); err != nil {
+		log.Printf("Calendar: resolving day content for video cache key: %v", err)
 	}
+}
 
-	encoder, err := b.video.encoderInstance()
-	if err != nil {
-		releaseClaim(claim)
+// encodeInFlight reports whether a fresh .tmp file means another encode
+// is writing the clip right now. An old .tmp is a corpse from a killed
+// encode (container restart mid-write): re-encode rather than waiting
+// forever for a writer that no longer exists — the new encode overwrites
+// the corpse.
+func encodeInFlight(target string) bool {
+	info, err := os.Stat(target + ".tmp")
 
-		return "", err
-	}
-
-	done, err := b.video.claimedEncoder(claim, key)
-	if err != nil {
-		return "", err
-	}
-
-	render, renderErr := b.storyboardRender(ctx, state, stepStart, slot, req.CalendarID, req.Preview)
-	if renderErr != nil {
-		done(true)
-
-		return "", renderErr
-	}
-
-	encodeStart := time.Now()
-
-	encodeErr := encoder.Encode(ctx, clip, render, target)
-	done(encodeErr == nil)
-
-	if encodeErr != nil {
-		return "", fmt.Errorf("encoding board video %s: %w", key, encodeErr)
-	}
-
-	log.Printf(
-		"Calendar: encoded board video %s in %s (%d frames at %d fps)",
-		key,
-		time.Since(encodeStart).Round(time.Millisecond),
-		len(clip.Frames),
-		clip.FPS,
-	)
-
-	return videoURL(state.baseURL, key), nil
+	return err == nil && time.Since(info.ModTime()) < videoTmpInFlightWindow
 }
 
 func videoURL(baseURL, key string) string {
@@ -573,13 +625,7 @@ func (b *BoardService) videoCacheKeyForRequest(
 
 	stepStart := renderTime.Add(-state.timeline.StepElapsed(sessionStart, renderTime, slot))
 
-	if preview {
-		if _, err := b.calendar.DayContentTransient(calendarID, stepStart); err != nil {
-			log.Printf("Calendar: resolving preview day content: %v", err)
-		}
-	} else if _, err := b.calendar.DayContent(ctx, calendarID, stepStart); err != nil {
-		log.Printf("Calendar: resolving day content for video cache key: %v", err)
-	}
+	b.resolveVideoDayContent(ctx, calendarID, stepStart, preview)
 
 	clip, err := storyboardForSlot(slot, state.timeline.Duration(slot))
 	if err != nil {
