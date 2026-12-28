@@ -104,32 +104,43 @@ func parseScheduleEntry(entry string) ([]BoardSegment, error) {
 	return []BoardSegment{{Panel: panel, Minutes: minutes}}, nil
 }
 
+// panelAliases maps every accepted panel name (lower-case, trimmed) to
+// its panel. An empty name means weather. It mirrors the name mappings
+// the display package's ParsePanel accepts so existing BOARD_SCHEDULE
+// values keep working.
+var panelAliases = map[string]display.Panel{
+	"":                   display.PanelWeather,
+	"weather":            display.PanelWeather,
+	"bus":                display.PanelBus,
+	"buses":              display.PanelBus,
+	"schedule":           display.PanelBus,
+	"map":                display.PanelBusMap,
+	"bus-map":            display.PanelBusMap,
+	"position":           display.PanelBusMap,
+	"progress":           display.PanelBusProgress,
+	"track":              display.PanelBusProgress,
+	"calendar":           display.PanelCalendarGrid,
+	"grid":               display.PanelCalendarGrid,
+	"calendar.grid":      display.PanelCalendarGrid,
+	"calendar.countdown": display.PanelCalendarCountdown,
+	"countdown":          display.PanelCalendarCountdown,
+	"calendar.reveal":    display.PanelCalendarReveal,
+	"reveal":             display.PanelCalendarReveal,
+	"calendar.content":   display.PanelCalendarContent,
+	"content":            display.PanelCalendarContent,
+}
+
 // parsePanelName resolves a legacy schedule entry's view name to a
-// panel. It mirrors the name mappings the display package's ParsePanel
-// accepts so existing BOARD_SCHEDULE values keep working, but lives in
-// the board package so the application layer owns its parsing logic
-// rather than depending on the display infrastructure package.
+// panel. It lives in the board package so the application layer owns
+// its parsing logic rather than depending on the display
+// infrastructure package.
 func parsePanelName(value string) (display.Panel, error) {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "", "weather":
-		return display.PanelWeather, nil
-	case "bus", "buses", "schedule":
-		return display.PanelBus, nil
-	case "map", "bus-map", "position":
-		return display.PanelBusMap, nil
-	case "progress", "track":
-		return display.PanelBusProgress, nil
-	case "calendar", "grid", "calendar.grid":
-		return display.PanelCalendarGrid, nil
-	case "calendar.countdown", "countdown":
-		return display.PanelCalendarCountdown, nil
-	case "calendar.reveal", "reveal":
-		return display.PanelCalendarReveal, nil
-	case "calendar.content", "content":
-		return display.PanelCalendarContent, nil
-	default:
+	panel, ok := panelAliases[strings.ToLower(strings.TrimSpace(value))]
+	if !ok {
 		return display.PanelWeather, fmt.Errorf("unknown board panel %q", value)
 	}
+
+	return panel, nil
 }
 
 var boardGroupViews = map[string]func(name string) (display.Panel, error){
