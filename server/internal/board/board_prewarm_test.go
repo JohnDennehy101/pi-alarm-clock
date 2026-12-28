@@ -35,6 +35,17 @@ func waitForInvocations(t *testing.T, encoder *fakeStoryboardEncoder, want int) 
 	t.Fatalf("encodes = %d after 3s, want %d", encoder.invocations(), want)
 }
 
+// adventPrewarmRequest builds the prewarm request most tests share: an
+// advent-intro session at sessionStart, optionally addressing a
+// calendar.
+func adventPrewarmRequest(sessionStart time.Time, calendarID string) PrewarmRequest {
+	return PrewarmRequest{
+		SessionStart: sessionStart,
+		Intro:        "advent-intro",
+		CalendarID:   calendarID,
+	}
+}
+
 // contentVideoBoardService builds a board service whose calendar service
 // resolves content from a fresh database holding a one-item calendar,
 // so a test can observe the calendar a cast or prewarm addressed
@@ -79,12 +90,7 @@ func TestPrewarmAlarmBoardCarriesCalendarReference(t *testing.T) {
 
 	board.PrewarmAlarmBoard(
 		context.Background(),
-		sessionStart,
-		"",
-		"",
-		"advent-intro",
-		nil,
-		calendar.ID,
+		adventPrewarmRequest(sessionStart, calendar.ID),
 	)
 
 	encoder := board.video.encoder.(*fakeStoryboardEncoder)
@@ -114,12 +120,7 @@ func TestPrewarmAlarmBoardWithoutCalendarRecordsNothing(t *testing.T) {
 
 	board.PrewarmAlarmBoard(
 		context.Background(),
-		time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC),
-		"",
-		"",
-		"advent-intro",
-		nil,
-		"",
+		adventPrewarmRequest(time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC), ""),
 	)
 
 	waitForInvocations(t, board.video.encoder.(*fakeStoryboardEncoder), 2)
@@ -141,12 +142,7 @@ func TestPrewarmAlarmBoardEncodesCeremonyClips(t *testing.T) {
 
 	board.PrewarmAlarmBoard(
 		context.Background(),
-		sessionStart,
-		"",
-		"",
-		"advent-intro",
-		nil,
-		"",
+		adventPrewarmRequest(sessionStart, ""),
 	)
 
 	encoder := board.video.encoder.(*fakeStoryboardEncoder)
@@ -156,7 +152,7 @@ func TestPrewarmAlarmBoardEncodesCeremonyClips(t *testing.T) {
 	waitForInvocations(t, encoder, 2)
 
 	// A second prewarm of the same session hits the cache.
-	board.PrewarmAlarmBoard(context.Background(), sessionStart, "", "", "advent-intro", nil, "")
+	board.PrewarmAlarmBoard(context.Background(), adventPrewarmRequest(sessionStart, ""))
 
 	time.Sleep(100 * time.Millisecond)
 
@@ -174,12 +170,7 @@ func TestPrewarmAlarmBoardSkipsWhenVideoUnavailable(t *testing.T) {
 
 	board.PrewarmAlarmBoard(
 		context.Background(),
-		time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC),
-		"",
-		"",
-		"advent-intro",
-		nil,
-		"",
+		adventPrewarmRequest(time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC), ""),
 	)
 
 	encoder := board.video.encoder.(*fakeStoryboardEncoder)

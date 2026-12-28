@@ -121,15 +121,14 @@ func (p *BoardPrewarmer) prewarmOccurrences(
 			return
 		}
 
-		p.board.PrewarmAlarmBoard(
-			ctx,
-			sessionStart,
-			a.Chromecast.BoardTimelinePreset,
-			a.Chromecast.BoardTimeline,
-			a.Chromecast.BoardIntro,
-			boardIntroDuration(a.Chromecast),
-			a.Chromecast.CalendarID,
-		)
+		p.board.PrewarmAlarmBoard(ctx, PrewarmRequest{
+			SessionStart:  sessionStart,
+			Preset:        a.Chromecast.BoardTimelinePreset,
+			Order:         a.Chromecast.BoardTimeline,
+			Intro:         a.Chromecast.BoardIntro,
+			IntroDuration: boardIntroDuration(a.Chromecast),
+			CalendarID:    a.Chromecast.CalendarID,
+		})
 
 		next, ok := scheduler.NextOccurrence(
 			a,
@@ -144,52 +143,64 @@ func (p *BoardPrewarmer) prewarmOccurrences(
 	}
 }
 
-// PrewarmAlarmBoard warms one upcoming alarm board session. calendarID
-// is the alarm's stored calendar reference, carried into the warm clip
-// so it matches the render the alarm's cast will produce.
+// PrewarmRequest describes one alarm board session to warm: when the
+// session starts, the board selection (a preset reference or a custom
+// order expression), the intro, and the calendar the session renders.
+type PrewarmRequest struct {
+	SessionStart  time.Time
+	Preset        string
+	Order         string
+	Intro         string
+	IntroDuration *time.Duration
+	CalendarID    string
+}
+
+// PrewarmAlarmBoard warms one upcoming alarm board session. The
+// request's calendar reference is carried into the warm clip so it
+// matches the render the alarm's cast will produce.
 func (b *BoardService) PrewarmAlarmBoard(
 	ctx context.Context,
-	sessionStart time.Time,
-	preset, order, intro string,
-	introDuration *time.Duration,
-	calendarID string,
+	req PrewarmRequest,
 ) {
 	if !b.VideoEnabled() {
 		return
 	}
 
-	timeline, err := b.resolveAlarmTimeline(preset, order, intro, introDuration)
+	timeline, err := b.resolveAlarmTimeline(req)
 	if err != nil {
 		log.Printf(
 			"Board prewarm: board preset %q, timeline %q + intro %q invalid: %v",
-			preset,
-			order,
-			intro,
+			req.Preset,
+			req.Order,
+			req.Intro,
 			err,
 		)
 
-		if timeline, err = b.resolveAlarmTimeline(preset, order, "", nil); err != nil {
-			if timeline, err = b.resolveAlarmTimeline("", "", "", nil); err != nil {
+		withoutIntro := req
+		withoutIntro.Intro = ""
+		withoutIntro.IntroDuration = nil
+
+		if timeline, err = b.resolveAlarmTimeline(withoutIntro); err != nil {
+			if timeline, err = b.resolveAlarmTimeline(PrewarmRequest{}); err != nil {
 				return
 			}
 		}
 	}
 
-	b.prewarmTimelineCycle(ctx, sessionStart, timeline, calendarID)
+	b.prewarmTimelineCycle(ctx, req.SessionStart, timeline, req.CalendarID)
 }
 
 // resolveAlarmTimeline resolves an alarm's board selection: a preset
 // reference resolves through the preset store; without one, the order
 // expression resolves as before.
 func (b *BoardService) resolveAlarmTimeline(
-	preset, order, intro string,
-	introDuration *time.Duration,
+	req PrewarmRequest,
 ) (*Timeline, error) {
-	if strings.TrimSpace(preset) != "" {
-		return b.ResolvePresetTimelineForCast(preset, intro, introDuration)
+	if strings.TrimSpace(req.Preset) != "" {
+		return b.ResolvePresetTimelineForCast(req.Preset, req.Intro, req.IntroDuration)
 	}
 
-	return b.ResolveTimelineForCast(order, intro, introDuration)
+	return b.ResolveTimelineForCast(req.Order, req.Intro, req.IntroDuration)
 }
 
 func (b *BoardService) prewarmTimelineCycle(
