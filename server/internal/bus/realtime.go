@@ -286,10 +286,12 @@ func parseRealtimeStopTimeEvent(data []byte) (int64, error) {
 	return at, nil
 }
 
-func walkProto(
-	data []byte,
-	visit func(field int, value []byte, varint uint64) error,
-) error {
+// protoVisitor handles one decoded protobuf field: the field number,
+// the raw bytes for length-delimited and fixed-width fields, and the
+// decoded value for varint fields.
+type protoVisitor func(field int, value []byte, varint uint64) error
+
+func walkProto(data []byte, visit protoVisitor) error {
 	for len(data) > 0 {
 		tag, n := binary.Uvarint(data)
 		if n <= 0 {
@@ -297,61 +299,87 @@ func walkProto(
 		}
 		data = data[n:]
 
-		switch wire := tag & 7; wire {
-		case 0:
-			varint, n := binary.Uvarint(data)
-			if n <= 0 {
-				return fmt.Errorf("invalid protobuf varint")
-			}
-			data = data[n:]
-
-			if err := visit(int(tag>>3), nil, varint); err != nil {
-				return err
-			}
-
-		case 1:
-			if len(data) < 8 {
-				return fmt.Errorf("truncated protobuf 64-bit field")
-			}
-
-			if err := visit(int(tag>>3), data[:8], 0); err != nil {
-				return err
-			}
-
-			data = data[8:]
-
-		case 2:
-			length, n := binary.Uvarint(data)
-			if n <= 0 {
-				return fmt.Errorf("invalid protobuf length")
-			}
-			data = data[n:]
-
-			if uint64(len(data)) < length {
-				return fmt.Errorf("truncated protobuf field")
-			}
-
-			if err := visit(int(tag>>3), data[:length], 0); err != nil {
-				return err
-			}
-
-			data = data[length:]
-
-		case 5:
-			if len(data) < 4 {
-				return fmt.Errorf("truncated protobuf 32-bit field")
-			}
-
-			if err := visit(int(tag>>3), data[:4], 0); err != nil {
-				return err
-			}
-
-			data = data[4:]
-
-		default:
-			return fmt.Errorf("unsupported protobuf wire type %d", wire)
+		rest, err := walkProtoField(data, tag, visit)
+		if err != nil {
+			return err
 		}
+
+		data = rest
 	}
 
 	return nil
+}
+
+// walkProtoField consumes one field of the given tag from data,
+// visiting it, and returns the remaining bytes.
+func walkProtoField(data []byte, tag uint64, visit protoVisitor) ([]byte, error) {
+	switch wire := tag & 7; wire {
+	case 0:
+		return walkProtoVarint(data, tag, visit)
+
+	case 1:
+		return walkProtoFixed(data, tag, 8, "64-bit", visit)
+
+	case 2:
+		return walkProtoBytes(data, tag, visit)
+
+	case 5:
+		return walkProtoFixed(data, tag, 4, "32-bit", visit)
+
+	default:
+		return nil, fmt.Errorf("unsupported protobuf wire type %d", wire)
+	}
+}
+
+// walkProtoVarint consumes a wire-type 0 varint field.
+func walkProtoVarint(data []byte, tag uint64, visit protoVisitor) ([]byte, error) {
+	varint, n := binary.Uvarint(data)
+	if n <= 0 {
+		return nil, fmt.Errorf("invalid protobuf varint")
+	}
+
+	if err := visit(int(tag>>3), nil, varint); err != nil {
+		return nil, err
+	}
+
+	return data[n:], nil
+}
+
+// walkProtoFixed consumes a wire-type 1 or 5 fixed-width field of
+// the given byte width.
+func walkProtoFixed(
+	data []byte,
+	tag uint64,
+	width int,
+	bits string,
+	visit protoVisitor,
+) ([]byte, error) {
+	if len(data) < width {
+		return nil, fmt.Errorf("truncated protobuf %s field", bits)
+	}
+
+	if err := visit(int(tag>>3), data[:width], 0); err != nil {
+		return nil, err
+	}
+
+	return data[width:], nil
+}
+
+// walkProtoBytes consumes a wire-type 2 length-delimited field.
+func walkProtoBytes(data []byte, tag uint64, visit protoVisitor) ([]byte, error) {
+	length, n := binary.Uvarint(data)
+	if n <= 0 {
+		return nil, fmt.Errorf("invalid protobuf length")
+	}
+	data = data[n:]
+
+	if uint64(len(data)) < length {
+		return nil, fmt.Errorf("truncated protobuf field")
+	}
+
+	if err := visit(int(tag>>3), data[:length], 0); err != nil {
+		return nil, err
+	}
+
+	return data[length:], nil
 }
