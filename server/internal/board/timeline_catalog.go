@@ -101,11 +101,22 @@ func (c *TimelineCatalog) populateFromFile(file *timelineFile) error {
 // empty; the value is not validated against the preset catalog so a
 // stale reference never breaks loading the rest of the file.
 func (c *TimelineCatalog) loadActivePreset(node *yaml.Node) {
-	if node == nil || node.Kind == 0 || node.Tag == "!!null" {
+	if yamlNodeEmpty(node) {
 		return
 	}
 
 	c.activePreset = strings.TrimSpace(node.Value)
+}
+
+// yamlNodeEmpty reports whether a decoded YAML node carries no value:
+// the field was absent from the file, the node is zero, or it is an
+// explicit null.
+func yamlNodeEmpty(node *yaml.Node) bool {
+	if node == nil {
+		return true
+	}
+
+	return node.Kind == 0 || node.Tag == "!!null"
 }
 
 func (c *TimelineCatalog) loadPresets(rawPresets map[string]yaml.Node) error {
