@@ -365,33 +365,49 @@ func parseGTFSDate(value string, location *time.Location) (time.Time, error) {
 }
 
 func parseGTFSTime(value string) (time.Duration, error) {
-	parts := strings.Split(value, ":")
-	if len(parts) != 3 {
-		return 0, fmt.Errorf("invalid GTFS time %q", value)
-	}
-
-	hours, err := strconv.Atoi(parts[0])
+	fields, err := parseGTFSTimeFields(value)
 	if err != nil {
 		return 0, err
 	}
 
-	minutes, err := strconv.Atoi(parts[1])
-	if err != nil {
-		return 0, err
-	}
+	hours, minutes, seconds := fields[0], fields[1], fields[2]
 
-	seconds, err := strconv.Atoi(parts[2])
-	if err != nil {
-		return 0, err
-	}
-
-	if hours < 0 || minutes < 0 || minutes > 59 || seconds < 0 || seconds > 59 {
+	if invalidGTFSTimeFields(hours, minutes, seconds) {
 		return 0, fmt.Errorf("invalid GTFS time %q", value)
 	}
 
 	return time.Duration(hours)*time.Hour +
 		time.Duration(minutes)*time.Minute +
 		time.Duration(seconds)*time.Second, nil
+}
+
+// parseGTFSTimeFields splits a GTFS time into its hour, minute, and
+// second components, parsing each as an integer.
+func parseGTFSTimeFields(value string) ([3]int, error) {
+	parts := strings.Split(value, ":")
+	if len(parts) != 3 {
+		return [3]int{}, fmt.Errorf("invalid GTFS time %q", value)
+	}
+
+	var fields [3]int
+	for i, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return [3]int{}, err
+		}
+
+		fields[i] = n
+	}
+
+	return fields, nil
+}
+
+// invalidGTFSTimeFields reports whether the parsed time fields fall
+// outside their valid ranges: negative values anywhere, or minutes
+// or seconds above 59. Hours are unbounded above because GTFS times
+// past midnight run past 24.
+func invalidGTFSTimeFields(hours, minutes, seconds int) bool {
+	return hours < 0 || minutes < 0 || minutes > 59 || seconds < 0 || seconds > 59
 }
 
 func (t *Timetable) GetDepartures(
