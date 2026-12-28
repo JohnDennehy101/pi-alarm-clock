@@ -199,28 +199,44 @@ func (t *Timetable) loadFocusShapes(
 	reader *zip.Reader,
 	tripIndexes map[string]int,
 ) (map[string][]shapePoint, error) {
+	wanted := t.wantedShapeIDs(tripIndexes)
+	if len(wanted) == 0 {
+		return nil, nil
+	}
+
+	rawByShape, err := t.loadRawShapes(reader, wanted)
+	if err != nil {
+		return nil, err
+	}
+
+	shapes := make(map[string][]shapePoint, len(rawByShape))
+	for shapeID, points := range rawByShape {
+		cumulateDistances(points)
+		shapes[shapeID] = points
+	}
+
+	return shapes, nil
+}
+
+// wantedShapeIDs collects the non-empty shape IDs of the given trips.
+func (t *Timetable) wantedShapeIDs(tripIndexes map[string]int) map[string]bool {
 	wanted := make(map[string]bool)
+
 	for _, index := range tripIndexes {
 		if shapeID := t.tripInfos[index].ShapeID; shapeID != "" {
 			wanted[shapeID] = true
 		}
 	}
 
-	if len(wanted) == 0 {
-		return nil, nil
-	}
+	return wanted
+}
 
-	indexByShape := make(map[string][]int, len(wanted))
-	for _, index := range tripIndexes {
-		info := t.tripInfos[index]
-		if wanted[info.ShapeID] {
-			indexByShape[info.ShapeID] = append(
-				indexByShape[info.ShapeID],
-				index,
-			)
-		}
-	}
-
+// loadRawShapes streams shapes.txt, keeping the points of the wanted
+// shapes with their sequence number in Dist.
+func (t *Timetable) loadRawShapes(
+	reader *zip.Reader,
+	wanted map[string]bool,
+) (map[string][]shapePoint, error) {
 	rawByShape := make(map[string][]shapePoint, len(wanted))
 
 	err := t.streamCSV(reader, "shapes.txt", func(record []string, headers map[string]int) error {
@@ -229,22 +245,12 @@ func (t *Timetable) loadFocusShapes(
 			return nil
 		}
 
-		lat, latErr := strconv.ParseFloat(field(record, headers, "shape_pt_lat"), 64)
-		lon, lonErr := strconv.ParseFloat(field(record, headers, "shape_pt_lon"), 64)
-		if latErr != nil || lonErr != nil {
+		point, ok := parseShapePoint(record, headers)
+		if !ok {
 			return nil
 		}
 
-		sequence, err := strconv.Atoi(field(record, headers, "shape_pt_sequence"))
-		if err != nil {
-			return nil
-		}
-
-		rawByShape[shapeID] = append(rawByShape[shapeID], shapePoint{
-			Lat:  lat,
-			Lon:  lon,
-			Dist: float64(sequence),
-		})
+		rawByShape[shapeID] = append(rawByShape[shapeID], point)
 
 		return nil
 	})
@@ -252,29 +258,50 @@ func (t *Timetable) loadFocusShapes(
 		return nil, err
 	}
 
-	shapes := make(map[string][]shapePoint, len(rawByShape))
-	for shapeID, points := range rawByShape {
-		sort.Slice(points, func(i, j int) bool {
-			return points[i].Dist < points[j].Dist
-		})
+	return rawByShape, nil
+}
 
-		for i := range points {
-			points[i].Dist = 0
-			if i > 0 {
-				points[i].Dist =
-					points[i-1].Dist + haversineMeters(
-						points[i-1].Lat,
-						points[i-1].Lon,
-						points[i].Lat,
-						points[i].Lon,
-					)
-			}
-		}
-
-		shapes[shapeID] = points
+// parseShapePoint parses one shapes.txt record, reporting false when
+// any field is malformed.
+func parseShapePoint(record []string, headers map[string]int) (shapePoint, bool) {
+	lat, latErr := strconv.ParseFloat(field(record, headers, "shape_pt_lat"), 64)
+	lon, lonErr := strconv.ParseFloat(field(record, headers, "shape_pt_lon"), 64)
+	if latErr != nil || lonErr != nil {
+		return shapePoint{}, false
 	}
 
-	return shapes, nil
+	sequence, err := strconv.Atoi(field(record, headers, "shape_pt_sequence"))
+	if err != nil {
+		return shapePoint{}, false
+	}
+
+	return shapePoint{
+		Lat:  lat,
+		Lon:  lon,
+		Dist: float64(sequence),
+	}, true
+}
+
+// cumulateDistances sorts a shape's points by sequence and rewrites
+// each point's Dist as the running haversine distance along the
+// shape, in place.
+func cumulateDistances(points []shapePoint) {
+	sort.Slice(points, func(i, j int) bool {
+		return points[i].Dist < points[j].Dist
+	})
+
+	for i := range points {
+		points[i].Dist = 0
+		if i > 0 {
+			points[i].Dist =
+				points[i-1].Dist + haversineMeters(
+					points[i-1].Lat,
+					points[i-1].Lon,
+					points[i].Lat,
+					points[i].Lon,
+				)
+		}
+	}
 }
 
 func haversineMeters(lat1, lon1, lat2, lon2 float64) float64 {
