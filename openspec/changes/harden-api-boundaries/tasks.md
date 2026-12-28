@@ -53,7 +53,9 @@ Run Go commands from `server/` with `GOCACHE=/tmp/go-build-cache`. The **full Go
 
 ## 7. Final Verification
 
-- [ ] 7.1 Run the full Go gate and `GOCACHE=/tmp/go-build-cache go test -race ./...`. Confirm all API contract tests pass unchanged (wire format compatibility). Confirm `gofmt -l` prints nothing on all touched files. Confirm `go list -deps` shows no new infrastructure imports in `internal/api` beyond the approved type-only DTO exceptions.
+- [x] 7.1 Run the full Go gate and `GOCACHE=/tmp/go-build-cache go test -race ./...`. Confirm all API contract tests pass unchanged (wire format compatibility). Confirm `gofmt -l` prints nothing on all touched files. Confirm `go list -deps` shows no new infrastructure imports in `internal/api` beyond the approved type-only DTO exceptions.
+
+  **Completion note (7.1):** Full Go gate passes (build, vet, test). `go test -race ./...` passes across all packages. `gofmt -l` prints nothing repo-wide. 89 API tests pass, 0 failures — wire format verified byte-for-byte compatible across all changes. Dependency audit of `internal/api` confirms only approved imports: type-only DTOs from `alarm`, `board`, `calendar`, `chromecast`, `chromecastapp`, `display`, `hueapp`, `kasa`, `kasaapp`, `media`, `sonos`, `sonosapp`, and `openhue.LightGet` (explicitly approved); `alarmapp` for the `MaxChromecastDisplayDurationMinutes` constant and the deliberately concrete `Executor` field; `auth` for the device store and middleware. `database` is test-only (DB-backed integration tests). No new infrastructure imports beyond the approved type-only DTO exceptions.
 
 ## Workflow follow-up
 
