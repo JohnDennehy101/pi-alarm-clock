@@ -87,54 +87,100 @@ func (t *Timetable) streamCSV(
 	name string,
 	rowFn func(record []string, headers map[string]int) error,
 ) error {
+	file := findCSVFile(reader, name)
+	if file == nil {
+		return nil
+	}
+
+	return streamCSVFile(file, name, rowFn)
+}
+
+// findCSVFile returns the first archive member whose base name
+// matches, or nil when the archive has no such file.
+func findCSVFile(reader *zip.Reader, name string) *zip.File {
 	for _, file := range reader.File {
-		if path.Base(file.Name) != name {
-			continue
-		}
-
-		rc, err := file.Open()
-		if err != nil {
-			return fmt.Errorf("open %s: %w", name, err)
-		}
-		defer rc.Close()
-
-		csvReader := csv.NewReader(rc)
-		csvReader.FieldsPerRecord = -1
-		csvReader.ReuseRecord = true
-
-		record, err := csvReader.Read()
-		if err != nil {
-			if err == io.EOF {
-				return nil
-			}
-
-			return fmt.Errorf("read %s header: %w", name, err)
-		}
-
-		headers := make(map[string]int, len(record))
-		for i, header := range record {
-			headers[strings.TrimPrefix(
-				strings.TrimSpace(header),
-				"\ufeff",
-			)] = i
-		}
-
-		for {
-			record, err := csvReader.Read()
-			if err == io.EOF {
-				return nil
-			}
-			if err != nil {
-				return fmt.Errorf("read %s: %w", name, err)
-			}
-
-			if err := rowFn(record, headers); err != nil {
-				return err
-			}
+		if path.Base(file.Name) == name {
+			return file
 		}
 	}
 
 	return nil
+}
+
+// streamCSVFile streams one CSV member, invoking rowFn for each data
+// record with the column index built from the header row.
+func streamCSVFile(
+	file *zip.File,
+	name string,
+	rowFn func(record []string, headers map[string]int) error,
+) error {
+	rc, err := file.Open()
+	if err != nil {
+		return fmt.Errorf("open %s: %w", name, err)
+	}
+	defer rc.Close()
+
+	csvReader := csv.NewReader(rc)
+	csvReader.FieldsPerRecord = -1
+	csvReader.ReuseRecord = true
+
+	headers, err := readCSVHeaders(csvReader, name)
+	if err != nil {
+		return err
+	}
+	if headers == nil {
+		// Empty file: no header row, no records.
+		return nil
+	}
+
+	return streamCSVRows(csvReader, name, func(record []string) error {
+		return rowFn(record, headers)
+	})
+}
+
+// readCSVHeaders reads the header record and builds the column index,
+// trimming whitespace and a leading byte-order mark. An empty file
+// yields a nil map and no error.
+func readCSVHeaders(csvReader *csv.Reader, name string) (map[string]int, error) {
+	record, err := csvReader.Read()
+	if err != nil {
+		if err == io.EOF {
+			return nil, nil
+		}
+
+		return nil, fmt.Errorf("read %s header: %w", name, err)
+	}
+
+	headers := make(map[string]int, len(record))
+	for i, header := range record {
+		headers[strings.TrimPrefix(
+			strings.TrimSpace(header),
+			"\ufeff",
+		)] = i
+	}
+
+	return headers, nil
+}
+
+// streamCSVRows invokes rowFn for each data record until EOF.
+func streamCSVRows(
+	csvReader *csv.Reader,
+	name string,
+	rowFn func(record []string) error,
+) error {
+	for {
+		record, err := csvReader.Read()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read %s: %w", name, err)
+		}
+
+		if err := rowFn(record); err != nil {
+			return err
+		}
+	}
 }
 
 func field(record []string, headers map[string]int, name string) string {
