@@ -231,58 +231,8 @@ func newServices(
 	chromecastSvc.SetFestiveLighting(hueSvc, calendarSvc.FestiveLightingFor)
 	chromecastSvc.SetBoardProvider(boardSvc)
 
-	// Lifecycle startup using concrete types.
-	audioManager, mediaBaseURL, boardRenderer := startServices(
-		ctx, cfg, sonosSvc, hueSvc, kasaSvc, chromecastSvc, boardSvc, weatherClient,
-	)
-
-	// Construct the API dependency container with port interfaces.
-	services := &api.Services{
-		Sonos:      sonosSvc,
-		Hue:        hueSvc,
-		Kasa:       kasaSvc,
-		Chromecast: chromecastSvc,
-		Board:      boardSvc,
-		Calendar:   calendarSvc,
-		Alarm:      alarmSvc,
-		Audio:      audioManager,
-		Executor:   executor,
-	}
-
-	if db.MediaRepository != nil {
-		services.MediaService = media.NewService(media.NewRepositoryPort(db.MediaRepository))
-	}
-
-	if mediaBaseURL != "" {
-		services.SetMediaBaseURL(mediaBaseURL)
-	}
-
-	return &serviceBundle{
-		api:      services,
-		alarm:    alarmSvc,
-		executor: executor,
-		board:    boardSvc,
-		renderer: boardRenderer,
-	}, nil
-}
-
-// startServices begins the service lifecycle: network discovery,
-// restoration, and renderer/audio setup. It works with concrete service
-// types since lifecycle methods (Restore, SetRenderer, etc.) are
-// composition-root concerns, not API-handler concerns. Returns the
-// audio manager, media base URL, and board renderer for the api.Services
-// container and media handler wiring.
-func startServices(
-	ctx context.Context,
-	cfg *config.Config,
-	sonosSvc *sonosapp.SonosService,
-	hueSvc *hueapp.HueService,
-	kasaSvc *kasaapp.KasaService,
-	chromecastSvc *chromecastapp.ChromecastService,
-	boardSvc *board.BoardService,
-	weatherClient *weather.Client,
-) (*audio.AudioManager, string, *display.BoardRenderer) {
-	// Audio manager and board renderer.
+	// Lifecycle startup: audio manager, board renderer, media base URL,
+	// and device service restore/connect/discover.
 	audioManager, err := audio.NewAudioManager(cfg.MediaPort)
 	if err != nil {
 		log.Printf("Audio manager unavailable at startup: %v", err)
@@ -350,7 +300,34 @@ func startServices(
 		log.Println("Chromecast integration disabled")
 	}
 
-	return audioManager, mediaBaseURL, boardRenderer
+	// Construct the API dependency container with port interfaces.
+	services := &api.Services{
+		Sonos:      sonosSvc,
+		Hue:        hueSvc,
+		Kasa:       kasaSvc,
+		Chromecast: chromecastSvc,
+		Board:      boardSvc,
+		Calendar:   calendarSvc,
+		Alarm:      alarmSvc,
+		Audio:      audioManager,
+		Executor:   executor,
+	}
+
+	if db.MediaRepository != nil {
+		services.MediaService = media.NewService(media.NewRepositoryPort(db.MediaRepository))
+	}
+
+	if mediaBaseURL != "" {
+		services.SetMediaBaseURL(mediaBaseURL)
+	}
+
+	return &serviceBundle{
+		api:      services,
+		alarm:    alarmSvc,
+		executor: executor,
+		board:    boardSvc,
+		renderer: boardRenderer,
+	}, nil
 }
 
 func loadBusTimetable(
