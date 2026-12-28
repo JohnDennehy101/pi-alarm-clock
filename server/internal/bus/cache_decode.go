@@ -600,131 +600,200 @@ func readFocusTrips(cursor cacheCursor, timetable *Timetable) error {
 	timetable.focusTrips = make(map[string]*focusTrip, count)
 
 	for i := uint32(0); i < count; i++ {
-		trip := &focusTrip{}
-
-		for idx := 0; idx < 5; idx++ {
-			value, err := readString(cursor)
-			if err != nil {
-				return err
-			}
-
-			switch idx {
-			case 0:
-				trip.TripID = value
-			case 1:
-				trip.Route = value
-			case 2:
-				trip.Destination = value
-			case 3:
-				trip.ServiceID = value
-			case 4:
-				trip.ShapeID = value
-			}
-		}
-
-		focusIndex, err := cursorInt32(cursor)
+		trip, err := readFocusTrip(cursor)
 		if err != nil {
 			return err
-		}
-
-		trip.focusIndex = int(focusIndex)
-
-		stopCount, err := cursorUint32(cursor)
-		if err != nil {
-			return err
-		}
-
-		trip.Stops = make([]focusTripStop, 0, stopCount)
-
-		for j := uint32(0); j < stopCount; j++ {
-			stopID, err := readString(cursor)
-			if err != nil {
-				return err
-			}
-
-			lat, err := cursorFloat64(cursor)
-			if err != nil {
-				return err
-			}
-
-			lon, err := cursorFloat64(cursor)
-			if err != nil {
-				return err
-			}
-
-			sequence, err := cursorInt32(cursor)
-			if err != nil {
-				return err
-			}
-
-			seconds, err := cursorInt64(cursor)
-			if err != nil {
-				return err
-			}
-
-			trip.Stops = append(trip.Stops, focusTripStop{
-				StopID:   stopID,
-				Lat:      lat,
-				Lon:      lon,
-				Sequence: int(sequence),
-				Duration: time.Duration(seconds) * time.Second,
-			})
-		}
-
-		shapeCount, err := cursorUint32(cursor)
-		if err != nil {
-			return err
-		}
-
-		trip.Shape = make([]shapePoint, 0, shapeCount)
-
-		for j := uint32(0); j < shapeCount; j++ {
-			lat, err := cursorFloat64(cursor)
-			if err != nil {
-				return err
-			}
-
-			lon, err := cursorFloat64(cursor)
-			if err != nil {
-				return err
-			}
-
-			dist, err := cursorFloat64(cursor)
-			if err != nil {
-				return err
-			}
-
-			trip.Shape = append(trip.Shape, shapePoint{
-				Lat:  lat,
-				Lon:  lon,
-				Dist: dist,
-			})
-		}
-
-		distCount, err := cursorUint32(cursor)
-		if err != nil {
-			return err
-		}
-
-		trip.shapeAtStop = make([]float64, 0, distCount)
-
-		for j := uint32(0); j < distCount; j++ {
-			distance, err := cursorFloat64(cursor)
-			if err != nil {
-				return err
-			}
-
-			trip.shapeAtStop = append(trip.shapeAtStop, distance)
-		}
-
-		if trip.focusIndex < 0 || trip.focusIndex >= len(trip.Stops) {
-			return ErrCacheInvalid
 		}
 
 		timetable.focusTrips[trip.TripID] = trip
 	}
 
 	return nil
+}
+
+// readFocusTrip decodes one focus trip by running each step in encode
+// order: identity fields, focus index, stops, shape points, per-stop
+// shape distances, then the focus index bounds check.
+func readFocusTrip(cursor cacheCursor) (*focusTrip, error) {
+	trip := &focusTrip{}
+
+	for _, step := range focusTripSteps {
+		if err := step(cursor, trip); err != nil {
+			return nil, err
+		}
+	}
+
+	return trip, nil
+}
+
+var focusTripSteps = []func(cacheCursor, *focusTrip) error{
+	readFocusTripFields,
+	readFocusTripIndex,
+	readFocusTripStops,
+	readFocusTripShape,
+	readFocusTripDistances,
+	validateFocusTripIndex,
+}
+
+// readFocusTripFields decodes the five identity strings in encode
+// order: trip ID, route, destination, service ID, shape ID.
+func readFocusTripFields(cursor cacheCursor, trip *focusTrip) error {
+	fields := []*string{
+		&trip.TripID,
+		&trip.Route,
+		&trip.Destination,
+		&trip.ServiceID,
+		&trip.ShapeID,
+	}
+
+	for _, field := range fields {
+		value, err := readString(cursor)
+		if err != nil {
+			return err
+		}
+
+		*field = value
+	}
+
+	return nil
+}
+
+func readFocusTripIndex(cursor cacheCursor, trip *focusTrip) error {
+	focusIndex, err := cursorInt32(cursor)
+	if err != nil {
+		return err
+	}
+
+	trip.focusIndex = int(focusIndex)
+
+	return nil
+}
+
+func readFocusTripStops(cursor cacheCursor, trip *focusTrip) error {
+	count, err := cursorUint32(cursor)
+	if err != nil {
+		return err
+	}
+
+	trip.Stops = make([]focusTripStop, 0, count)
+
+	for i := uint32(0); i < count; i++ {
+		stop, err := readFocusTripStop(cursor)
+		if err != nil {
+			return err
+		}
+
+		trip.Stops = append(trip.Stops, stop)
+	}
+
+	return nil
+}
+
+func readFocusTripStop(cursor cacheCursor) (focusTripStop, error) {
+	stopID, err := readString(cursor)
+	if err != nil {
+		return focusTripStop{}, err
+	}
+
+	lat, lon, err := readLatLon(cursor)
+	if err != nil {
+		return focusTripStop{}, err
+	}
+
+	sequence, err := cursorInt32(cursor)
+	if err != nil {
+		return focusTripStop{}, err
+	}
+
+	seconds, err := cursorInt64(cursor)
+	if err != nil {
+		return focusTripStop{}, err
+	}
+
+	return focusTripStop{
+		StopID:   stopID,
+		Lat:      lat,
+		Lon:      lon,
+		Sequence: int(sequence),
+		Duration: time.Duration(seconds) * time.Second,
+	}, nil
+}
+
+func readFocusTripShape(cursor cacheCursor, trip *focusTrip) error {
+	count, err := cursorUint32(cursor)
+	if err != nil {
+		return err
+	}
+
+	trip.Shape = make([]shapePoint, 0, count)
+
+	for i := uint32(0); i < count; i++ {
+		point, err := readShapePoint(cursor)
+		if err != nil {
+			return err
+		}
+
+		trip.Shape = append(trip.Shape, point)
+	}
+
+	return nil
+}
+
+func readShapePoint(cursor cacheCursor) (shapePoint, error) {
+	lat, lon, err := readLatLon(cursor)
+	if err != nil {
+		return shapePoint{}, err
+	}
+
+	dist, err := cursorFloat64(cursor)
+	if err != nil {
+		return shapePoint{}, err
+	}
+
+	return shapePoint{Lat: lat, Lon: lon, Dist: dist}, nil
+}
+
+func readFocusTripDistances(cursor cacheCursor, trip *focusTrip) error {
+	count, err := cursorUint32(cursor)
+	if err != nil {
+		return err
+	}
+
+	trip.shapeAtStop = make([]float64, 0, count)
+
+	for i := uint32(0); i < count; i++ {
+		distance, err := cursorFloat64(cursor)
+		if err != nil {
+			return err
+		}
+
+		trip.shapeAtStop = append(trip.shapeAtStop, distance)
+	}
+
+	return nil
+}
+
+func validateFocusTripIndex(_ cacheCursor, trip *focusTrip) error {
+	if trip.focusIndex < 0 || trip.focusIndex >= len(trip.Stops) {
+		return ErrCacheInvalid
+	}
+
+	return nil
+}
+
+// readLatLon decodes a latitude/longitude pair.
+func readLatLon(cursor cacheCursor) (float64, float64, error) {
+	lat, err := cursorFloat64(cursor)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	lon, err := cursorFloat64(cursor)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	return lat, lon, nil
 }
 
 type readCounter struct {
