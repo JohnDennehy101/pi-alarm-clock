@@ -88,14 +88,14 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 		log.Printf("Bus timetable unavailable: %v", err)
 	}
 
-	services, alarmSvc, executor, boardSvc, boardRenderer, err := newServices(ctx, cfg, db, timetable)
+	bundle, err := newServices(ctx, cfg, db, timetable)
 	if err != nil {
 		return nil, fmt.Errorf("initialising services: %w", err)
 	}
 
 	alarmScheduler := scheduler.New(
-		alarmSvc,
-		executor,
+		bundle.alarm,
+		bundle.executor,
 		time.Local,
 	)
 
@@ -103,7 +103,7 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 	// board session will play, so the alarm never races an encode.
 	var prewarmer *board.BoardPrewarmer
 	if cfg.ChromecastEnabled {
-		prewarmer = board.NewBoardPrewarmer(alarmSvc, boardSvc, time.Local)
+		prewarmer = board.NewBoardPrewarmer(bundle.alarm, bundle.board, time.Local)
 	}
 
 	deviceStore, err := auth.OpenStore(filepath.Join(cfg.DataDir, "devices.json"))
@@ -121,8 +121,8 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 
 	return &application{
 		cfg:          cfg,
-		router:       api.NewRouter(services, deviceStore, pairing),
-		mediaHandler: newMediaHandler(boardRenderer, boardSvc.BoardsRoot(), services.MediaService),
+		router:       api.NewRouter(bundle.api, deviceStore, pairing),
+		mediaHandler: newMediaHandler(bundle.renderer, bundle.board.BoardsRoot(), bundle.api.MediaService),
 		certFile:     certFile,
 		keyFile:      keyFile,
 		pin:          pin,
@@ -134,17 +134,28 @@ func newApplication(ctx context.Context, cfg *config.Config) (*application, erro
 	}, nil
 }
 
+// serviceBundle groups the concrete services and containers that
+// newServices constructs, so the caller receives a single value instead
+// of a long return-value list. The api.Services container serves the
+// router; the concrete alarm service, executor, and board service serve
+// the scheduler and prewarmer; the board renderer serves the media
+// handler.
+type serviceBundle struct {
+	api      *api.Services
+	alarm    *alarmapp.Service
+	executor *alarmapp.Executor
+	board    *board.BoardService
+	renderer *display.BoardRenderer
+}
+
 // newServices constructs and wires all services, then starts the
 // lifecycle (network discovery, restoration, renderer/audio setup).
-// It returns the api.Services dependency container for the router
-// alongside the concrete alarm service, executor, and board service
-// needed by the scheduler and prewarmer.
 func newServices(
 	ctx context.Context,
 	cfg *config.Config,
 	db *database.Database,
 	timetable *bus.Timetable,
-) (*api.Services, *alarmapp.Service, *alarmapp.Executor, *board.BoardService, *display.BoardRenderer, error) {
+) (*serviceBundle, error) {
 	var realtimeClient *bus.RealtimeClient
 	if cfg.BusRealtimeAPIKey != "" {
 		realtimeClient = bus.NewRealtimeClient(
@@ -246,7 +257,13 @@ func newServices(
 		services.SetMediaBaseURL(mediaBaseURL)
 	}
 
-	return services, alarmSvc, executor, boardSvc, boardRenderer, nil
+	return &serviceBundle{
+		api:      services,
+		alarm:    alarmSvc,
+		executor: executor,
+		board:    boardSvc,
+		renderer: boardRenderer,
+	}, nil
 }
 
 // startServices begins the service lifecycle: network discovery,
