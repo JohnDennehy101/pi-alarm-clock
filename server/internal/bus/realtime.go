@@ -291,7 +291,18 @@ func parseRealtimeStopTimeEvent(data []byte) (int64, error) {
 // decoded value for varint fields.
 type protoVisitor func(field int, value []byte, varint uint64) error
 
+// protoWalker decodes protobuf wire format, invoking the visitor for
+// each field.
+type protoWalker struct {
+	visit protoVisitor
+}
+
 func walkProto(data []byte, visit protoVisitor) error {
+	return protoWalker{visit: visit}.walk(data)
+}
+
+// walk consumes fields until data is exhausted.
+func (w protoWalker) walk(data []byte) error {
 	for len(data) > 0 {
 		tag, n := binary.Uvarint(data)
 		if n <= 0 {
@@ -299,7 +310,7 @@ func walkProto(data []byte, visit protoVisitor) error {
 		}
 		data = data[n:]
 
-		rest, err := walkProtoField(data, tag, visit)
+		rest, err := w.field(data, tag)
 		if err != nil {
 			return err
 		}
@@ -310,63 +321,68 @@ func walkProto(data []byte, visit protoVisitor) error {
 	return nil
 }
 
-// walkProtoField consumes one field of the given tag from data,
-// visiting it, and returns the remaining bytes.
-func walkProtoField(data []byte, tag uint64, visit protoVisitor) ([]byte, error) {
+// field consumes one field of the given tag and returns the
+// remaining bytes.
+func (w protoWalker) field(data []byte, tag uint64) ([]byte, error) {
 	switch wire := tag & 7; wire {
 	case 0:
-		return walkProtoVarint(data, tag, visit)
+		return w.varint(data, tag)
 
 	case 1:
-		return walkProtoFixed(data, tag, 8, "64-bit", visit)
+		return w.fixed(data, tag, fixed64Field)
 
 	case 2:
-		return walkProtoBytes(data, tag, visit)
+		return w.lengthDelimited(data, tag)
 
 	case 5:
-		return walkProtoFixed(data, tag, 4, "32-bit", visit)
+		return w.fixed(data, tag, fixed32Field)
 
 	default:
 		return nil, fmt.Errorf("unsupported protobuf wire type %d", wire)
 	}
 }
 
-// walkProtoVarint consumes a wire-type 0 varint field.
-func walkProtoVarint(data []byte, tag uint64, visit protoVisitor) ([]byte, error) {
+// fixedField describes a fixed-width wire type: its byte width and
+// the label used in truncation errors.
+type fixedField struct {
+	width int
+	bits  string
+}
+
+var (
+	fixed64Field = fixedField{width: 8, bits: "64-bit"}
+	fixed32Field = fixedField{width: 4, bits: "32-bit"}
+)
+
+// varint consumes a wire-type 0 varint field.
+func (w protoWalker) varint(data []byte, tag uint64) ([]byte, error) {
 	varint, n := binary.Uvarint(data)
 	if n <= 0 {
 		return nil, fmt.Errorf("invalid protobuf varint")
 	}
 
-	if err := visit(int(tag>>3), nil, varint); err != nil {
+	if err := w.visit(int(tag>>3), nil, varint); err != nil {
 		return nil, err
 	}
 
 	return data[n:], nil
 }
 
-// walkProtoFixed consumes a wire-type 1 or 5 fixed-width field of
-// the given byte width.
-func walkProtoFixed(
-	data []byte,
-	tag uint64,
-	width int,
-	bits string,
-	visit protoVisitor,
-) ([]byte, error) {
-	if len(data) < width {
-		return nil, fmt.Errorf("truncated protobuf %s field", bits)
+// fixed consumes a fixed-width field of the given kind.
+func (w protoWalker) fixed(data []byte, tag uint64, kind fixedField) ([]byte, error) {
+	if len(data) < kind.width {
+		return nil, fmt.Errorf("truncated protobuf %s field", kind.bits)
 	}
 
-	if err := visit(int(tag>>3), data[:width], 0); err != nil {
+	if err := w.visit(int(tag>>3), data[:kind.width], 0); err != nil {
 		return nil, err
 	}
 
-	return data[width:], nil
+	return data[kind.width:], nil
 }
 
-// walkProtoBytes consumes a wire-type 2 length-delimited field.
-func walkProtoBytes(data []byte, tag uint64, visit protoVisitor) ([]byte, error) {
+// lengthDelimited consumes a wire-type 2 length-delimited field.
+func (w protoWalker) lengthDelimited(data []byte, tag uint64) ([]byte, error) {
 	length, n := binary.Uvarint(data)
 	if n <= 0 {
 		return nil, fmt.Errorf("invalid protobuf length")
@@ -377,7 +393,7 @@ func walkProtoBytes(data []byte, tag uint64, visit protoVisitor) ([]byte, error)
 		return nil, fmt.Errorf("truncated protobuf field")
 	}
 
-	if err := visit(int(tag>>3), data[:length], 0); err != nil {
+	if err := w.visit(int(tag>>3), data[:length], 0); err != nil {
 		return nil, err
 	}
 
