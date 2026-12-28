@@ -65,44 +65,230 @@ func (d deviceServices) executor() *alarmapp.Executor {
 	return alarmapp.NewExecutor(d.sonos, d.hue, d.kasa, d.chromecast)
 }
 
-// restore runs each device service's startup lifecycle: restore
-// persisted connections (Sonos, Chromecast), connect (Hue), and discover
-// (Kasa). Each integration is conditional on its configuration; failures
-// are logged and the service reports itself unavailable rather than
-// preventing startup.
+// restore runs each device service's startup lifecycle. Each device has
+// its own method so the orchestrator reads as a flat sequence of steps.
 func (d deviceServices) restore(ctx context.Context, cfg *config.Config) {
-	if cfg.SonosEnabled {
-		if err := d.sonos.Restore(ctx); err != nil {
-			log.Printf("Sonos unavailable at startup: %v", err)
-		}
-	} else {
+	d.restoreSonos(ctx, cfg)
+	d.connectHue(ctx, cfg)
+	d.discoverKasa(ctx)
+	d.restoreChromecast(ctx, cfg)
+}
+
+func (d deviceServices) restoreSonos(ctx context.Context, cfg *config.Config) {
+	if !cfg.SonosEnabled {
 		log.Println("Sonos integration disabled")
+		return
 	}
 
-	if cfg.HueAPIKey != "" {
-		if err := d.hue.Connect(ctx); err != nil {
-			log.Printf("Hue unavailable at startup: %v", err)
-		}
-	} else {
+	if err := d.sonos.Restore(ctx); err != nil {
+		log.Printf("Sonos unavailable at startup: %v", err)
+	}
+}
+
+func (d deviceServices) connectHue(ctx context.Context, cfg *config.Config) {
+	if cfg.HueAPIKey == "" {
 		log.Println("Hue not configured: no API key provided")
+		return
 	}
 
-	// Kasa discovery is always attempted: legacy plugs need no
-	// configuration or credentials. Failure marks the service unavailable
-	// in the status endpoint (the connect endpoint rediscovers on demand)
-	// and never exits.
+	if err := d.hue.Connect(ctx); err != nil {
+		log.Printf("Hue unavailable at startup: %v", err)
+	}
+}
+
+// discoverKasa always attempts discovery: legacy plugs need no
+// configuration or credentials. Failure marks the service unavailable
+// in the status endpoint (the connect endpoint rediscovers on demand)
+// and never exits.
+func (d deviceServices) discoverKasa(ctx context.Context) {
 	if err := d.kasa.Discover(ctx); err != nil {
 		log.Printf("Kasa unavailable at startup: %v", err)
-	} else {
-		log.Printf("Kasa: discovered %d plug(s) at startup", len(d.kasa.Plugs()))
+		return
 	}
 
-	if cfg.ChromecastEnabled {
-		if err := d.chromecast.Restore(ctx); err != nil {
-			log.Printf("Chromecast unavailable at startup: %v", err)
-		}
-	} else {
+	log.Printf("Kasa: discovered %d plug(s) at startup", len(d.kasa.Plugs()))
+}
+
+func (d deviceServices) restoreChromecast(ctx context.Context, cfg *config.Config) {
+	if !cfg.ChromecastEnabled {
 		log.Println("Chromecast integration disabled")
+		return
+	}
+
+	if err := d.chromecast.Restore(ctx); err != nil {
+		log.Printf("Chromecast unavailable at startup: %v", err)
+	}
+}
+
+// infraClients holds the external clients and loaded configuration that
+// the core services depend on. Loading them together keeps newServices
+// focused on orchestration rather than infrastructure details.
+type infraClients struct {
+	realtimeClient *bus.RealtimeClient
+	boardTimeline  *board.Timeline
+	boardCatalog   *board.TimelineCatalog
+	weatherClient  *weather.Client
+}
+
+// loadInfrastructure creates the external clients and loads the board
+// timeline configuration. Every failure degrades gracefully — logging
+// and continuing with the affected integration disabled.
+func loadInfrastructure(cfg *config.Config) infraClients {
+	var infra infraClients
+
+	if cfg.BusRealtimeAPIKey != "" {
+		infra.realtimeClient = bus.NewRealtimeClient(
+			cfg.BusRealtimeURL,
+			cfg.BusRealtimeAPIKey,
+		)
+	}
+
+	timeline, catalog, err := board.OpenBoardTimeline(cfg.DataDir, cfg.BoardSchedule)
+	if err != nil {
+		log.Printf("Board timeline config invalid, using built-in default: %v", err)
+	} else {
+		infra.boardTimeline = timeline
+		infra.boardCatalog = catalog
+	}
+
+	weatherClient, err := weather.NewWeatherService(cfg.WeatherLatitude, cfg.WeatherLongitude)
+	if err != nil {
+		log.Printf("Weather unavailable at startup: %v", err)
+	} else {
+		infra.weatherClient = weatherClient
+	}
+
+	return infra
+}
+
+// coreServices holds the application services constructed from the
+// infrastructure clients and database. Grouping them lets each phase
+// function take a single struct parameter.
+type coreServices struct {
+	calendar *calendar.Service
+	board    *board.BoardService
+	devices  deviceServices
+	alarm    *alarmapp.Service
+	executor *alarmapp.Executor
+}
+
+// constructCoreServices builds the application services from the
+// infrastructure clients, database repositories, and bus timetable.
+func constructCoreServices(
+	cfg *config.Config,
+	db *database.Database,
+	infra infraClients,
+	timetable *bus.Timetable,
+) coreServices {
+	calendarSvc := calendar.NewServiceWithContent(
+		cfg.DataDir,
+		calendar.NewRepositoryPort(db.CalendarRepository),
+		calendar.NewContentPort(db.MediaRepository),
+	)
+
+	boardSvc := board.NewBoardService(
+		filepath.Join(cfg.DataDir, "boards"),
+		timetablePort(timetable),
+		bus.NewRealtimeService(infra.realtimeClient),
+		board.BoardTimelineConfig{
+			Timeline:     infra.boardTimeline,
+			Catalog:      infra.boardCatalog,
+			TimelinePath: filepath.Join(cfg.DataDir, "board-timeline.yml"),
+			Presets:      db.BoardPresetRepository,
+		},
+	)
+
+	devices := newDeviceServices(cfg)
+
+	alarmSvc := alarmapp.NewService(
+		db.AlarmRepository,
+		alarmapp.NewBoardPresetStorePort(db.BoardPresetRepository),
+		alarmapp.NewCalendarStorePort(db.CalendarRepository),
+	)
+
+	return coreServices{
+		calendar: calendarSvc,
+		board:    boardSvc,
+		devices:  devices,
+		alarm:    alarmSvc,
+		executor: devices.executor(),
+	}
+}
+
+// wireServices cross-connects the core services using concrete types.
+// These connections are composition-root concerns — the services
+// themselves do not know about each other.
+func wireServices(cfg *config.Config, core coreServices) {
+	core.board.SetCalendar(core.calendar)
+	core.devices.chromecast.SetBusStopNumber(cfg.BusStopNumber)
+	core.board.SetBusStopNumber(cfg.BusStopNumber)
+	core.devices.chromecast.SetFestiveLighting(core.devices.hue, core.calendar.FestiveLightingFor)
+	core.devices.chromecast.SetBoardProvider(core.board)
+}
+
+// lifecycleResults holds the products of the startup lifecycle phase:
+// the audio manager, board renderer, and media server base URL.
+type lifecycleResults struct {
+	audioManager  *audio.AudioManager
+	boardRenderer *display.BoardRenderer
+	mediaBaseURL  string
+}
+
+// startLifecycle runs the startup lifecycle: audio manager creation,
+// board renderer setup, media base URL resolution, and device service
+// restore/connect/discover.
+func startLifecycle(
+	ctx context.Context,
+	cfg *config.Config,
+	core coreServices,
+	weatherClient *weather.Client,
+) lifecycleResults {
+	audioManager := setupAudioManager(cfg)
+	boardRenderer := setupBoardRenderer(cfg, core.board, weatherClient)
+	mediaBaseURL := setupMediaBaseURL(cfg, core.board)
+
+	core.devices.restore(ctx, cfg)
+
+	return lifecycleResults{
+		audioManager:  audioManager,
+		boardRenderer: boardRenderer,
+		mediaBaseURL:  mediaBaseURL,
+	}
+}
+
+// assembleBundle constructs the API dependency container and the
+// service bundle returned to the caller.
+func assembleBundle(
+	db *database.Database,
+	core coreServices,
+	lifecycle lifecycleResults,
+) *serviceBundle {
+	services := &api.Services{
+		Sonos:      core.devices.sonos,
+		Hue:        core.devices.hue,
+		Kasa:       core.devices.kasa,
+		Chromecast: core.devices.chromecast,
+		Board:      core.board,
+		Calendar:   core.calendar,
+		Alarm:      core.alarm,
+		Audio:      lifecycle.audioManager,
+		Executor:   core.executor,
+	}
+
+	if db.MediaRepository != nil {
+		services.MediaService = media.NewService(media.NewRepositoryPort(db.MediaRepository))
+	}
+
+	if lifecycle.mediaBaseURL != "" {
+		services.SetMediaBaseURL(lifecycle.mediaBaseURL)
+	}
+
+	return &serviceBundle{
+		api:      services,
+		alarm:    core.alarm,
+		executor: core.executor,
+		board:    core.board,
+		renderer: lifecycle.boardRenderer,
 	}
 }
 
@@ -117,104 +303,12 @@ func newServices(
 	db *database.Database,
 	timetable *bus.Timetable,
 ) *serviceBundle {
-	var realtimeClient *bus.RealtimeClient
-	if cfg.BusRealtimeAPIKey != "" {
-		realtimeClient = bus.NewRealtimeClient(
-			cfg.BusRealtimeURL,
-			cfg.BusRealtimeAPIKey,
-		)
-	}
+	infra := loadInfrastructure(cfg)
+	core := constructCoreServices(cfg, db, infra, timetable)
+	wireServices(cfg, core)
+	lifecycle := startLifecycle(ctx, cfg, core, infra.weatherClient)
 
-	boardTimeline, boardCatalog, err := board.OpenBoardTimeline(
-		cfg.DataDir,
-		cfg.BoardSchedule,
-	)
-	if err != nil {
-		log.Printf("Board timeline config invalid, using built-in default: %v", err)
-
-		boardTimeline = nil
-		boardCatalog = nil
-	}
-
-	weatherClient, err := weather.NewWeatherService(cfg.WeatherLatitude, cfg.WeatherLongitude)
-	if err != nil {
-		log.Printf("Weather unavailable at startup: %v", err)
-		weatherClient = nil
-	}
-
-	calendarSvc := calendar.NewServiceWithContent(
-		cfg.DataDir,
-		calendar.NewRepositoryPort(db.CalendarRepository),
-		calendar.NewContentPort(db.MediaRepository),
-	)
-
-	boardSvc := board.NewBoardService(
-		filepath.Join(cfg.DataDir, "boards"),
-		timetablePort(timetable),
-		bus.NewRealtimeService(realtimeClient),
-		board.BoardTimelineConfig{
-			Timeline:     boardTimeline,
-			Catalog:      boardCatalog,
-			TimelinePath: filepath.Join(cfg.DataDir, "board-timeline.yml"),
-			Presets:      db.BoardPresetRepository,
-		},
-	)
-
-	devices := newDeviceServices(cfg)
-
-	alarmSvc := alarmapp.NewService(
-		db.AlarmRepository,
-		alarmapp.NewBoardPresetStorePort(db.BoardPresetRepository),
-		alarmapp.NewCalendarStorePort(db.CalendarRepository),
-	)
-
-	executor := devices.executor()
-
-	// Cross-wire services using concrete types.
-	boardSvc.SetCalendar(calendarSvc)
-	devices.chromecast.SetBusStopNumber(cfg.BusStopNumber)
-	boardSvc.SetBusStopNumber(cfg.BusStopNumber)
-	devices.chromecast.SetFestiveLighting(devices.hue, calendarSvc.FestiveLightingFor)
-	devices.chromecast.SetBoardProvider(boardSvc)
-
-	// Lifecycle startup: audio manager, board renderer, media base URL,
-	// and device service restore/connect/discover.
-	audioManager := setupAudioManager(cfg)
-
-	boardRenderer := setupBoardRenderer(cfg, boardSvc, weatherClient)
-
-	mediaBaseURL := setupMediaBaseURL(cfg, boardSvc)
-
-	devices.restore(ctx, cfg)
-
-	// Construct the API dependency container with port interfaces.
-	services := &api.Services{
-		Sonos:      devices.sonos,
-		Hue:        devices.hue,
-		Kasa:       devices.kasa,
-		Chromecast: devices.chromecast,
-		Board:      boardSvc,
-		Calendar:   calendarSvc,
-		Alarm:      alarmSvc,
-		Audio:      audioManager,
-		Executor:   executor,
-	}
-
-	if db.MediaRepository != nil {
-		services.MediaService = media.NewService(media.NewRepositoryPort(db.MediaRepository))
-	}
-
-	if mediaBaseURL != "" {
-		services.SetMediaBaseURL(mediaBaseURL)
-	}
-
-	return &serviceBundle{
-		api:      services,
-		alarm:    alarmSvc,
-		executor: executor,
-		board:    boardSvc,
-		renderer: boardRenderer,
-	}
+	return assembleBundle(db, core, lifecycle)
 }
 
 // timetablePort converts a nil *bus.Timetable to a nil BoardTimetable
