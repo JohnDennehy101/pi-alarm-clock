@@ -17,23 +17,12 @@ func (t *Timetable) loadFocusTrips(
 	reader *zip.Reader,
 	stopNumbers []string,
 ) error {
-	if len(stopNumbers) == 0 || len(t.departures) == 0 {
-		return nil
-	}
-
-	focusStopIDs := make(map[string]bool, len(stopNumbers))
-	for _, stopNumber := range stopNumbers {
-		if stopID, ok := t.stopIDs[stopNumber]; ok {
-			focusStopIDs[stopID] = true
-		}
-	}
-
-	if len(focusStopIDs) == 0 {
-		return nil
-	}
-
+	focusStopIDs := t.focusStopIDSet(stopNumbers)
 	tripIndexes := t.focusTripIndexes(focusStopIDs)
 
+	// Zero trip indexes means nothing to load: an empty stop list,
+	// an empty departures table, unknown stop numbers, or no
+	// departures serving the focus stops all resolve to no indexes.
 	if len(tripIndexes) == 0 {
 		return nil
 	}
@@ -48,43 +37,89 @@ func (t *Timetable) loadFocusTrips(
 		return err
 	}
 
-	t.focusTrips = make(map[string]*focusTrip, len(stopsByTrip))
-
-	for tripID, stops := range stopsByTrip {
-		info := t.tripInfos[t.tripIndex[tripID]]
-
-		trip := &focusTrip{
-			TripID:      tripID,
-			Route:       info.Route,
-			Destination: info.Destination,
-			ServiceID:   info.ServiceID,
-			ShapeID:     info.ShapeID,
-			Stops:       stops,
-			focusIndex:  -1,
-		}
-
-		for i, stop := range stops {
-			if focusStopIDs[stop.StopID] {
-				trip.focusIndex = i
-				break
-			}
-		}
-
-		if trip.focusIndex < 0 {
-			continue
-		}
-
-		trip.Shape = shapes[trip.ShapeID]
-		if len(trip.Shape) == 0 {
-			trip.Shape = shapeFromStops(stops)
-		}
-
-		trip.shapeAtStop = projectStopsOnShape(stops, trip.Shape)
-
-		t.focusTrips[tripID] = trip
-	}
+	t.focusTrips = t.assembleFocusTrips(stopsByTrip, shapes, focusStopIDs)
 
 	return nil
+}
+
+// focusStopIDSet resolves stop numbers to the stop IDs the timetable
+// knows, dropping unknown numbers.
+func (t *Timetable) focusStopIDSet(stopNumbers []string) map[string]bool {
+	focusStopIDs := make(map[string]bool, len(stopNumbers))
+
+	for _, stopNumber := range stopNumbers {
+		if stopID, ok := t.stopIDs[stopNumber]; ok {
+			focusStopIDs[stopID] = true
+		}
+	}
+
+	return focusStopIDs
+}
+
+// assembleFocusTrips builds the focus trip for each stop-time entry,
+// skipping trips that do not serve a focus stop.
+func (t *Timetable) assembleFocusTrips(
+	stopsByTrip map[string][]focusTripStop,
+	shapes map[string][]shapePoint,
+	focusStopIDs map[string]bool,
+) map[string]*focusTrip {
+	trips := make(map[string]*focusTrip, len(stopsByTrip))
+
+	for tripID, stops := range stopsByTrip {
+		if trip := t.buildFocusTrip(tripID, stops, shapes, focusStopIDs); trip != nil {
+			trips[tripID] = trip
+		}
+	}
+
+	return trips
+}
+
+// buildFocusTrip constructs one focus trip from its stop times,
+// resolving the focus stop index, the shape (falling back to the
+// stops themselves when the trip has no shape), and the per-stop
+// shape distances. It returns nil when the trip serves no focus stop.
+func (t *Timetable) buildFocusTrip(
+	tripID string,
+	stops []focusTripStop,
+	shapes map[string][]shapePoint,
+	focusStopIDs map[string]bool,
+) *focusTrip {
+	info := t.tripInfos[t.tripIndex[tripID]]
+
+	trip := &focusTrip{
+		TripID:      tripID,
+		Route:       info.Route,
+		Destination: info.Destination,
+		ServiceID:   info.ServiceID,
+		ShapeID:     info.ShapeID,
+		Stops:       stops,
+		focusIndex:  focusStopIndex(stops, focusStopIDs),
+	}
+
+	if trip.focusIndex < 0 {
+		return nil
+	}
+
+	trip.Shape = shapes[trip.ShapeID]
+	if len(trip.Shape) == 0 {
+		trip.Shape = shapeFromStops(stops)
+	}
+
+	trip.shapeAtStop = projectStopsOnShape(stops, trip.Shape)
+
+	return trip
+}
+
+// focusStopIndex returns the index of the trip's first stop serving
+// a focus stop, or -1 when it serves none.
+func focusStopIndex(stops []focusTripStop, focusStopIDs map[string]bool) int {
+	for i, stop := range stops {
+		if focusStopIDs[stop.StopID] {
+			return i
+		}
+	}
+
+	return -1
 }
 
 func (t *Timetable) focusTripIndexes(
