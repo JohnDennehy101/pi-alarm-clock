@@ -400,15 +400,18 @@ func (a *API) proposeRandomAssignments(w http.ResponseWriter, r *http.Request) {
 // unknown-media refusal, which is identical across the pool, entry, and
 // assignment surfaces.
 func writeCalendarError(w http.ResponseWriter, err error, unknownMedia string) {
-	writeMappedError(w, err, []errorMapping{
-		{err: calendar.ErrNotFound, status: http.StatusNotFound, message: "calendar not found"},
-		{err: calendar.ErrReferenced, status: http.StatusConflict, message: "the calendar cannot be deleted while alarms reference it"},
-		{err: calendar.ErrNameTaken, status: http.StatusConflict, message: "name is already taken"},
-		{err: calendar.ErrEmptyName, status: http.StatusBadRequest, message: "name cannot be empty"},
-		{err: calendar.ErrInvalidType, status: http.StatusBadRequest, message: `type must be "advent" or "standard"`},
-		{err: calendar.ErrInvalidRange, status: http.StatusBadRequest, message: "endDate must not precede startDate"},
-		{err: calendar.ErrUnknownMedia, status: http.StatusBadRequest, message: unknownMedia},
-	}, http.StatusInternalServerError, "")
+	writeMappedError(w, err, errorTranslation{
+		mappings: []errorMapping{
+			{err: calendar.ErrNotFound, status: http.StatusNotFound, message: "calendar not found"},
+			{err: calendar.ErrReferenced, status: http.StatusConflict, message: "the calendar cannot be deleted while alarms reference it"},
+			{err: calendar.ErrNameTaken, status: http.StatusConflict, message: "name is already taken"},
+			{err: calendar.ErrEmptyName, status: http.StatusBadRequest, message: "name cannot be empty"},
+			{err: calendar.ErrInvalidType, status: http.StatusBadRequest, message: `type must be "advent" or "standard"`},
+			{err: calendar.ErrInvalidRange, status: http.StatusBadRequest, message: "endDate must not precede startDate"},
+			{err: calendar.ErrUnknownMedia, status: http.StatusBadRequest, message: unknownMedia},
+		},
+		fallbackStatus: http.StatusInternalServerError,
+	})
 }
 
 // validateCalendarRange checks the payload's date fields before the

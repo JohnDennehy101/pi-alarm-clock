@@ -200,9 +200,12 @@ func (a *API) deleteBoardTimelinePreset(w http.ResponseWriter, r *http.Request) 
 }
 
 func writeBoardError(w http.ResponseWriter, err error) {
-	writeMappedError(w, err, []errorMapping{
-		{err: board.ErrBoardTimelinePresetExists, status: http.StatusConflict},
-		{err: board.ErrBoardTimelinePresetInUse, status: http.StatusConflict},
-		{err: board.ErrBoardTimelinePresetNotFound, status: http.StatusNotFound},
-	}, http.StatusBadRequest, "")
+	writeMappedError(w, err, errorTranslation{
+		mappings: []errorMapping{
+			{err: board.ErrBoardTimelinePresetExists, status: http.StatusConflict},
+			{err: board.ErrBoardTimelinePresetInUse, status: http.StatusConflict},
+			{err: board.ErrBoardTimelinePresetNotFound, status: http.StatusNotFound},
+		},
+		fallbackStatus: http.StatusBadRequest,
+	})
 }

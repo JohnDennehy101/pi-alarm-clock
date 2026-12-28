@@ -75,7 +75,10 @@ func (a *API) deleteAlarm(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeAlarmError(w http.ResponseWriter, err error, fallbackStatus int) {
-	writeMappedError(w, err, []errorMapping{
-		{err: alarm.ErrNotFound, status: http.StatusNotFound, message: "alarm not found"},
-	}, fallbackStatus, "")
+	writeMappedError(w, err, errorTranslation{
+		mappings: []errorMapping{
+			{err: alarm.ErrNotFound, status: http.StatusNotFound, message: "alarm not found"},
+		},
+		fallbackStatus: fallbackStatus,
+	})
 }

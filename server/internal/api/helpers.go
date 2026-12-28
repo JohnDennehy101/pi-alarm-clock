@@ -40,20 +40,32 @@ type errorMapping struct {
 	message string
 }
 
-// writeMappedError translates err through the given mappings, writing
-// the first match's status and message. When no mapping matches, it
-// writes fallbackStatus with fallbackMessage (or the error's own message
-// when fallbackMessage is empty and the status is not 500). For 500
-// fallbacks the full error is logged server-side and the client receives
-// a generic message, so internal details never reach the wire.
+// errorTranslation groups the mappings and fallback that
+// writeMappedError applies, so the function takes a single config
+// value instead of a long parameter list.
+type errorTranslation struct {
+	mappings []errorMapping
+
+	// fallbackStatus and fallbackMessage answer requests whose error
+	// matches no mapping. An empty fallbackMessage uses the error's own
+	// text, except on a 500 fallback, which answers a generic message.
+	fallbackStatus  int
+	fallbackMessage string
+}
+
+// writeMappedError translates err through the translation's mappings,
+// writing the first match's status and message. When no mapping
+// matches, it writes the fallback status with the fallback message (or
+// the error's own message when the fallback message is empty and the
+// status is not 500). For 500 fallbacks the full error is logged
+// server-side and the client receives a generic message, so internal
+// details never reach the wire.
 func writeMappedError(
 	w http.ResponseWriter,
 	err error,
-	mappings []errorMapping,
-	fallbackStatus int,
-	fallbackMessage string,
+	translation errorTranslation,
 ) {
-	for _, m := range mappings {
+	for _, m := range translation.mappings {
 		if errors.Is(err, m.err) {
 			message := m.message
 			if message == "" {
@@ -65,18 +77,18 @@ func writeMappedError(
 		}
 	}
 
-	if fallbackStatus == http.StatusInternalServerError && fallbackMessage == "" {
+	if translation.fallbackStatus == http.StatusInternalServerError && translation.fallbackMessage == "" {
 		log.Printf("internal error: %v", err)
-		writeError(w, fallbackStatus, "internal error")
+		writeError(w, translation.fallbackStatus, "internal error")
 		return
 	}
 
 	message := err.Error()
-	if fallbackMessage != "" {
-		message = fallbackMessage
+	if translation.fallbackMessage != "" {
+		message = translation.fallbackMessage
 	}
 
-	writeError(w, fallbackStatus, message)
+	writeError(w, translation.fallbackStatus, message)
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
