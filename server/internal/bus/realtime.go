@@ -112,36 +112,55 @@ func parseRealtimeTripUpdate(data []byte, updates *[]RealtimeUpdate) error {
 	return walkProto(data, func(field int, value []byte, _ uint64) error {
 		switch field {
 		case 1:
-			return walkProto(value, func(field int, value []byte, _ uint64) error {
-				if field == 1 {
-					tripID = string(value)
-				}
-
-				return nil
-			})
+			return parseRealtimeTripDescriptor(value, &tripID)
 
 		case 2:
-			stopID, at, skipped, err := parseRealtimeStopTimeUpdate(value)
-			if err != nil {
-				return err
-			}
-
-			if skipped || tripID == "" || stopID == "" || at.IsZero() {
-				return nil
-			}
-
-			*updates = append(*updates, RealtimeUpdate{
-				TripID: tripID,
-				StopID: stopID,
-				Time:   at,
-			})
-
-			return nil
+			return appendRealtimeStopTimeUpdate(value, tripID, updates)
 
 		default:
 			return nil
 		}
 	})
+}
+
+// parseRealtimeTripDescriptor walks a TripDescriptor message,
+// overwriting tripID only when the message carries a trip_id — a
+// descriptor without one leaves any earlier value intact.
+func parseRealtimeTripDescriptor(data []byte, tripID *string) error {
+	return walkProto(data, func(field int, value []byte, _ uint64) error {
+		if field == 1 {
+			*tripID = string(value)
+		}
+
+		return nil
+	})
+}
+
+// appendRealtimeStopTimeUpdate parses one StopTimeUpdate and appends
+// it to updates when it carries a usable time for the trip. The trip
+// ID is read as it stands when this field is processed, since
+// protobuf fields may arrive in any order.
+func appendRealtimeStopTimeUpdate(
+	data []byte,
+	tripID string,
+	updates *[]RealtimeUpdate,
+) error {
+	stopID, at, skipped, err := parseRealtimeStopTimeUpdate(data)
+	if err != nil {
+		return err
+	}
+
+	if skipped || tripID == "" || stopID == "" || at.IsZero() {
+		return nil
+	}
+
+	*updates = append(*updates, RealtimeUpdate{
+		TripID: tripID,
+		StopID: stopID,
+		Time:   at,
+	})
+
+	return nil
 }
 
 func parseRealtimeStopTimeUpdate(data []byte) (string, time.Time, bool, error) {
