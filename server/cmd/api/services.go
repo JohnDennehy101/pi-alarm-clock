@@ -137,10 +137,10 @@ func loadInfrastructure(cfg *config.Config) infraClients {
 	var infra infraClients
 
 	if cfg.BusRealtimeAPIKey != "" {
-		infra.realtimeClient = bus.NewRealtimeClient(
-			cfg.BusRealtimeURL,
-			cfg.BusRealtimeAPIKey,
-		)
+		infra.realtimeClient = bus.NewRealtimeClient(bus.RealtimeConfig{
+			URL:    cfg.BusRealtimeURL,
+			APIKey: cfg.BusRealtimeAPIKey,
+		})
 	}
 
 	timeline, catalog, err := board.OpenBoardTimeline(cfg.DataDir, cfg.BoardSchedule)

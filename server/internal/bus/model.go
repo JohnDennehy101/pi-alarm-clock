@@ -2,6 +2,12 @@ package bus
 
 import "time"
 
+// TripID identifies a GTFS trip.
+type TripID string
+
+// StopID identifies a GTFS stop.
+type StopID string
+
 type Departure struct {
 	StopNumber    string    `json:"stopNumber"`
 	StopID        string    `json:"stopId,omitempty"`

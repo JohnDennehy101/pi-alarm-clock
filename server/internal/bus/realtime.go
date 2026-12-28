@@ -15,27 +15,34 @@ const (
 	realtimeMaxResponseBytes = 20 << 20
 )
 
+// RealtimeConfig is the connection configuration for a RealtimeClient.
+type RealtimeConfig struct {
+	URL    string
+	APIKey string
+}
+
 type RealtimeClient struct {
 	url    string
 	apiKey string
 	client *http.Client
 }
 
-func NewRealtimeClient(url string, apiKey string) *RealtimeClient {
+func NewRealtimeClient(cfg RealtimeConfig) *RealtimeClient {
+	url := cfg.URL
 	if url == "" {
 		url = DefaultRealtimeURL
 	}
 
 	return &RealtimeClient{
 		url:    url,
-		apiKey: apiKey,
+		apiKey: cfg.APIKey,
 		client: &http.Client{Timeout: 15 * time.Second},
 	}
 }
 
 type RealtimeUpdate struct {
-	TripID string
-	StopID string
+	TripID TripID
+	StopID StopID
 	Time   time.Time
 }
 
@@ -107,7 +114,7 @@ func parseRealtimeEntity(data []byte, updates *[]RealtimeUpdate) error {
 }
 
 func parseRealtimeTripUpdate(data []byte, updates *[]RealtimeUpdate) error {
-	tripID := ""
+	var tripID TripID
 
 	return walkProto(data, func(field protoField) error {
 		switch field.number {
@@ -126,10 +133,10 @@ func parseRealtimeTripUpdate(data []byte, updates *[]RealtimeUpdate) error {
 // parseRealtimeTripDescriptor walks a TripDescriptor message,
 // overwriting tripID only when the message carries a trip_id — a
 // descriptor without one leaves any earlier value intact.
-func parseRealtimeTripDescriptor(data []byte, tripID *string) error {
+func parseRealtimeTripDescriptor(data []byte, tripID *TripID) error {
 	return walkProto(data, func(field protoField) error {
 		if field.number == 1 {
-			*tripID = string(field.value)
+			*tripID = TripID(field.value)
 		}
 
 		return nil
@@ -142,7 +149,7 @@ func parseRealtimeTripDescriptor(data []byte, tripID *string) error {
 // protobuf fields may arrive in any order.
 func appendRealtimeStopTimeUpdate(
 	data []byte,
-	tripID string,
+	tripID TripID,
 	updates *[]RealtimeUpdate,
 ) error {
 	update, err := parseRealtimeStopTimeUpdate(data)
@@ -166,14 +173,14 @@ func appendRealtimeStopTimeUpdate(
 // unusableStopTimeUpdate reports whether a parsed StopTimeUpdate
 // carries nothing worth recording: a SKIPPED schedule relationship,
 // or a missing trip ID, stop ID, or event time.
-func unusableStopTimeUpdate(update parsedStopTimeUpdate, tripID string) bool {
+func unusableStopTimeUpdate(update parsedStopTimeUpdate, tripID TripID) bool {
 	return update.skipped || tripID == "" || update.stopID == "" || update.at.IsZero()
 }
 
 // parsedStopTimeUpdate is a parsed StopTimeUpdate: the stop, the resolved
 // event time, and whether the schedule relationship is SKIPPED.
 type parsedStopTimeUpdate struct {
-	stopID  string
+	stopID  StopID
 	at      time.Time
 	skipped bool
 }
@@ -181,7 +188,7 @@ type parsedStopTimeUpdate struct {
 // stopTimeUpdateFields is the raw parse state of a StopTimeUpdate
 // message before the event time is resolved.
 type stopTimeUpdateFields struct {
-	stopID    string
+	stopID    StopID
 	arrival   int64
 	departure int64
 	skipped   bool
@@ -216,7 +223,7 @@ func (f *stopTimeUpdateFields) visit(field protoField) error {
 		return f.visitEventTime(field.number, field.value)
 
 	case 4:
-		f.stopID = string(field.value)
+		f.stopID = StopID(field.value)
 
 	case 5:
 		f.visitScheduleRelationship(field.varint)

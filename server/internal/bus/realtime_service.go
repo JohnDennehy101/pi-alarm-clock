@@ -116,13 +116,15 @@ func indexRealtimeUpdates(
 	byStop := make(map[string]map[string]time.Time)
 
 	for _, update := range updates {
-		stop, ok := byStop[update.StopID]
+		stopID := string(update.StopID)
+
+		stop, ok := byStop[stopID]
 		if !ok {
 			stop = make(map[string]time.Time)
-			byStop[update.StopID] = stop
+			byStop[stopID] = stop
 		}
 
-		stop[update.TripID] = update.Time
+		stop[string(update.TripID)] = update.Time
 	}
 
 	return byStop

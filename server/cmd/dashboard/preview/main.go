@@ -376,7 +376,10 @@ func realtimeClient(cfg *config.Config) *bus.RealtimeClient {
 		return nil
 	}
 
-	return bus.NewRealtimeClient(cfg.BusRealtimeURL, cfg.BusRealtimeAPIKey)
+	return bus.NewRealtimeClient(bus.RealtimeConfig{
+		URL:    cfg.BusRealtimeURL,
+		APIKey: cfg.BusRealtimeAPIKey,
+	})
 }
 
 // timetablePort converts a nil *bus.Timetable to a nil BoardTimetable
