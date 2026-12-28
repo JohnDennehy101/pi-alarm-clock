@@ -195,31 +195,32 @@ func fromDB(c database.Calendar) Calendar {
 	}
 }
 
+// errorMapping pairs a database sentinel error with the calendar port
+// error it surfaces as. adaptError walks the list in order, so the
+// first matching pair wins, exactly like the switch it replaces.
+var errorMappings = []struct {
+	db   error
+	port error
+}{
+	{database.ErrCalendarNotFound, ErrNotFound},
+	{database.ErrCalendarNameTaken, ErrNameTaken},
+	{database.ErrCalendarEmptyName, ErrEmptyName},
+	{database.ErrCalendarInvalidRange, ErrInvalidRange},
+	{database.ErrCalendarInvalidType, ErrInvalidType},
+	{database.ErrCalendarReferenced, ErrReferenced},
+	{database.ErrCalendarUnknownMedia, ErrUnknownMedia},
+	{database.ErrCalendarEntryNotFound, ErrEntryNotFound},
+	{database.ErrCalendarAssignmentNotFound, ErrAssignmentNotFound},
+}
+
+// adaptError maps a database error to its calendar port equivalent,
+// passing through nil and unrecognised errors unchanged.
 func adaptError(err error) error {
-	if err == nil {
-		return nil
+	for _, mapping := range errorMappings {
+		if errors.Is(err, mapping.db) {
+			return mapping.port
+		}
 	}
 
-	switch {
-	case errors.Is(err, database.ErrCalendarNotFound):
-		return ErrNotFound
-	case errors.Is(err, database.ErrCalendarNameTaken):
-		return ErrNameTaken
-	case errors.Is(err, database.ErrCalendarEmptyName):
-		return ErrEmptyName
-	case errors.Is(err, database.ErrCalendarInvalidRange):
-		return ErrInvalidRange
-	case errors.Is(err, database.ErrCalendarInvalidType):
-		return ErrInvalidType
-	case errors.Is(err, database.ErrCalendarReferenced):
-		return ErrReferenced
-	case errors.Is(err, database.ErrCalendarUnknownMedia):
-		return ErrUnknownMedia
-	case errors.Is(err, database.ErrCalendarEntryNotFound):
-		return ErrEntryNotFound
-	case errors.Is(err, database.ErrCalendarAssignmentNotFound):
-		return ErrAssignmentNotFound
-	default:
-		return err
-	}
+	return err
 }
