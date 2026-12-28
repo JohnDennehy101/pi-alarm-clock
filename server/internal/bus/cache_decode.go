@@ -185,23 +185,53 @@ func decodeCache(
 // readCacheHeader validates the cache's identity preamble: the magic
 // bytes, format version, GTFS fingerprint, and focus stop list. Any
 // mismatch means the cache was written for different inputs and must
-// be rejected.
+// be rejected. The checks run in encode order because each one
+// consumes its bytes from the cursor.
 func readCacheHeader(cursor cacheCursor, params cacheDecodeContext) error {
+	for _, check := range cacheHeaderChecks {
+		if err := check(cursor, params); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+var cacheHeaderChecks = []func(cacheCursor, cacheDecodeContext) error{
+	checkCacheMagic,
+	checkCacheVersion,
+	checkCacheFingerprint,
+	checkCacheFocus,
+}
+
+func checkCacheMagic(cursor cacheCursor, _ cacheDecodeContext) error {
 	magic, err := cursor.next(len(cacheMagic))
 	if err != nil || string(magic) != cacheMagic {
 		return ErrCacheInvalid
 	}
 
+	return nil
+}
+
+func checkCacheVersion(cursor cacheCursor, _ cacheDecodeContext) error {
 	version, err := cursorUint16(cursor)
 	if err != nil || version != cacheVersion {
 		return ErrCacheInvalid
 	}
 
+	return nil
+}
+
+func checkCacheFingerprint(cursor cacheCursor, params cacheDecodeContext) error {
 	sum, err := cursor.next(32)
 	if err != nil || string(sum) != string(params.gtfsSum[:]) {
 		return ErrCacheInvalid
 	}
 
+	return nil
+}
+
+func checkCacheFocus(cursor cacheCursor, params cacheDecodeContext) error {
 	focus, err := readStringSlice(cursor)
 	if err != nil {
 		return err
