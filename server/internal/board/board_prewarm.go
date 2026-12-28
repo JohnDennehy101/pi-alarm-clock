@@ -78,45 +78,69 @@ func (p *BoardPrewarmer) prewarm(ctx context.Context, now time.Time) {
 	horizon := now.Add(boardPrewarmLookahead)
 
 	for _, a := range alarms {
-		if !a.Enabled || !a.Chromecast.Enabled {
-			continue
+		p.prewarmAlarm(ctx, a, now, horizon)
+	}
+}
+
+// prewarmAlarm warms every board session one alarm produces within the
+// lookahead horizon. Disabled alarms and alarms without a Chromecast
+// board produce nothing.
+func (p *BoardPrewarmer) prewarmAlarm(
+	ctx context.Context,
+	a alarm.Alarm,
+	now time.Time,
+	horizon time.Time,
+) {
+	if !a.Enabled || !a.Chromecast.Enabled {
+		return
+	}
+
+	occurrence, ok := scheduler.NextOccurrence(a, now, p.location)
+	if !ok {
+		return
+	}
+
+	p.prewarmOccurrences(ctx, a, occurrence, horizon)
+}
+
+// prewarmOccurrences warms the session start derived from occurrence
+// and each of its successors, until a session start reaches the
+// horizon or the alarm has no further occurrence.
+func (p *BoardPrewarmer) prewarmOccurrences(
+	ctx context.Context,
+	a alarm.Alarm,
+	occurrence time.Time,
+	horizon time.Time,
+) {
+	for {
+		sessionStart := occurrence.Add(
+			time.Duration(a.Chromecast.DisplayOffsetMinutes) * time.Minute,
+		).Truncate(time.Minute)
+
+		if !sessionStart.Before(horizon) {
+			return
 		}
 
-		occurrence, ok := scheduler.NextOccurrence(a, now, p.location)
+		p.board.PrewarmAlarmBoard(
+			ctx,
+			sessionStart,
+			a.Chromecast.BoardTimelinePreset,
+			a.Chromecast.BoardTimeline,
+			a.Chromecast.BoardIntro,
+			boardIntroDuration(a.Chromecast),
+			a.Chromecast.CalendarID,
+		)
+
+		next, ok := scheduler.NextOccurrence(
+			a,
+			occurrence.Add(time.Minute),
+			p.location,
+		)
 		if !ok {
-			continue
+			return
 		}
 
-		for {
-			sessionStart := occurrence.Add(
-				time.Duration(a.Chromecast.DisplayOffsetMinutes) * time.Minute,
-			).Truncate(time.Minute)
-
-			if !sessionStart.Before(horizon) {
-				break
-			}
-
-			p.board.PrewarmAlarmBoard(
-				ctx,
-				sessionStart,
-				a.Chromecast.BoardTimelinePreset,
-				a.Chromecast.BoardTimeline,
-				a.Chromecast.BoardIntro,
-				boardIntroDuration(a.Chromecast),
-				a.Chromecast.CalendarID,
-			)
-
-			next, ok := scheduler.NextOccurrence(
-				a,
-				occurrence.Add(time.Minute),
-				p.location,
-			)
-			if !ok {
-				break
-			}
-
-			occurrence = next
-		}
+		occurrence = next
 	}
 }
 
