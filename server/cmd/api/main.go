@@ -233,23 +233,11 @@ func newServices(
 
 	// Lifecycle startup: audio manager, board renderer, media base URL,
 	// and device service restore/connect/discover.
-	audioManager, err := audio.NewAudioManager(cfg.MediaPort)
-	if err != nil {
-		log.Printf("Audio manager unavailable at startup: %v", err)
-		audioManager = nil
-	}
+	audioManager := setupAudioManager(cfg)
 
 	boardRenderer := setupBoardRenderer(cfg, boardSvc, weatherClient)
 
-	// Media server base URL for board URLs the Chromecast sessions fetch.
-	var mediaBaseURL string
-	ip, err := audio.GetLocalIP()
-	if err != nil {
-		log.Printf("Board URL unavailable at startup: %v", err)
-	} else {
-		mediaBaseURL = fmt.Sprintf("http://%s:%d", ip, cfg.MediaPort)
-		boardSvc.SetBaseURL(mediaBaseURL)
-	}
+	mediaBaseURL := setupMediaBaseURL(cfg, boardSvc)
 
 	if cfg.SonosEnabled {
 		if err := sonosSvc.Restore(ctx); err != nil {
@@ -390,6 +378,35 @@ func setupBoardRenderer(
 	renderer.SetPreviewCache(display.NewPreviewCache(display.PreviewCacheTTL, time.Now))
 
 	return renderer
+}
+
+// setupAudioManager creates the audio manager for the media server.
+// Returns nil when the audio device cannot be opened; the API then
+// reports the audio service as unavailable.
+func setupAudioManager(cfg *config.Config) *audio.AudioManager {
+	mgr, err := audio.NewAudioManager(cfg.MediaPort)
+	if err != nil {
+		log.Printf("Audio manager unavailable at startup: %v", err)
+		return nil
+	}
+
+	return mgr
+}
+
+// setupMediaBaseURL resolves the LAN IP and records the media server's
+// base URL on the board service so cast sessions can fetch board frames.
+// Returns the base URL, or empty when the local IP cannot be determined.
+func setupMediaBaseURL(cfg *config.Config, boardSvc *board.BoardService) string {
+	ip, err := audio.GetLocalIP()
+	if err != nil {
+		log.Printf("Board URL unavailable at startup: %v", err)
+		return ""
+	}
+
+	mediaBaseURL := fmt.Sprintf("http://%s:%d", ip, cfg.MediaPort)
+	boardSvc.SetBaseURL(mediaBaseURL)
+
+	return mediaBaseURL
 }
 
 func newMediaHandler(renderer *display.BoardRenderer, boardsRoot string, mediaSvc api.MediaLibrary) http.Handler {
