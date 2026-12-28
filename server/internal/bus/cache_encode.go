@@ -65,12 +65,22 @@ func (t *Timetable) encodeSections(w *writeCounter) error {
 	return t.encodeFocusTrips(w)
 }
 
-func (t *Timetable) encodeStops(w *writeCounter) error {
-	numbers := make([]string, 0, len(t.stopIDs))
-	for stopNumber := range t.stopIDs {
-		numbers = append(numbers, stopNumber)
+// sortedKeys returns a map's string keys in sorted order, giving
+// every cache section a deterministic encode order.
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+
+	for key := range m {
+		keys = append(keys, key)
 	}
-	sort.Strings(numbers)
+
+	sort.Strings(keys)
+
+	return keys
+}
+
+func (t *Timetable) encodeStops(w *writeCounter) error {
+	numbers := sortedKeys(t.stopIDs)
 
 	if err := w.uint32(uint32(len(numbers))); err != nil {
 		return err
@@ -123,11 +133,7 @@ func (t *Timetable) encodeTrips(w *writeCounter) error {
 }
 
 func (t *Timetable) encodeDepartures(w *writeCounter) error {
-	stopIDs := make([]string, 0, len(t.departures))
-	for stopID := range t.departures {
-		stopIDs = append(stopIDs, stopID)
-	}
-	sort.Strings(stopIDs)
+	stopIDs := sortedKeys(t.departures)
 
 	if err := t.encodeDepartureSpanTable(w, stopIDs); err != nil {
 		return err
@@ -221,76 +227,102 @@ func (t *Timetable) encodeStopDepartures(w *writeCounter, stopID string) error {
 }
 
 func (t *Timetable) encodeCalendars(w *writeCounter) error {
-	serviceIDs := make([]string, 0, len(t.calendars))
-	for serviceID := range t.calendars {
-		serviceIDs = append(serviceIDs, serviceID)
+	if err := t.encodeServiceCalendars(w); err != nil {
+		return err
 	}
-	sort.Strings(serviceIDs)
+
+	return t.encodeCalendarExceptions(w)
+}
+
+// encodeServiceCalendars writes the service calendar table: count,
+// then per service the ID, start and end dates, and weekday flags.
+func (t *Timetable) encodeServiceCalendars(w *writeCounter) error {
+	serviceIDs := sortedKeys(t.calendars)
 
 	if err := w.uint32(uint32(len(serviceIDs))); err != nil {
 		return err
 	}
 
 	for _, serviceID := range serviceIDs {
-		calendar := t.calendars[serviceID]
-
-		if err := w.string(serviceID); err != nil {
-			return err
-		}
-
-		if err := w.int64(calendar.StartDate.Unix()); err != nil {
-			return err
-		}
-
-		if err := w.int64(calendar.EndDate.Unix()); err != nil {
-			return err
-		}
-
-		var weekdays [7]byte
-		for i, day := range calendar.Weekdays {
-			if day {
-				weekdays[i] = 1
-			}
-		}
-
-		if _, err := w.Write(weekdays[:]); err != nil {
+		if err := encodeServiceCalendar(w, serviceID, t.calendars[serviceID]); err != nil {
 			return err
 		}
 	}
 
-	exceptionServiceIDs := make([]string, 0, len(t.exceptions))
-	for serviceID := range t.exceptions {
-		exceptionServiceIDs = append(exceptionServiceIDs, serviceID)
-	}
-	sort.Strings(exceptionServiceIDs)
+	return nil
+}
 
-	if err := w.uint32(uint32(len(exceptionServiceIDs))); err != nil {
+// encodeServiceCalendar writes one calendar: service ID, start and
+// end dates, and the weekday flags.
+func encodeServiceCalendar(w *writeCounter, serviceID string, calendar serviceCalendar) error {
+	if err := w.string(serviceID); err != nil {
 		return err
 	}
 
-	for _, serviceID := range exceptionServiceIDs {
-		if err := w.string(serviceID); err != nil {
+	if err := w.int64(calendar.StartDate.Unix()); err != nil {
+		return err
+	}
+
+	if err := w.int64(calendar.EndDate.Unix()); err != nil {
+		return err
+	}
+
+	return encodeWeekdays(w, calendar.Weekdays)
+}
+
+// encodeWeekdays writes the seven weekday flags as bytes, 1 for a
+// service day and 0 otherwise — the mirror of readWeekdays.
+func encodeWeekdays(w *writeCounter, weekdays [7]bool) error {
+	var encoded [7]byte
+
+	for i, day := range weekdays {
+		if day {
+			encoded[i] = 1
+		}
+	}
+
+	_, err := w.Write(encoded[:])
+
+	return err
+}
+
+// encodeCalendarExceptions writes the per-service exception dates.
+func (t *Timetable) encodeCalendarExceptions(w *writeCounter) error {
+	serviceIDs := sortedKeys(t.exceptions)
+
+	if err := w.uint32(uint32(len(serviceIDs))); err != nil {
+		return err
+	}
+
+	for _, serviceID := range serviceIDs {
+		if err := t.encodeServiceExceptions(w, serviceID); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// encodeServiceExceptions writes one service's exceptions: the
+// service ID, the date count, and each date key with its type.
+func (t *Timetable) encodeServiceExceptions(w *writeCounter, serviceID string) error {
+	if err := w.string(serviceID); err != nil {
+		return err
+	}
+
+	dateKeys := sortedKeys(t.exceptions[serviceID])
+
+	if err := w.uint32(uint32(len(dateKeys))); err != nil {
+		return err
+	}
+
+	for _, dateKey := range dateKeys {
+		if err := w.string(dateKey); err != nil {
 			return err
 		}
 
-		dateKeys := make([]string, 0, len(t.exceptions[serviceID]))
-		for dateKey := range t.exceptions[serviceID] {
-			dateKeys = append(dateKeys, dateKey)
-		}
-		sort.Strings(dateKeys)
-
-		if err := w.uint32(uint32(len(dateKeys))); err != nil {
+		if err := w.uint8(byte(t.exceptions[serviceID][dateKey])); err != nil {
 			return err
-		}
-
-		for _, dateKey := range dateKeys {
-			if err := w.string(dateKey); err != nil {
-				return err
-			}
-
-			if err := w.uint8(byte(t.exceptions[serviceID][dateKey])); err != nil {
-				return err
-			}
 		}
 	}
 
@@ -298,11 +330,7 @@ func (t *Timetable) encodeCalendars(w *writeCounter) error {
 }
 
 func (t *Timetable) encodeFocusTrips(w *writeCounter) error {
-	tripIDs := make([]string, 0, len(t.focusTrips))
-	for tripID := range t.focusTrips {
-		tripIDs = append(tripIDs, tripID)
-	}
-	sort.Strings(tripIDs)
+	tripIDs := sortedKeys(t.focusTrips)
 
 	if err := w.uint32(uint32(len(tripIDs))); err != nil {
 		return err
