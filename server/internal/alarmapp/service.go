@@ -424,34 +424,65 @@ func validateChromecast(settings alarm.ChromecastSettings) error {
 }
 
 func validateChromecastTiming(settings alarm.ChromecastSettings) error {
+	for _, check := range []func(alarm.ChromecastSettings) error{
+		validateChromecastDevice,
+		validateChromecastDisplayOffset,
+		validateChromecastDisplayDuration,
+		validateChromecastIntroDuration,
+	} {
+		if err := check(settings); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func validateChromecastDevice(settings alarm.ChromecastSettings) error {
 	if strings.TrimSpace(settings.DeviceID) == "" {
 		return fmt.Errorf("Chromecast device is required")
 	}
 
-	if settings.DisplayOffsetMinutes < 0 ||
-		settings.DisplayOffsetMinutes > alarm.MaxStartOffsetMinutes {
+	return nil
+}
+
+func validateChromecastDisplayOffset(settings alarm.ChromecastSettings) error {
+	return validateMinutesRange(
+		settings.DisplayOffsetMinutes,
+		alarm.MaxStartOffsetMinutes,
+		"Chromecast display offset",
+	)
+}
+
+func validateChromecastDisplayDuration(settings alarm.ChromecastSettings) error {
+	return validateMinutesRange(
+		settings.DisplayDurationMinutes,
+		MaxChromecastDisplayDurationMinutes,
+		"Chromecast display duration",
+	)
+}
+
+func validateChromecastIntroDuration(settings alarm.ChromecastSettings) error {
+	if settings.BoardIntroDuration == nil {
+		return nil
+	}
+
+	maxSeconds := int(timelineMaxDuration.Seconds())
+	if *settings.BoardIntroDuration <= 0 || *settings.BoardIntroDuration > maxSeconds {
 		return fmt.Errorf(
-			"Chromecast display offset must be between 0 and %d minutes",
-			alarm.MaxStartOffsetMinutes,
+			"Chromecast board intro duration must be between 1 and %d seconds",
+			maxSeconds,
 		)
 	}
 
-	if settings.DisplayDurationMinutes < 0 ||
-		settings.DisplayDurationMinutes > MaxChromecastDisplayDurationMinutes {
-		return fmt.Errorf(
-			"Chromecast display duration must be between 0 and %d minutes",
-			MaxChromecastDisplayDurationMinutes,
-		)
-	}
+	return nil
+}
 
-	if settings.BoardIntroDuration != nil {
-		maxSeconds := int(timelineMaxDuration.Seconds())
-		if *settings.BoardIntroDuration <= 0 || *settings.BoardIntroDuration > maxSeconds {
-			return fmt.Errorf(
-				"Chromecast board intro duration must be between 1 and %d seconds",
-				maxSeconds,
-			)
-		}
+// validateMinutesRange enforces a whole-minute setting's inclusive
+// 0..max range, naming the field in the error message.
+func validateMinutesRange(value, max int, label string) error {
+	if value < 0 || value > max {
+		return fmt.Errorf("%s must be between 0 and %d minutes", label, max)
 	}
 
 	return nil
