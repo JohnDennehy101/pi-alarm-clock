@@ -274,7 +274,7 @@ func (s *Service) adventActive(calendarID CalendarID, now time.Time) bool {
 	if cal, ok := s.addressedCalendar(calendarID); ok {
 		today := CalendarDate(now.Format("2006-01-02"))
 
-		return today >= cal.StartDate && today <= cal.EndDate
+		return dateInRange(cal, today)
 	}
 
 	return now.Month() == time.December && now.Day() <= adventDays
@@ -306,7 +306,7 @@ func (s *Service) resolveDay(
 		return Calendar{}, nil, nil
 	}
 
-	if date < cal.StartDate || date > cal.EndDate {
+	if !dateInRange(cal, date) {
 		return cal, nil, nil
 	}
 
@@ -317,22 +317,46 @@ func (s *Service) resolveDay(
 		)
 	}
 
-	if resolution.HasEntry {
-		var mediaID MediaID
-		if resolution.Entry.HasMedia {
-			mediaID = resolution.Entry.MediaID
-		}
+	return cal, choiceForResolution(cal, date, resolution), nil
+}
 
-		return cal, &dayChoice{
-			message: resolution.Entry.Message,
-			mediaID: mediaID,
-		}, nil
+// dateInRange reports whether date falls inside the calendar's
+// inclusive range.
+func dateInRange(cal Calendar, date CalendarDate) bool {
+	return date >= cal.StartDate && date <= cal.EndDate
+}
+
+// choiceForResolution maps a loaded day resolution to the date's one
+// content choice: the pinned entry first, then the recorded
+// assignment, then the deterministic no-repeat draw. A nil choice
+// means the date resolves to no content.
+func choiceForResolution(cal Calendar, date CalendarDate, resolution DayResolution) *dayChoice {
+	if resolution.HasEntry {
+		return entryChoice(resolution.Entry)
 	}
 
 	if resolution.HasAssignment {
-		return cal, &dayChoice{mediaID: resolution.Assignment.MediaID}, nil
+		return &dayChoice{mediaID: resolution.Assignment.MediaID}
 	}
 
+	return drawFromPool(cal, date, resolution)
+}
+
+// entryChoice maps a pinned entry to its choice: the entry's message,
+// and its media only when the entry carries a media link.
+func entryChoice(entry Entry) *dayChoice {
+	var mediaID MediaID
+	if entry.HasMedia {
+		mediaID = entry.MediaID
+	}
+
+	return &dayChoice{message: entry.Message, mediaID: mediaID}
+}
+
+// drawFromPool picks the deterministic no-repeat draw from the
+// resolution's unused pool items. An exhausted pool logs and resolves
+// to no content.
+func drawFromPool(cal Calendar, date CalendarDate, resolution DayResolution) *dayChoice {
 	available := make([]MediaID, 0, len(resolution.Pool))
 	for _, mediaID := range resolution.Pool {
 		if !resolution.Used[mediaID] {
@@ -346,14 +370,14 @@ func (s *Service) resolveDay(
 			cal.Name, date,
 		)
 
-		return cal, nil, nil
+		return nil
 	}
 
 	// Modulo in uint64 space: the hash of a calendar ID and date can
 	// exceed the signed int range.
 	chosen := available[int(sumHash(string(cal.ID)+string(date))%uint64(len(available)))]
 
-	return cal, &dayChoice{mediaID: chosen, drawn: true}, nil
+	return &dayChoice{mediaID: chosen, drawn: true}
 }
 
 // DayContent resolves what the board panels show for "now" against the
@@ -458,7 +482,7 @@ func (s *Service) DayView(calendarID CalendarID, date CalendarDate) (*DayResult,
 		}
 	}
 
-	available := cal.StartDate <= date && date <= cal.EndDate
+	available := dateInRange(cal, date)
 	if available && result.Entry == nil && result.Assignment == nil {
 		mediaID, err := s.WouldDraw(cal.ID, date)
 		if err != nil {
@@ -542,7 +566,7 @@ func (s *Service) contentKeyFor(calendarID CalendarID, date CalendarDate) string
 		return ""
 	}
 
-	if date < cal.StartDate || date > cal.EndDate {
+	if !dateInRange(cal, date) {
 		return ""
 	}
 
