@@ -105,7 +105,13 @@ func (b *BoardService) StartPreviewVideoRender(
 
 	start := at.Truncate(time.Minute)
 
-	key, err := b.videoCacheKeyForRequest(ctx, timeline, calendarID, start, true)
+	key, err := b.videoCacheKeyForRequest(ctx, BoardRenderRequest{
+		Timeline:     timeline,
+		SessionStart: start,
+		RenderTime:   start,
+		CalendarID:   calendarID,
+		Preview:      true,
+	})
 	if err != nil {
 		return VideoClipStatus{}, err
 	}
@@ -187,7 +193,13 @@ func (b *BoardService) VideoPreviewStatus(
 
 	start := at.Truncate(time.Minute)
 
-	key, err := b.videoCacheKeyForRequest(context.Background(), timeline, calendarID, start, true)
+	key, err := b.videoCacheKeyForRequest(context.Background(), BoardRenderRequest{
+		Timeline:     timeline,
+		SessionStart: start,
+		RenderTime:   start,
+		CalendarID:   calendarID,
+		Preview:      true,
+	})
 	if err != nil {
 		return VideoClipStatus{}, err
 	}

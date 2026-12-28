@@ -585,7 +585,7 @@ func (b *BoardService) planVideoEncode(
 
 	b.resolveVideoDayContent(ctx, req.CalendarID, stepStart, req.Preview)
 
-	key, err := b.videoCacheKey(state, slot, clip, stepStart, req.CalendarID, req.Preview)
+	key, err := b.videoCacheKey(slot, clip, stepStart, req)
 	if err != nil {
 		return nil, err
 	}
@@ -651,30 +651,27 @@ func videoURL(baseURL, key string) string {
 // content transiently, so computing the key records nothing.
 func (b *BoardService) videoCacheKeyForRequest(
 	ctx context.Context,
-	timeline *Timeline,
-	calendarID string,
-	at time.Time,
-	preview bool,
+	req BoardRenderRequest,
 ) (string, error) {
-	state, err := b.loadTimelineState(timeline)
+	state, err := b.loadTimelineState(req.Timeline)
 	if err != nil {
 		return "", err
 	}
 
-	renderTime := at.Truncate(time.Second)
-	sessionStart := at.Truncate(time.Minute)
+	renderTime := req.RenderTime.Truncate(time.Second)
+	sessionStart := req.SessionStart.Truncate(time.Minute)
 	slot := state.timeline.At(sessionStart, renderTime)
 
 	stepStart := renderTime.Add(-state.timeline.StepElapsed(sessionStart, renderTime, slot))
 
-	b.resolveVideoDayContent(ctx, calendarID, stepStart, preview)
+	b.resolveVideoDayContent(ctx, req.CalendarID, stepStart, req.Preview)
 
 	clip, err := storyboardForSlot(slot, state.timeline.Duration(slot))
 	if err != nil {
 		return "", err
 	}
 
-	return b.videoCacheKey(state, slot, clip, stepStart, calendarID, preview)
+	return b.videoCacheKey(slot, clip, stepStart, req)
 }
 
 // videoCacheKey identifies one clip: the step's start moment (the clip's
@@ -684,12 +681,10 @@ func (b *BoardService) videoCacheKeyForRequest(
 // cast's key never carries the marker, so a cast never reuses or plays
 // a preview clip.
 func (b *BoardService) videoCacheKey(
-	state boardRenderState,
 	slot BoardSlot,
 	clip *StoryboardClip,
 	stepStart time.Time,
-	calendarID string,
-	preview bool,
+	req BoardRenderRequest,
 ) (string, error) {
 	date := stepStart.Format("2006-01-02")
 
@@ -698,13 +693,13 @@ func (b *BoardService) videoCacheKey(
 	// read reflects the clip.
 	var content string
 
-	if preview {
-		content = b.calendar.ContentKeyTransientFor(calendarID, date)
+	if req.Preview {
+		content = b.calendar.ContentKeyTransientFor(req.CalendarID, date)
 	} else {
-		content = b.calendar.ContentKeyFor(calendarID, date)
+		content = b.calendar.ContentKeyFor(req.CalendarID, date)
 	}
 
-	grid := b.calendar.GridData(calendarID, stepStart)
+	grid := b.calendar.GridData(req.CalendarID, stepStart)
 	theme := b.calendar.ThemeFor(stepStart)
 
 	// The calendar is part of the key even when two calendars resolve
@@ -713,7 +708,7 @@ func (b *BoardService) videoCacheKey(
 	summary := fmt.Sprintf(
 		"%s|%s|%d|%d-%d-%d|%d|%02x%02x%02x|%d|%s|%s|%s|%d",
 		slot.Panel.String(),
-		calendarID,
+		req.CalendarID,
 		clip.FPS,
 		grid.Year,
 		grid.Month,
@@ -739,7 +734,7 @@ func (b *BoardService) videoCacheKey(
 		strconv.FormatUint(hash.Sum64(), 16),
 	)
 
-	if preview {
+	if req.Preview {
 		key = "preview-" + key
 	}
 

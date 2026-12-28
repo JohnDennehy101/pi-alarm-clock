@@ -273,13 +273,25 @@ func TestVideoStoreReleaseEncodeKeepsFailureCount(t *testing.T) {
 	}
 }
 
+// keyRequest builds the render request the cache-key tests share: the
+// same moment as session start and render time.
+func keyRequest(timeline *Timeline, calendarID string, at time.Time, preview bool) BoardRenderRequest {
+	return BoardRenderRequest{
+		Timeline:     timeline,
+		SessionStart: at,
+		RenderTime:   at,
+		CalendarID:   calendarID,
+		Preview:      preview,
+	}
+}
+
 func TestBoardServiceVideoSingleFlight(t *testing.T) {
 	board, _ := videoBoardService(t)
 	board.timeline = countdownTimeline()
 
 	start := time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC)
 
-	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start, false)
+	key, err := board.videoCacheKeyForRequest(context.Background(), keyRequest(board.timeline, "", start, false))
 	if err != nil {
 		t.Fatalf("cache key: %v", err)
 	}
@@ -493,21 +505,21 @@ func TestVideoCacheKeySeparatesCalendars(t *testing.T) {
 	}
 
 	northKey, err := board.videoCacheKeyForRequest(
-		context.Background(), board.timeline, north.ID, at, false,
+		context.Background(), keyRequest(board.timeline, north.ID, at, false),
 	)
 	if err != nil {
 		t.Fatalf("north key: %v", err)
 	}
 
 	southKey, err := board.videoCacheKeyForRequest(
-		context.Background(), board.timeline, south.ID, at, false,
+		context.Background(), keyRequest(board.timeline, south.ID, at, false),
 	)
 	if err != nil {
 		t.Fatalf("south key: %v", err)
 	}
 
 	noneKey, err := board.videoCacheKeyForRequest(
-		context.Background(), board.timeline, "", at, false,
+		context.Background(), keyRequest(board.timeline, "", at, false),
 	)
 	if err != nil {
 		t.Fatalf("unaddressed key: %v", err)
@@ -559,12 +571,12 @@ func TestVideoCacheKeyFollowsStepStart(t *testing.T) {
 
 	start := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
-	midStep, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start.Add(37*time.Second), false)
+	midStep, err := board.videoCacheKeyForRequest(context.Background(), keyRequest(board.timeline, "", start.Add(37*time.Second), false))
 	if err != nil {
 		t.Fatalf("mid-step key: %v", err)
 	}
 
-	stepStartKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start, false)
+	stepStartKey, err := board.videoCacheKeyForRequest(context.Background(), keyRequest(board.timeline, "", start, false))
 	if err != nil {
 		t.Fatalf("step-start key: %v", err)
 	}
@@ -577,10 +589,7 @@ func TestVideoCacheKeyFollowsStepStart(t *testing.T) {
 	// (which carries that step's clock) needs its own key.
 	laterLoop, err := board.videoCacheKeyForRequest(
 		context.Background(),
-		board.timeline,
-		"",
-		start.Add(10*time.Minute),
-		false,
+		keyRequest(board.timeline, "", start.Add(10*time.Minute), false),
 	)
 	if err != nil {
 		t.Fatalf("later loop key: %v", err)
@@ -597,7 +606,7 @@ func TestVideoCacheKeyIncludesGridStyle(t *testing.T) {
 
 	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
-	doorsKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", at, false)
+	doorsKey, err := board.videoCacheKeyForRequest(context.Background(), keyRequest(board.timeline, "", at, false))
 	if err != nil {
 		t.Fatalf("doors key: %v", err)
 	}
@@ -612,7 +621,7 @@ images:
   advent: `+filepath.Join(dataDir, "images", "advent_calendar")+`
 `)
 
-	monthKey, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", at, false)
+	monthKey, err := board.videoCacheKeyForRequest(context.Background(), keyRequest(board.timeline, "", at, false))
 	if err != nil {
 		t.Fatalf("month key: %v", err)
 	}
@@ -628,7 +637,7 @@ func TestPrewarmIgnoresStaleClipTmp(t *testing.T) {
 
 	start := time.Date(2026, 11, 30, 18, 43, 0, 0, time.UTC)
 
-	key, err := board.videoCacheKeyForRequest(context.Background(), board.timeline, "", start, false)
+	key, err := board.videoCacheKeyForRequest(context.Background(), keyRequest(board.timeline, "", start, false))
 	if err != nil {
 		t.Fatalf("cache key: %v", err)
 	}
@@ -732,14 +741,14 @@ func TestPreviewClipKeysStayInTheirOwnNamespace(t *testing.T) {
 	at := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
 
 	castKey, err := board.videoCacheKeyForRequest(
-		context.Background(), timeline, calendar.ID, at, false,
+		context.Background(), keyRequest(timeline, calendar.ID, at, false),
 	)
 	if err != nil {
 		t.Fatalf("cast key: %v", err)
 	}
 
 	previewKey, err := board.videoCacheKeyForRequest(
-		context.Background(), timeline, calendar.ID, at, true,
+		context.Background(), keyRequest(timeline, calendar.ID, at, true),
 	)
 	if err != nil {
 		t.Fatalf("preview key: %v", err)
@@ -756,7 +765,7 @@ func TestPreviewClipKeysStayInTheirOwnNamespace(t *testing.T) {
 	// The key carries the workbench render's moment: a preview for
 	// another moment is a different clip.
 	previewLater, err := board.videoCacheKeyForRequest(
-		context.Background(), timeline, calendar.ID, at.Add(time.Hour), true,
+		context.Background(), keyRequest(timeline, calendar.ID, at.Add(time.Hour), true),
 	)
 	if err != nil {
 		t.Fatalf("later preview key: %v", err)
