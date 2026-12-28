@@ -439,7 +439,11 @@ func TestStoryboardFramesAdvanceClock(t *testing.T) {
 
 	slot := BoardSlot{Panel: display.PanelCalendarCountdown, Step: 0, Kind: StepKindVideo}
 
-	render, err := board.storyboardRender(context.Background(), state, start, slot, "", false)
+	render, err := board.storyboardRender(context.Background(), &videoEncodePlan{
+		renderer:  state.renderer,
+		stepStart: start,
+		slot:      slot,
+	})
 	if err != nil {
 		t.Fatalf("storyboard render: %v", err)
 	}

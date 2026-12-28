@@ -443,7 +443,7 @@ func (b *BoardService) boardVideoURLForTimeline(
 		return "", ErrVideoEncoding
 	}
 
-	return b.executeVideoEncode(ctx, state, req, plan, claim)
+	return b.executeVideoEncode(ctx, plan, claim)
 }
 
 // shouldBackOff reports whether an unclaimed background encode must
@@ -462,8 +462,6 @@ func shouldBackOff(background bool, claim *videoEncodeClaim, target string) bool
 // claim, reporting the outcome through the claim's done callback.
 func (b *BoardService) executeVideoEncode(
 	ctx context.Context,
-	state boardRenderState,
-	req BoardRenderRequest,
 	plan *videoEncodePlan,
 	claim *videoEncodeClaim,
 ) (string, error) {
@@ -472,14 +470,7 @@ func (b *BoardService) executeVideoEncode(
 		return "", err
 	}
 
-	render, renderErr := b.storyboardRender(
-		ctx,
-		state,
-		plan.stepStart,
-		plan.slot,
-		req.CalendarID,
-		req.Preview,
-	)
+	render, renderErr := b.storyboardRender(ctx, plan)
 	if renderErr != nil {
 		done(true)
 
@@ -534,8 +525,8 @@ func logEncodeResult(plan *videoEncodePlan, elapsed time.Duration) {
 }
 
 // videoEncodePlan is the resolved encode job for one video slot: the
-// clip and its cache identity, the render clock base, and whether the
-// clip is already cached.
+// clip and its cache identity, the render clock base, whether the clip
+// is already cached, and the inputs the frame render needs.
 type videoEncodePlan struct {
 	slot      BoardSlot
 	clip      *StoryboardClip
@@ -544,6 +535,12 @@ type videoEncodePlan struct {
 	target    string
 	url       string
 	cached    bool
+
+	// renderer draws each frame; calendarID and preview select the day
+	// content the frames show.
+	renderer   BoardRenderer
+	calendarID string
+	preview    bool
 }
 
 // planVideoEncode resolves everything the encode needs short of running
@@ -596,12 +593,15 @@ func (b *BoardService) planVideoEncode(
 	target := filepath.Join(state.boardsRoot, "videos", key+".mp4")
 
 	plan := &videoEncodePlan{
-		slot:      slot,
-		clip:      clip,
-		stepStart: stepStart,
-		key:       key,
-		target:    target,
-		url:       videoURL(state.baseURL, key),
+		slot:       slot,
+		clip:       clip,
+		stepStart:  stepStart,
+		key:        key,
+		target:     target,
+		url:        videoURL(state.baseURL, key),
+		renderer:   state.renderer,
+		calendarID: req.CalendarID,
+		preview:    req.Preview,
 	}
 
 	if _, err := os.Stat(target); err == nil {
@@ -752,14 +752,10 @@ func (b *BoardService) videoCacheKey(
 // video and prewarmed clips show the times the step will actually play.
 func (b *BoardService) storyboardRender(
 	ctx context.Context,
-	state boardRenderState,
-	stepStart time.Time,
-	slot BoardSlot,
-	calendarID string,
-	preview bool,
+	plan *videoEncodePlan,
 ) (func(FrameSpec) ([]byte, error), error) {
-	grid := b.calendar.GridData(calendarID, stepStart)
-	theme := b.calendar.ThemeFor(stepStart)
+	grid := b.calendar.GridData(plan.calendarID, plan.stepStart)
+	theme := b.calendar.ThemeFor(plan.stepStart)
 
 	var (
 		dayImage image.Image
@@ -772,10 +768,10 @@ func (b *BoardService) storyboardRender(
 		err     error
 	)
 
-	if preview {
-		content, err = b.calendar.DayContentTransient(calendarID, stepStart)
+	if plan.preview {
+		content, err = b.calendar.DayContentTransient(plan.calendarID, plan.stepStart)
 	} else {
-		content, err = b.calendar.DayContent(ctx, calendarID, stepStart)
+		content, err = b.calendar.DayContent(ctx, plan.calendarID, plan.stepStart)
 	}
 
 	if err != nil {
@@ -786,10 +782,10 @@ func (b *BoardService) storyboardRender(
 		message = content.Message
 	}
 
-	renderer := state.renderer
+	renderer := plan.renderer
 
 	return func(spec FrameSpec) ([]byte, error) {
-		frameNow := stepStart.Add(time.Duration(spec.Phase * float64(time.Second)))
+		frameNow := plan.stepStart.Add(time.Duration(spec.Phase * float64(time.Second)))
 
 		view := &display.CalendarView{Theme: theme, Phase: spec.Phase}
 
@@ -825,7 +821,7 @@ func (b *BoardService) storyboardRender(
 		}
 
 		return renderer.RenderBoard(ctx, frameNow, display.BoardView{
-			Panel:    slot.Panel,
+			Panel:    plan.slot.Panel,
 			Calendar: view,
 		})
 	}, nil
