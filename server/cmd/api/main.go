@@ -239,22 +239,7 @@ func newServices(
 		audioManager = nil
 	}
 
-	var forecastSource display.WeatherService
-	if weatherClient != nil {
-		forecastSource = weatherClient
-	}
-
-	var boardRenderer *display.BoardRenderer
-	renderer, err := display.NewBoardRenderer(forecastSource, newBasemapProvider(cfg))
-	if err != nil {
-		log.Printf("Board renderer unavailable at startup: %v", err)
-	} else {
-		boardRenderer = renderer
-		boardSvc.SetRenderer(renderer)
-		renderer.SetCalendarSource(boardSvc.LiveCalendarView)
-		renderer.SetBusSource(boardSvc.LiveBusView)
-		renderer.SetPreviewCache(display.NewPreviewCache(display.PreviewCacheTTL, time.Now))
-	}
+	boardRenderer := setupBoardRenderer(cfg, boardSvc, weatherClient)
 
 	// Media server base URL for board URLs the Chromecast sessions fetch.
 	var mediaBaseURL string
@@ -377,6 +362,34 @@ func newBasemapProvider(cfg *config.Config) display.BasemapProvider {
 		cfg.MapboxToken,
 		filepath.Join(cfg.DataDir, "basemap"),
 	)
+}
+
+// setupBoardRenderer creates the board renderer and wires it to the
+// board service and its data sources. Returns nil when the renderer
+// cannot be created (e.g. font loading fails); the board service then
+// reports "renderer is not configured" on render attempts.
+func setupBoardRenderer(
+	cfg *config.Config,
+	boardSvc *board.BoardService,
+	weatherClient *weather.Client,
+) *display.BoardRenderer {
+	var forecastSource display.WeatherService
+	if weatherClient != nil {
+		forecastSource = weatherClient
+	}
+
+	renderer, err := display.NewBoardRenderer(forecastSource, newBasemapProvider(cfg))
+	if err != nil {
+		log.Printf("Board renderer unavailable at startup: %v", err)
+		return nil
+	}
+
+	boardSvc.SetRenderer(renderer)
+	renderer.SetCalendarSource(boardSvc.LiveCalendarView)
+	renderer.SetBusSource(boardSvc.LiveBusView)
+	renderer.SetPreviewCache(display.NewPreviewCache(display.PreviewCacheTTL, time.Now))
+
+	return renderer
 }
 
 func newMediaHandler(renderer *display.BoardRenderer, boardsRoot string, mediaSvc api.MediaLibrary) http.Handler {
