@@ -60,41 +60,60 @@ func main() {
 	}
 }
 
+// previewSetup groups the constructed services and resolved configuration
+// that the frame walk and video render modes share. Building them in one
+// place keeps run focused on mode dispatch.
+type previewSetup struct {
+	cfg        *config.Config
+	boardSvc   *board.BoardService
+	timeline   *board.Timeline
+	boardsRoot string
+	stop       string
+}
+
 func run(minutes int, stop string, order string, video string, date string) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("loading configuration: %w", err)
 	}
 
+	ctx := context.Background()
+
+	setup, err := setupPreview(ctx, cfg, stop, order)
+	if err != nil {
+		return err
+	}
+
+	if video != "" {
+		return renderVideoClip(ctx, setup.boardSvc, cfg.DataDir, video, date)
+	}
+
+	return walkFrames(ctx, setup, minutes, date)
+}
+
+// setupPreview constructs the board service, calendar content, and
+// renderer that both the frame walk and video render modes need.
+// Failures in optional integrations (timetable, weather, calendar
+// content, basemap) degrade gracefully; a renderer creation failure is
+// fatal since nothing can render without it.
+func setupPreview(
+	ctx context.Context,
+	cfg *config.Config,
+	stop string,
+	order string,
+) (*previewSetup, error) {
 	if stop == "" {
 		stop = cfg.BusStopNumber
 	}
-
-	ctx := context.Background()
 
 	timetable, err := loadTimetable(ctx, cfg.DataDir, stop)
 	if err != nil {
 		log.Printf("Bus timetable unavailable: %v", err)
 	}
 
-	timeline, catalog, err := board.OpenBoardTimeline(cfg.DataDir, cfg.BoardSchedule)
+	timeline, catalog, err := loadPreviewTimeline(cfg, order)
 	if err != nil {
-		log.Printf("Board timeline config invalid, using built-in default: %v", err)
-
-		timeline, catalog = nil, nil
-	}
-
-	if order != "" {
-		if catalog == nil {
-			catalog = board.DefaultTimelineCatalog()
-		}
-
-		resolved, err := catalog.Resolve(order)
-		if err != nil {
-			return fmt.Errorf("resolving -order: %w", err)
-		}
-
-		timeline = resolved
+		return nil, err
 	}
 
 	if stop == "" {
@@ -103,16 +122,9 @@ func run(minutes int, stop string, order string, video string, date string) erro
 
 	boardsRoot := filepath.Join(cfg.DataDir, "boards")
 
-	// Convert a nil concrete timetable to a nil port interface so the
-	// board service's nil checks work correctly.
-	var timetablePort board.BoardTimetable
-	if timetable != nil {
-		timetablePort = timetable
-	}
-
 	boardSvc := board.NewBoardService(
 		boardsRoot,
-		timetablePort,
+		timetablePort(timetable),
 		bus.NewRealtimeService(realtimeClient(cfg)),
 		board.BoardTimelineConfig{
 			Timeline:     timeline,
@@ -121,25 +133,84 @@ func run(minutes int, stop string, order string, video string, date string) erro
 		},
 	)
 
-	// Calendar content resolves from the calendar rows, so the preview
-	// opens the same database the API server runs against; without it the
-	// board falls back to its off-season calendar renders.
-	calendarSvc := calendar.NewService(cfg.DataDir)
+	boardSvc.SetCalendar(setupPreviewCalendar(ctx, cfg))
 
-	if db, err := database.New(ctx, cfg.DataDir); err != nil {
-		log.Printf("Calendar content unavailable: %v", err)
-	} else {
-		defer db.Close()
-
-		calendarSvc = calendar.NewServiceWithContent(
-			cfg.DataDir,
-			calendar.NewRepositoryPort(db.CalendarRepository),
-			calendar.NewContentPort(db.MediaRepository),
-		)
+	renderer, err := setupPreviewRenderer(cfg)
+	if err != nil {
+		return nil, err
 	}
 
-	boardSvc.SetCalendar(calendarSvc)
+	// The base URL is only used in the URLs that would be handed to a
+	// Chromecast; nothing fetches it here.
+	boardSvc.Configure(renderer, "http://preview.invalid/display/boards")
 
+	if timeline == nil {
+		timeline, _ = board.DefaultTimelineCatalog().Resolve("")
+	}
+
+	return &previewSetup{
+		cfg:        cfg,
+		boardSvc:   boardSvc,
+		timeline:   timeline,
+		boardsRoot: boardsRoot,
+		stop:       stop,
+	}, nil
+}
+
+// loadPreviewTimeline loads the board timeline configuration and
+// resolves the -order flag against the catalog when one is provided.
+func loadPreviewTimeline(
+	cfg *config.Config,
+	order string,
+) (*board.Timeline, *board.TimelineCatalog, error) {
+	timeline, catalog, err := board.OpenBoardTimeline(cfg.DataDir, cfg.BoardSchedule)
+	if err != nil {
+		log.Printf("Board timeline config invalid, using built-in default: %v", err)
+
+		timeline, catalog = nil, nil
+	}
+
+	if order == "" {
+		return timeline, catalog, nil
+	}
+
+	if catalog == nil {
+		catalog = board.DefaultTimelineCatalog()
+	}
+
+	resolved, err := catalog.Resolve(order)
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolving -order: %w", err)
+	}
+
+	return resolved, catalog, nil
+}
+
+// setupPreviewCalendar builds the calendar service with database-backed
+// content when the database opens successfully, falling back to the
+// filesystem-only service otherwise. Calendar content resolves from the
+// calendar rows, so the preview opens the same database the API server
+// runs against; without it the board falls back to its off-season
+// calendar renders.
+func setupPreviewCalendar(ctx context.Context, cfg *config.Config) *calendar.Service {
+	db, err := database.New(ctx, cfg.DataDir)
+	if err != nil {
+		log.Printf("Calendar content unavailable: %v", err)
+		return calendar.NewService(cfg.DataDir)
+	}
+	defer db.Close()
+
+	return calendar.NewServiceWithContent(
+		cfg.DataDir,
+		calendar.NewRepositoryPort(db.CalendarRepository),
+		calendar.NewContentPort(db.MediaRepository),
+	)
+}
+
+// setupPreviewRenderer creates the board renderer with weather and
+// basemap sources. A missing Mapbox token or weather service degrades
+// gracefully; a renderer creation failure is returned as an error.
+func setupPreviewRenderer(cfg *config.Config) (*display.BoardRenderer, error) {
 	var basemapProvider display.BasemapProvider
 	if cfg.MapboxToken != "" {
 		basemapProvider = basemap.NewMapboxProvider(
@@ -156,36 +227,33 @@ func run(minutes int, stop string, order string, video string, date string) erro
 		weatherClient = nil
 	}
 
-	renderer, err := display.NewBoardRenderer(
-		weatherClient,
-		basemapProvider,
-	)
+	renderer, err := display.NewBoardRenderer(weatherClient, basemapProvider)
 	if err != nil {
-		return fmt.Errorf("creating board renderer: %w", err)
+		return nil, fmt.Errorf("creating board renderer: %w", err)
 	}
 
-	// The base URL is only used in the URLs that would be handed to a
-	// Chromecast; nothing fetches it here.
-	boardSvc.Configure(renderer, "http://preview.invalid/display/boards")
+	return renderer, nil
+}
 
-	if timeline == nil {
-		timeline, _ = board.DefaultTimelineCatalog().Resolve("")
-	}
-
-	if video != "" {
-		return renderVideoClip(ctx, boardSvc, cfg.DataDir, video, date)
-	}
-
+// walkFrames renders one PNG per timeline boundary across the requested
+// minute window, writing frames into the session directory under
+// boardsRoot.
+func walkFrames(
+	ctx context.Context,
+	setup *previewSetup,
+	minutes int,
+	date string,
+) error {
 	start := sessionStart(date)
 	end := start.Add(time.Duration(minutes) * time.Minute)
 
-	fmt.Printf("Rendering %d minutes to %s\n", minutes, boardsRoot)
+	fmt.Printf("Rendering %d minutes to %s\n", minutes, setup.boardsRoot)
 
 	renderAt := start
 	for renderAt.Before(end) {
-		slot := timeline.At(start, renderAt)
+		slot := setup.timeline.At(start, renderAt)
 
-		_, err := boardSvc.BoardURL(ctx, start, renderAt, stop)
+		_, err := setup.boardSvc.BoardURL(ctx, start, renderAt, setup.stop)
 		if err != nil {
 			log.Printf("Rendering frame at %s failed: %v", renderAt.Format("15:04:05"), err)
 		} else {
@@ -199,12 +267,12 @@ func run(minutes int, stop string, order string, video string, date string) erro
 			)
 		}
 
-		renderAt = timeline.NextBoundary(start, renderAt)
+		renderAt = setup.timeline.NextBoundary(start, renderAt)
 	}
 
 	session := start.Format("20060102T1504")
 
-	fmt.Printf("Session written to %s\n", filepath.Join(boardsRoot, session))
+	fmt.Printf("Session written to %s\n", filepath.Join(setup.boardsRoot, session))
 	fmt.Println("No Chromecast devices were contacted.")
 
 	return nil
@@ -294,4 +362,15 @@ func realtimeClient(cfg *config.Config) *bus.RealtimeClient {
 	}
 
 	return bus.NewRealtimeClient(cfg.BusRealtimeURL, cfg.BusRealtimeAPIKey)
+}
+
+// timetablePort converts a nil *bus.Timetable to a nil BoardTimetable
+// interface. A typed nil pointer stored in an interface is non-nil, which
+// would defeat the board service's nil checks.
+func timetablePort(timetable *bus.Timetable) board.BoardTimetable {
+	if timetable == nil {
+		return nil
+	}
+
+	return timetable
 }
