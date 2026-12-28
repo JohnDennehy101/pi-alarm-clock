@@ -605,7 +605,7 @@ func (c *TimelineCatalog) applyViewSettings(name string, node *yaml.Node) error 
 	}
 
 	step := c.viewStepOrDefault(panel)
-	if err := applyStepOverrides(name, &step, settings); err != nil {
+	if err := applyStepOverrides(ViewName(name), &step, settings); err != nil {
 		return err
 	}
 
@@ -622,7 +622,7 @@ func (c *TimelineCatalog) viewStepOrDefault(panel display.Panel) TimelineStep {
 	return defaultViewSettings(panel)
 }
 
-func applyStepOverrides(name string, step *TimelineStep, settings viewSettingsFile) error {
+func applyStepOverrides(name ViewName, step *TimelineStep, settings viewSettingsFile) error {
 	if err := applyDurationOverride(name, step, settings.Duration); err != nil {
 		return err
 	}
@@ -637,7 +637,7 @@ func applyStepOverrides(name string, step *TimelineStep, settings viewSettingsFi
 // applyKindOverride applies a requested kind change, adjusting the
 // refresh for the transition: frames to video clears it, while video
 // to frames requires one and starts at the floor.
-func applyKindOverride(name string, step *TimelineStep, settings viewSettingsFile) error {
+func applyKindOverride(name ViewName, step *TimelineStep, settings viewSettingsFile) error {
 	if strings.TrimSpace(settings.Kind) == "" {
 		return nil
 	}
@@ -670,7 +670,7 @@ func applyKindOverride(name string, step *TimelineStep, settings viewSettingsFil
 // applyKindSettings applies the settings that depend on the step's
 // (possibly changed) kind: video steps refuse a refresh and cap their
 // duration; frames steps take the refresh override.
-func applyKindSettings(name string, step *TimelineStep, settings viewSettingsFile) error {
+func applyKindSettings(name ViewName, step *TimelineStep, settings viewSettingsFile) error {
 	if step.Kind == StepKindVideo {
 		return applyVideoSettings(name, step, settings)
 	}
@@ -680,7 +680,7 @@ func applyKindSettings(name string, step *TimelineStep, settings viewSettingsFil
 
 // applyVideoSettings enforces the video step rules: no refresh, and a
 // duration within the clip maximum.
-func applyVideoSettings(name string, step *TimelineStep, settings viewSettingsFile) error {
+func applyVideoSettings(name ViewName, step *TimelineStep, settings viewSettingsFile) error {
 	if strings.TrimSpace(settings.Refresh) != "" {
 		return fmt.Errorf("view %s: kind video cannot set a refresh", name)
 	}
@@ -699,7 +699,7 @@ func applyVideoSettings(name string, step *TimelineStep, settings viewSettingsFi
 	return nil
 }
 
-func applyDurationOverride(name string, step *TimelineStep, raw string) error {
+func applyDurationOverride(name ViewName, step *TimelineStep, raw string) error {
 	if raw == "" {
 		return nil
 	}
@@ -716,7 +716,7 @@ func applyDurationOverride(name string, step *TimelineStep, raw string) error {
 	return nil
 }
 
-func applyRefreshOverride(name string, step *TimelineStep, raw string) error {
+func applyRefreshOverride(name ViewName, step *TimelineStep, raw string) error {
 	if raw == "" {
 		return nil
 	}

@@ -159,7 +159,7 @@ func parseEntryDuration(name, field string, value string) (time.Duration, error)
 	return parsed, nil
 }
 
-func parseStepKind(value string, viewName string) (StepKind, error) {
+func parseStepKind(value string, viewName ViewName) (StepKind, error) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "", "frames":
 		return StepKindFrames, nil
