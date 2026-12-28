@@ -47,21 +47,15 @@ func readStops(cursor cacheCursor, location *time.Location) (*Timetable, error) 
 }
 
 func readTrips(cursor cacheCursor, timetable *Timetable) error {
-	count, err := cursorUint32(cursor)
+	infos, err := readCounted(cursor, readTripInfo)
 	if err != nil {
 		return err
 	}
 
-	timetable.tripInfos = make([]tripInfo, 0, count)
+	timetable.tripInfos = infos
 
-	for i := uint32(0); i < count; i++ {
-		info, err := readTripInfo(cursor)
-		if err != nil {
-			return err
-		}
-
-		timetable.tripIndex[info.TripID] = len(timetable.tripInfos)
-		timetable.tripInfos = append(timetable.tripInfos, info)
+	for i, info := range infos {
+		timetable.tripIndex[info.TripID] = i
 	}
 
 	return nil

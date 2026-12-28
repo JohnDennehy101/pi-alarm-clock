@@ -116,6 +116,28 @@ func readStringSlice(cursor cacheCursor) ([]string, error) {
 	return values, nil
 }
 
+// readCounted decodes a uint32 item count followed by that many
+// items, each decoded by readOne in encode order.
+func readCounted[T any](cursor cacheCursor, readOne func(cacheCursor) (T, error)) ([]T, error) {
+	count, err := cursorUint32(cursor)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]T, 0, count)
+
+	for i := uint32(0); i < count; i++ {
+		item, err := readOne(cursor)
+		if err != nil {
+			return nil, err
+		}
+
+		items = append(items, item)
+	}
+
+	return items, nil
+}
+
 func stringSlicesEqual(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

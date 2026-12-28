@@ -3,19 +3,14 @@ package bus
 import "time"
 
 func readFocusTrips(cursor cacheCursor, timetable *Timetable) error {
-	count, err := cursorUint32(cursor)
+	trips, err := readCounted(cursor, readFocusTrip)
 	if err != nil {
 		return err
 	}
 
-	timetable.focusTrips = make(map[string]*focusTrip, count)
+	timetable.focusTrips = make(map[string]*focusTrip, len(trips))
 
-	for i := uint32(0); i < count; i++ {
-		trip, err := readFocusTrip(cursor)
-		if err != nil {
-			return err
-		}
-
+	for _, trip := range trips {
 		timetable.focusTrips[trip.TripID] = trip
 	}
 
@@ -81,21 +76,12 @@ func readFocusTripIndex(cursor cacheCursor, trip *focusTrip) error {
 }
 
 func readFocusTripStops(cursor cacheCursor, trip *focusTrip) error {
-	count, err := cursorUint32(cursor)
+	stops, err := readCounted(cursor, readFocusTripStop)
 	if err != nil {
 		return err
 	}
 
-	trip.Stops = make([]focusTripStop, 0, count)
-
-	for i := uint32(0); i < count; i++ {
-		stop, err := readFocusTripStop(cursor)
-		if err != nil {
-			return err
-		}
-
-		trip.Stops = append(trip.Stops, stop)
-	}
+	trip.Stops = stops
 
 	return nil
 }
@@ -131,21 +117,12 @@ func readFocusTripStop(cursor cacheCursor) (focusTripStop, error) {
 }
 
 func readFocusTripShape(cursor cacheCursor, trip *focusTrip) error {
-	count, err := cursorUint32(cursor)
+	shape, err := readCounted(cursor, readShapePoint)
 	if err != nil {
 		return err
 	}
 
-	trip.Shape = make([]shapePoint, 0, count)
-
-	for i := uint32(0); i < count; i++ {
-		point, err := readShapePoint(cursor)
-		if err != nil {
-			return err
-		}
-
-		trip.Shape = append(trip.Shape, point)
-	}
+	trip.Shape = shape
 
 	return nil
 }
@@ -165,21 +142,12 @@ func readShapePoint(cursor cacheCursor) (shapePoint, error) {
 }
 
 func readFocusTripDistances(cursor cacheCursor, trip *focusTrip) error {
-	count, err := cursorUint32(cursor)
+	distances, err := readCounted(cursor, cursorFloat64)
 	if err != nil {
 		return err
 	}
 
-	trip.shapeAtStop = make([]float64, 0, count)
-
-	for i := uint32(0); i < count; i++ {
-		distance, err := cursorFloat64(cursor)
-		if err != nil {
-			return err
-		}
-
-		trip.shapeAtStop = append(trip.shapeAtStop, distance)
-	}
+	trip.shapeAtStop = distances
 
 	return nil
 }
