@@ -822,7 +822,7 @@ func presetWrite(name string, order []string) (string, string, error) {
 	return normalizedName, strings.Join(entryStrings(normalized), ","), nil
 }
 
-func (b *BoardService) presetStore() (*database.BoardPresetRepository, error) {
+func (b *BoardService) presetStore() (BoardPresetStore, error) {
 	if b.presets == nil {
 		return nil, fmt.Errorf("board preset store is not configured")
 	}

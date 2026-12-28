@@ -13,7 +13,6 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
@@ -248,7 +247,7 @@ func (s BoardSchedule) PanelAt(minute int) display.Panel {
 type BoardService struct {
 	mu sync.Mutex
 
-	renderer   *display.BoardRenderer
+	renderer   BoardRenderer
 	boardsRoot string
 	baseURL    string
 	// previewBaseURL is the media server's base URL without a path
@@ -264,7 +263,7 @@ type BoardService struct {
 	timeline     *Timeline
 	catalog      *TimelineCatalog
 	timelinePath string
-	presets      *database.BoardPresetRepository
+	presets      BoardPresetStore
 }
 
 type BoardProvider interface {
@@ -280,7 +279,7 @@ type BoardTimelineConfig struct {
 	Timeline     *Timeline
 	Catalog      *TimelineCatalog
 	TimelinePath string
-	Presets      *database.BoardPresetRepository
+	Presets      BoardPresetStore
 }
 
 // boardIntroDuration converts an alarm's stored intro duration (whole
@@ -297,8 +296,8 @@ func boardIntroDuration(settings alarm.ChromecastSettings) *time.Duration {
 
 func NewBoardService(
 	boardsRoot string,
-	timetable *bus.Timetable,
-	realtime *bus.RealtimeService,
+	timetable BoardTimetable,
+	realtime BoardRealtime,
 	cfg BoardTimelineConfig,
 ) *BoardService {
 	timeline := cfg.Timeline
@@ -306,22 +305,10 @@ func NewBoardService(
 		timeline, _ = DefaultTimelineCatalog().Resolve("")
 	}
 
-	// Convert nil concrete pointers to nil interfaces so the nil checks
-	// in the render path work correctly.
-	var timetablePort BoardTimetable
-	if timetable != nil {
-		timetablePort = timetable
-	}
-
-	var realtimePort BoardRealtime
-	if realtime != nil {
-		realtimePort = realtime
-	}
-
 	return &BoardService{
 		boardsRoot:   boardsRoot,
-		timetable:    timetablePort,
-		realtime:     realtimePort,
+		timetable:    timetable,
+		realtime:     realtime,
 		timeline:     timeline,
 		catalog:      cfg.Catalog,
 		timelinePath: cfg.TimelinePath,
@@ -424,7 +411,7 @@ func (b *BoardService) ResolvePresetTimelineForCast(
 	return timeline, nil
 }
 
-func (b *BoardService) SetRenderer(renderer *display.BoardRenderer) {
+func (b *BoardService) SetRenderer(renderer BoardRenderer) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -438,7 +425,7 @@ func (b *BoardService) SetCalendar(calendar BoardCalendarView) {
 	b.calendar = calendar
 }
 
-func (b *BoardService) Configure(renderer *display.BoardRenderer, baseURL string) {
+func (b *BoardService) Configure(renderer BoardRenderer, baseURL string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -459,7 +446,7 @@ func (b *BoardService) SetBaseURL(mediaBaseURL string) {
 
 // Renderer returns the board renderer, or nil when none is configured.
 // The transport layer uses this to construct the display handler.
-func (b *BoardService) Renderer() *display.BoardRenderer {
+func (b *BoardService) Renderer() BoardRenderer {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -489,7 +476,7 @@ func (b *BoardService) BoardURL(
 }
 
 type boardRenderState struct {
-	renderer   *display.BoardRenderer
+	renderer   BoardRenderer
 	baseURL    string
 	boardsRoot string
 	timeline   *Timeline

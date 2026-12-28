@@ -103,9 +103,16 @@ func run(minutes int, stop string, order string, video string, date string) erro
 
 	boardsRoot := filepath.Join(cfg.DataDir, "boards")
 
+	// Convert a nil concrete timetable to a nil port interface so the
+	// board service's nil checks work correctly.
+	var timetablePort board.BoardTimetable
+	if timetable != nil {
+		timetablePort = timetable
+	}
+
 	boardSvc := board.NewBoardService(
 		boardsRoot,
-		timetable,
+		timetablePort,
 		bus.NewRealtimeService(realtimeClient(cfg)),
 		board.BoardTimelineConfig{
 			Timeline:     timeline,

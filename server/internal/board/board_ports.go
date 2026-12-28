@@ -6,6 +6,7 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/bus"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
@@ -16,6 +17,7 @@ var (
 	_ BoardTimetable    = (*bus.Timetable)(nil)
 	_ BoardRealtime     = (*bus.RealtimeService)(nil)
 	_ BoardCalendarView = (*calendar.Service)(nil)
+	_ BoardPresetStore  = (*database.BoardPresetRepository)(nil)
 )
 
 // BoardRenderer is the consumer-owned port for rendering board frames.
@@ -54,4 +56,18 @@ type BoardCalendarView interface {
 	ContentKeyFor(calendarID, date string) string
 	ContentKeyTransientFor(calendarID, date string) string
 	FestiveLightingFor(now time.Time) ([]string, int, bool)
+}
+
+// BoardPresetStore is the consumer-owned port for board preset
+// persistence. The database.BoardPresetRepository infrastructure adapter
+// implements this. The database.BoardPreset type is accepted as a
+// type-only DTO — the board package maps it to its own BoardPreset
+// for API responses and maps database sentinel errors to board errors.
+type BoardPresetStore interface {
+	List() ([]database.BoardPreset, error)
+	Get(name string) (database.BoardPreset, error)
+	Create(name, composition string) error
+	Update(name, composition string) error
+	Delete(name string) error
+	NamesReferencingPreset(name string) ([]string, error)
 }

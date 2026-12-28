@@ -43,9 +43,16 @@ func livePreviewTimetable(t *testing.T) *bus.Timetable {
 func livePreviewBoard(t *testing.T, timetable *bus.Timetable) *BoardService {
 	t.Helper()
 
+	// Convert a nil concrete timetable to a nil port interface so the
+	// service's nil checks work correctly.
+	var timetablePort BoardTimetable
+	if timetable != nil {
+		timetablePort = timetable
+	}
+
 	return NewBoardService(
 		t.TempDir(),
-		timetable,
+		timetablePort,
 		bus.NewRealtimeService(nil),
 		BoardTimelineConfig{},
 	)
