@@ -53,6 +53,16 @@ type StoryboardClip struct {
 	Frames []FrameSpec
 }
 
+// playable reports whether the clip can be encoded: it exists, has at
+// least one frame, and has a positive frame rate. Safe on a nil clip.
+func (c *StoryboardClip) playable() bool {
+	if c == nil {
+		return false
+	}
+
+	return len(c.Frames) > 0 && c.FPS > 0
+}
+
 func (c *StoryboardClip) Duration() time.Duration {
 	if c.FPS <= 0 || len(c.Frames) == 0 {
 		return 0
