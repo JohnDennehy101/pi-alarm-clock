@@ -82,9 +82,16 @@ func NewTimetable(
 	return timetable, nil
 }
 
+// gtfsFileName identifies a CSV member of the GTFS archive, such as
+// "stops.txt".
+type gtfsFileName string
+
+// csvColumn identifies a column of a GTFS CSV file by its header name.
+type csvColumn string
+
 func (t *Timetable) streamCSV(
 	reader *zip.Reader,
-	name string,
+	name gtfsFileName,
 	rowFn func(record []string, headers map[string]int) error,
 ) error {
 	file := findCSVFile(reader, name)
@@ -97,9 +104,9 @@ func (t *Timetable) streamCSV(
 
 // findCSVFile returns the first archive member whose base name
 // matches, or nil when the archive has no such file.
-func findCSVFile(reader *zip.Reader, name string) *zip.File {
+func findCSVFile(reader *zip.Reader, name gtfsFileName) *zip.File {
 	for _, file := range reader.File {
-		if path.Base(file.Name) == name {
+		if path.Base(file.Name) == string(name) {
 			return file
 		}
 	}
@@ -111,7 +118,7 @@ func findCSVFile(reader *zip.Reader, name string) *zip.File {
 // record with the column index built from the header row.
 func streamCSVFile(
 	file *zip.File,
-	name string,
+	name gtfsFileName,
 	rowFn func(record []string, headers map[string]int) error,
 ) error {
 	rc, err := file.Open()
@@ -141,7 +148,7 @@ func streamCSVFile(
 // readCSVHeaders reads the header record and builds the column index,
 // trimming whitespace and a leading byte-order mark. An empty file
 // yields a nil map and no error.
-func readCSVHeaders(csvReader *csv.Reader, name string) (map[string]int, error) {
+func readCSVHeaders(csvReader *csv.Reader, name gtfsFileName) (map[string]int, error) {
 	record, err := csvReader.Read()
 	if err != nil {
 		if err == io.EOF {
@@ -165,7 +172,7 @@ func readCSVHeaders(csvReader *csv.Reader, name string) (map[string]int, error) 
 // streamCSVRows invokes rowFn for each data record until EOF.
 func streamCSVRows(
 	csvReader *csv.Reader,
-	name string,
+	name gtfsFileName,
 	rowFn func(record []string) error,
 ) error {
 	for {
@@ -183,8 +190,8 @@ func streamCSVRows(
 	}
 }
 
-func field(record []string, headers map[string]int, name string) string {
-	index, ok := headers[name]
+func field(record []string, headers map[string]int, name csvColumn) string {
+	index, ok := headers[string(name)]
 	if !usableFieldIndex(index, ok, len(record)) {
 		return ""
 	}
@@ -354,8 +361,8 @@ func (t *Timetable) loadStopTimes(reader *zip.Reader) error {
 	})
 }
 
-func headerField(headers map[string]int, name string) (int, bool) {
-	index, ok := headers[name]
+func headerField(headers map[string]int, name csvColumn) (int, bool) {
+	index, ok := headers[string(name)]
 
 	return index, ok
 }
