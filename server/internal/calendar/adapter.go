@@ -42,11 +42,10 @@ func (a *repositoryAdapter) Get(id string) (Calendar, error) {
 	return fromDB(c), nil
 }
 
-func (a *repositoryAdapter) Create(
-	name, calendarType, startDate, endDate string,
-	pool []string,
-) (Calendar, error) {
-	c, err := a.repo.Create(name, calendarType, startDate, endDate, pool)
+func (a *repositoryAdapter) Create(draft CalendarDraft) (Calendar, error) {
+	c, err := a.repo.Create(
+		draft.Name, draft.Type, draft.StartDate, draft.EndDate, draft.Pool,
+	)
 	if err != nil {
 		return Calendar{}, adaptError(err)
 	}
@@ -54,11 +53,10 @@ func (a *repositoryAdapter) Create(
 	return fromDB(c), nil
 }
 
-func (a *repositoryAdapter) Update(
-	id, name, calendarType, startDate, endDate string,
-	pool []string,
-) (Calendar, error) {
-	c, err := a.repo.Update(id, name, calendarType, startDate, endDate, pool)
+func (a *repositoryAdapter) Update(id string, draft CalendarDraft) (Calendar, error) {
+	c, err := a.repo.Update(
+		id, draft.Name, draft.Type, draft.StartDate, draft.EndDate, draft.Pool,
+	)
 	if err != nil {
 		return Calendar{}, adaptError(err)
 	}

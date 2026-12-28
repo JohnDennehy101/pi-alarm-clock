@@ -169,11 +169,11 @@ func (f *fakeCalendarService) Get(id string) (calendar.Calendar, error) {
 	return f.getResult, f.getErr
 }
 
-func (f *fakeCalendarService) Create(name, calendarType, startDate, endDate string, pool []string) (calendar.Calendar, error) {
+func (f *fakeCalendarService) Create(draft calendar.CalendarDraft) (calendar.Calendar, error) {
 	return f.createResult, f.createErr
 }
 
-func (f *fakeCalendarService) Update(id, name, calendarType, startDate, endDate string, pool []string) (calendar.Calendar, error) {
+func (f *fakeCalendarService) Update(id string, draft calendar.CalendarDraft) (calendar.Calendar, error) {
 	return f.updateResult, f.updateErr
 }
 

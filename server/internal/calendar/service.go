@@ -172,27 +172,21 @@ func (s *Service) Get(id string) (Calendar, error) {
 }
 
 // Create stores a new calendar with its pool.
-func (s *Service) Create(
-	name, calendarType, startDate, endDate string,
-	pool []string,
-) (Calendar, error) {
+func (s *Service) Create(draft CalendarDraft) (Calendar, error) {
 	if s.repo == nil {
 		return Calendar{}, ErrStoreUnavailable
 	}
 
-	return s.repo.Create(name, calendarType, startDate, endDate, pool)
+	return s.repo.Create(draft)
 }
 
 // Update replaces a calendar's name, type, range, and pool.
-func (s *Service) Update(
-	id, name, calendarType, startDate, endDate string,
-	pool []string,
-) (Calendar, error) {
+func (s *Service) Update(id string, draft CalendarDraft) (Calendar, error) {
 	if s.repo == nil {
 		return Calendar{}, ErrStoreUnavailable
 	}
 
-	return s.repo.Update(id, name, calendarType, startDate, endDate, pool)
+	return s.repo.Update(id, draft)
 }
 
 // Delete removes a calendar and cascades its content.

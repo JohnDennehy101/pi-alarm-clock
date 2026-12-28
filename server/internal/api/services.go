@@ -52,8 +52,8 @@ type MediaLibrary interface {
 type CalendarService interface {
 	List() ([]calendar.Calendar, error)
 	Get(id string) (calendar.Calendar, error)
-	Create(name, calendarType, startDate, endDate string, pool []string) (calendar.Calendar, error)
-	Update(id, name, calendarType, startDate, endDate string, pool []string) (calendar.Calendar, error)
+	Create(draft calendar.CalendarDraft) (calendar.Calendar, error)
+	Update(id string, draft calendar.CalendarDraft) (calendar.Calendar, error)
 	Delete(id string) error
 	Pool(calendarID string) ([]string, error)
 	SetEntry(calendarID, date, mediaID, message string) error

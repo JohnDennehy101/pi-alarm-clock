@@ -137,9 +137,15 @@ func (a *API) createCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	calendar, err := a.services.Calendar.Create(
-		request.Name, request.Type, startDate, endDate, request.Pool,
-	)
+	draft := calendar.CalendarDraft{
+		Name:      request.Name,
+		Type:      request.Type,
+		StartDate: startDate,
+		EndDate:   endDate,
+		Pool:      request.Pool,
+	}
+
+	calendar, err := a.services.Calendar.Create(draft)
 	if err != nil {
 		writeCalendarError(w, err, "pool carries an unknown media item")
 
@@ -162,9 +168,15 @@ func (a *API) updateCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	calendar, err := a.services.Calendar.Update(
-		r.PathValue("id"), request.Name, request.Type, startDate, endDate, request.Pool,
-	)
+	draft := calendar.CalendarDraft{
+		Name:      request.Name,
+		Type:      request.Type,
+		StartDate: startDate,
+		EndDate:   endDate,
+		Pool:      request.Pool,
+	}
+
+	calendar, err := a.services.Calendar.Update(r.PathValue("id"), draft)
 	if err != nil {
 		writeCalendarError(w, err, "pool carries an unknown media item")
 

@@ -44,6 +44,17 @@ type Alarm struct {
 	Name string
 }
 
+// CalendarDraft is the writable content of a calendar: its name, type,
+// date range, and ordered media pool. Create and Update carry it as one
+// value instead of a long argument list.
+type CalendarDraft struct {
+	Name      string
+	Type      string
+	StartDate string
+	EndDate   string
+	Pool      []string
+}
+
 // Calendar is a stored calendar with its referencing alarms and content
 // summary.
 type Calendar struct {
@@ -90,8 +101,8 @@ type DayResolution struct {
 type Repository interface {
 	List() ([]Calendar, error)
 	Get(id string) (Calendar, error)
-	Create(name, calendarType, startDate, endDate string, pool []string) (Calendar, error)
-	Update(id, name, calendarType, startDate, endDate string, pool []string) (Calendar, error)
+	Create(draft CalendarDraft) (Calendar, error)
+	Update(id string, draft CalendarDraft) (Calendar, error)
 	Delete(id string) error
 	Pool(calendarID string) ([]string, error)
 	ListEntries(calendarID string) ([]Entry, error)
