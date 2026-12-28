@@ -439,20 +439,35 @@ func (b *BoardService) boardVideoURLForTimeline(
 		return plan.url, nil
 	}
 
-	// A claim already holds the single-flight slot for its key, so the
-	// .tmp back-off only guards unclaimed background encodes.
-	if background && claim == nil && encodeInFlight(plan.target) {
+	if shouldBackOff(background, claim, plan.target) {
 		return "", ErrVideoEncoding
 	}
 
-	encoder, err := b.video.encoderInstance()
-	if err != nil {
-		releaseClaim(claim)
+	return b.executeVideoEncode(ctx, state, req, plan, claim)
+}
 
-		return "", err
+// shouldBackOff reports whether an unclaimed background encode must
+// yield to an encode already writing the clip. A claim already holds
+// the single-flight slot for its key, so the .tmp back-off only guards
+// unclaimed background encodes.
+func shouldBackOff(background bool, claim *videoEncodeClaim, target string) bool {
+	if !background || claim != nil {
+		return false
 	}
 
-	done, err := b.video.claimedEncoder(claim, plan.key)
+	return encodeInFlight(target)
+}
+
+// executeVideoEncode runs the planned encode under the single-flight
+// claim, reporting the outcome through the claim's done callback.
+func (b *BoardService) executeVideoEncode(
+	ctx context.Context,
+	state boardRenderState,
+	req BoardRenderRequest,
+	plan *videoEncodePlan,
+	claim *videoEncodeClaim,
+) (string, error) {
+	encoder, done, err := b.claimEncoder(claim, plan.key)
 	if err != nil {
 		return "", err
 	}
@@ -480,15 +495,42 @@ func (b *BoardService) boardVideoURLForTimeline(
 		return "", fmt.Errorf("encoding board video %s: %w", plan.key, encodeErr)
 	}
 
+	logEncodeResult(plan, time.Since(encodeStart))
+
+	return plan.url, nil
+}
+
+// claimEncoder resolves the encoder and the single-flight done callback
+// for the key. A missing encoder releases the claim; a claim error does
+// not — claimedEncoder already released any mismatched claim itself.
+func (b *BoardService) claimEncoder(
+	claim *videoEncodeClaim,
+	key string,
+) (StoryboardEncoder, func(success bool), error) {
+	encoder, err := b.video.encoderInstance()
+	if err != nil {
+		releaseClaim(claim)
+
+		return nil, nil, err
+	}
+
+	done, err := b.video.claimedEncoder(claim, key)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return encoder, done, nil
+}
+
+// logEncodeResult logs a successful encode's duration and shape.
+func logEncodeResult(plan *videoEncodePlan, elapsed time.Duration) {
 	log.Printf(
 		"Calendar: encoded board video %s in %s (%d frames at %d fps)",
 		plan.key,
-		time.Since(encodeStart).Round(time.Millisecond),
+		elapsed.Round(time.Millisecond),
 		len(plan.clip.Frames),
 		plan.clip.FPS,
 	)
-
-	return plan.url, nil
 }
 
 // videoEncodePlan is the resolved encode job for one video slot: the
