@@ -148,32 +148,38 @@ func validateAlarm(a *alarm.Alarm) error {
 		return fmt.Errorf("alarm is required")
 	}
 
+	// The list order determines which error surfaces when several
+	// settings are invalid at once.
+	checks := []func() error{
+		func() error { return validateAlarmName(a) },
+		func() error { return validateAlarmTime(a) },
+		func() error { return validateSonos(a.Sonos) },
+		func() error { return validateSchedule(a) },
+		func() error { return validateHue(a.Hue) },
+		func() error { return validateKasa(a.Kasa) },
+		func() error { return validateChromecast(a.Chromecast) },
+	}
+
+	for _, check := range checks {
+		if err := check(); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func validateAlarmName(a *alarm.Alarm) error {
 	if strings.TrimSpace(a.Name) == "" {
 		return fmt.Errorf("alarm name is required")
 	}
 
+	return nil
+}
+
+func validateAlarmTime(a *alarm.Alarm) error {
 	if !alarmTimePattern.MatchString(a.Time) {
 		return fmt.Errorf("alarm time must use HH:MM format")
-	}
-
-	if err := validateSonos(a.Sonos); err != nil {
-		return err
-	}
-
-	if err := validateSchedule(a); err != nil {
-		return err
-	}
-
-	if err := validateHue(a.Hue); err != nil {
-		return err
-	}
-
-	if err := validateKasa(a.Kasa); err != nil {
-		return err
-	}
-
-	if err := validateChromecast(a.Chromecast); err != nil {
-		return err
 	}
 
 	return nil
@@ -184,15 +190,17 @@ func validateSonos(settings alarm.SonosSettings) error {
 		return nil
 	}
 
-	if err := validateSonosVolume(settings); err != nil {
-		return err
+	for _, check := range []func(alarm.SonosSettings) error{
+		validateSonosVolume,
+		validateSonosSchedule,
+		validateSonosGradualVolume,
+	} {
+		if err := check(settings); err != nil {
+			return err
+		}
 	}
 
-	if err := validateSonosSchedule(settings); err != nil {
-		return err
-	}
-
-	return validateSonosGradualVolume(settings)
+	return nil
 }
 
 func validateSonosVolume(settings alarm.SonosSettings) error {
