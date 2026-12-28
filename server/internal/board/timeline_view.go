@@ -9,7 +9,7 @@ import (
 )
 
 type viewEntry struct {
-	Name     string
+	Name     ViewName
 	Duration *time.Duration
 	Refresh  *time.Duration
 }
@@ -19,20 +19,20 @@ func (e viewEntry) HasOverrides() bool {
 }
 
 func (e viewEntry) Canonical() (viewEntry, error) {
-	panel, err := panelForViewName(e.Name)
+	panel, err := panelForViewName(string(e.Name))
 	if err != nil {
 		return viewEntry{}, err
 	}
 
 	return viewEntry{
-		Name:     canonicalViewName(panel),
+		Name:     ViewName(canonicalViewName(panel)),
 		Duration: e.Duration,
 		Refresh:  e.Refresh,
 	}, nil
 }
 
 func (e viewEntry) String() string {
-	rendered := e.Name
+	rendered := string(e.Name)
 
 	if e.Duration != nil {
 		rendered += ":" + durationString(*e.Duration)
@@ -51,7 +51,7 @@ func parseViewExpression(value string) (viewEntry, error) {
 		return viewEntry{}, err
 	}
 
-	return parseViewEntryParts(name, parts)
+	return parseViewEntryParts(ViewName(name), parts)
 }
 
 func splitViewExpression(value string) (string, []string, error) {
@@ -79,7 +79,7 @@ type durationFieldSpec struct {
 	target **time.Duration
 }
 
-func parseViewEntryParts(name string, parts []string) (viewEntry, error) {
+func parseViewEntryParts(name ViewName, parts []string) (viewEntry, error) {
 	entry := viewEntry{Name: name}
 	specs := buildDurationSpecs(parts, &entry)
 
@@ -115,7 +115,7 @@ func buildDurationSpecs(parts []string, entry *viewEntry) []durationFieldSpec {
 }
 
 func assignDurationField(
-	viewName string,
+	viewName ViewName,
 	fieldName string,
 	raw string,
 	target **time.Duration,
@@ -130,7 +130,7 @@ func assignDurationField(
 	return nil
 }
 
-func parseEntryDuration(name, field string, value string) (time.Duration, error) {
+func parseEntryDuration(name ViewName, field string, value string) (time.Duration, error) {
 	trimmed := strings.TrimSpace(value)
 
 	if trimmed == "" {

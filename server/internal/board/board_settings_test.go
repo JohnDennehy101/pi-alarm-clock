@@ -391,7 +391,7 @@ func TestNormalizeViewEntries(t *testing.T) {
 
 	want := []string{"bus.schedule", "bus.map", "bus.progress"}
 	for i := range want {
-		if entries[i].Name != want[i] {
+		if string(entries[i].Name) != want[i] {
 			t.Fatalf("normalized = %v, want %v", entries, want)
 		}
 	}

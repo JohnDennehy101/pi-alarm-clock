@@ -759,7 +759,7 @@ func TestTimelineCatalogIntroDecode(t *testing.T) {
 		}
 
 		for i := range test.wantIntro {
-			if catalog.intro[i].Name != test.wantIntro[i] {
+			if string(catalog.intro[i].Name) != test.wantIntro[i] {
 				t.Errorf("%s: intro[%d] = %s, want %s", test.name, i, catalog.intro[i], test.wantIntro[i])
 			}
 		}

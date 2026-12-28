@@ -479,14 +479,14 @@ func entryNode(entry viewEntry) (*yaml.Node, error) {
 		return nil, err
 	}
 
-	prefix, leaf, grouped := strings.Cut(canonical.Name, ".")
+	prefix, leaf, grouped := strings.Cut(string(canonical.Name), ".")
 
 	if !canonical.HasOverrides() {
 		if grouped {
 			return viewPairNode(prefix, yamlScalar(leaf)), nil
 		}
 
-		return yamlScalar(canonical.Name), nil
+		return yamlScalar(string(canonical.Name)), nil
 	}
 
 	settings := entrySettingsNode(canonical)
@@ -497,7 +497,7 @@ func entryNode(entry viewEntry) (*yaml.Node, error) {
 		return viewPairNode(prefix, inner), nil
 	}
 
-	return viewPairNode(canonical.Name, settings), nil
+	return viewPairNode(string(canonical.Name), settings), nil
 }
 
 func viewsNode(c *TimelineCatalog) *yaml.Node {

@@ -162,7 +162,7 @@ func (c *TimelineCatalog) validateEntries(entries []viewEntry) error {
 			return err
 		}
 
-		if _, err := panelForViewName(entry.Name); err != nil {
+		if _, err := panelForViewName(string(entry.Name)); err != nil {
 			return err
 		}
 	}
@@ -192,8 +192,8 @@ func (c *TimelineCatalog) validateEntrySettings(entry viewEntry) error {
 	return nil
 }
 
-func (c *TimelineCatalog) viewKind(name string) StepKind {
-	panel, err := panelForViewName(name)
+func (c *TimelineCatalog) viewKind(name ViewName) StepKind {
+	panel, err := panelForViewName(string(name))
 	if err != nil {
 		return StepKindFrames
 	}
@@ -236,7 +236,7 @@ func entriesForNames(names []string) []viewEntry {
 	entries := make([]viewEntry, 0, len(names))
 
 	for _, name := range names {
-		entries = append(entries, viewEntry{Name: name})
+		entries = append(entries, viewEntry{Name: ViewName(name)})
 	}
 
 	return entries
@@ -356,7 +356,7 @@ func decodeViewEntryNode(item *yaml.Node) ([]viewEntry, error) {
 			return nil, fmt.Errorf("expected a view name")
 		}
 
-		return []viewEntry{{Name: name}}, nil
+		return []viewEntry{{Name: ViewName(name)}}, nil
 	case yaml.MappingNode:
 		return decodeViewEntryMapping(item)
 	default:
@@ -393,7 +393,7 @@ func decodeViewEntryMapping(item *yaml.Node) ([]viewEntry, error) {
 }
 
 func decodeSingleViewSettings(name string, value *yaml.Node) ([]viewEntry, error) {
-	entry, err := viewEntryFromSettings(name, value)
+	entry, err := viewEntryFromSettings(ViewName(name), value)
 	if err != nil {
 		return nil, err
 	}
@@ -407,7 +407,7 @@ func decodeGroupedViewScalar(prefix string, value *yaml.Node) ([]viewEntry, erro
 	}
 
 	// Grouped name: "bus: schedule" resolves to "bus.schedule".
-	return []viewEntry{{Name: prefix + "." + strings.TrimSpace(value.Value)}}, nil
+	return []viewEntry{{Name: ViewName(prefix + "." + strings.TrimSpace(value.Value))}}, nil
 }
 
 func decodeGroupedViewSettings(prefix string, value *yaml.Node) ([]viewEntry, error) {
@@ -439,14 +439,14 @@ func decodeGroupedView(prefix, viewName string, item *yaml.Node) (viewEntry, err
 			return viewEntry{}, fmt.Errorf("view %q: expected a view name", prefix)
 		}
 
-		duration, err := parseEntryDuration(viewName, "duration", item.Value)
+		duration, err := parseEntryDuration(ViewName(viewName), "duration", item.Value)
 		if err != nil {
 			return viewEntry{}, fmt.Errorf("view %s.%s: %w", prefix, viewName, err)
 		}
 
-		return viewEntry{Name: prefix + "." + viewName, Duration: &duration}, nil
+		return viewEntry{Name: ViewName(prefix + "." + viewName), Duration: &duration}, nil
 	case item.Kind == yaml.MappingNode && isViewSettingsMapping(item):
-		return viewEntryFromSettings(prefix+"."+viewName, item)
+		return viewEntryFromSettings(ViewName(prefix+"."+viewName), item)
 	default:
 		return viewEntry{}, fmt.Errorf(
 			"view %s.%s: expected a view name, duration or duration/refresh settings",
@@ -456,7 +456,7 @@ func decodeGroupedView(prefix, viewName string, item *yaml.Node) (viewEntry, err
 	}
 }
 
-func viewEntryFromSettings(name string, node *yaml.Node) (viewEntry, error) {
+func viewEntryFromSettings(name ViewName, node *yaml.Node) (viewEntry, error) {
 	entry := viewEntry{Name: name}
 
 	for i := 0; i < len(node.Content); i += 2 {
@@ -479,7 +479,7 @@ func viewEntryFromSettings(name string, node *yaml.Node) (viewEntry, error) {
 }
 
 func applyViewEntrySetting(
-	viewName string,
+	viewName ViewName,
 	entry *viewEntry,
 	key string,
 	value string,
@@ -771,7 +771,7 @@ func (c *TimelineCatalog) stepsForEntries(entries []viewEntry) ([]TimelineStep, 
 // entry's own duration and refresh overrides applied and the refresh
 // clamped to the duration for frames steps.
 func (c *TimelineCatalog) stepForEntry(entry viewEntry) (TimelineStep, error) {
-	panel, err := panelForViewName(entry.Name)
+	panel, err := panelForViewName(string(entry.Name))
 	if err != nil {
 		return TimelineStep{}, err
 	}
@@ -820,7 +820,7 @@ func (c *TimelineCatalog) orderEntries(order string) ([]viewEntry, error) {
 			return append([]viewEntry(nil), entries...), nil
 		}
 
-		return []viewEntry{{Name: trimmed}}, nil
+		return []viewEntry{{Name: ViewName(trimmed)}}, nil
 	default:
 		return parseEntryList(trimmed)
 	}
@@ -837,7 +837,7 @@ func (c *TimelineCatalog) introFromExpression(expr string) ([]viewEntry, error) 
 			return append([]viewEntry(nil), entries...), nil
 		}
 
-		return []viewEntry{{Name: trimmed}}, nil
+		return []viewEntry{{Name: ViewName(trimmed)}}, nil
 	default:
 		return parseEntryList(trimmed)
 	}
