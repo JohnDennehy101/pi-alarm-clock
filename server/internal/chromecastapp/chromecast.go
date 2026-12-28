@@ -786,12 +786,28 @@ func TimelineHasCalendarIntro(timeline *board.Timeline) bool {
 	}
 
 	for _, step := range timeline.Intro {
-		if display.IsCalendarPanel(step.Panel) {
+		if isCalendarPanel(step.Panel) {
 			return true
 		}
 	}
 
 	return false
+}
+
+// isCalendarPanel reports whether a panel renders from a calendar
+// payload. It lives in the chromecastapp package so the application
+// layer owns this classification rather than depending on the display
+// infrastructure package's behavioral helper.
+func isCalendarPanel(panel display.Panel) bool {
+	switch panel {
+	case display.PanelCalendarCountdown,
+		display.PanelCalendarGrid,
+		display.PanelCalendarReveal,
+		display.PanelCalendarContent:
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *ChromecastService) boardURL(

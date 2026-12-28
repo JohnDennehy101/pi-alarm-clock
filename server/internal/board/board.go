@@ -91,7 +91,7 @@ func parseScheduleEntry(entry string) ([]BoardSegment, error) {
 		return nil, fmt.Errorf("invalid board schedule entry %q", entry)
 	}
 
-	panel, err := display.ParsePanel(name)
+	panel, err := parsePanelName(name)
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +102,34 @@ func parseScheduleEntry(entry string) ([]BoardSegment, error) {
 	}
 
 	return []BoardSegment{{Panel: panel, Minutes: minutes}}, nil
+}
+
+// parsePanelName resolves a legacy schedule entry's view name to a
+// panel. It mirrors the name mappings the display package's ParsePanel
+// accepts so existing BOARD_SCHEDULE values keep working, but lives in
+// the board package so the application layer owns its parsing logic
+// rather than depending on the display infrastructure package.
+func parsePanelName(value string) (display.Panel, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "weather":
+		return display.PanelWeather, nil
+	case "bus", "buses", "schedule":
+		return display.PanelBus, nil
+	case "map", "bus-map", "position":
+		return display.PanelBusMap, nil
+	case "progress", "track":
+		return display.PanelBusProgress, nil
+	case "calendar", "grid", "calendar.grid":
+		return display.PanelCalendarGrid, nil
+	case "calendar.countdown", "countdown":
+		return display.PanelCalendarCountdown, nil
+	case "calendar.reveal", "reveal":
+		return display.PanelCalendarReveal, nil
+	case "calendar.content", "content":
+		return display.PanelCalendarContent, nil
+	default:
+		return display.PanelWeather, fmt.Errorf("unknown board panel %q", value)
+	}
 }
 
 var boardGroupViews = map[string]func(name string) (display.Panel, error){

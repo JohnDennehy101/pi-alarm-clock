@@ -720,7 +720,7 @@ func TestBoardServiceTimelineSettingsViewPreviews(t *testing.T) {
 		}
 
 		// The URL's panel parameter must parse back to the view's panel.
-		panel, err := display.ParsePanel(strings.TrimPrefix(url, prefix))
+		panel, err := parsePanelName(strings.TrimPrefix(url, prefix))
 		if err != nil {
 			t.Fatalf("preview URL for %q: parsing panel parameter: %v", name, err)
 		}
