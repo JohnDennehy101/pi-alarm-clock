@@ -13,6 +13,25 @@ func (t *Timetable) encode(
 	gtfsSum [32]byte,
 	focusStopNumbers []string,
 ) error {
+	if err := writeCacheHeader(w, gtfsSum, focusStopNumbers); err != nil {
+		return err
+	}
+
+	if err := t.encodeStops(w); err != nil {
+		return err
+	}
+
+	return t.encodeSections(w)
+}
+
+// writeCacheHeader writes the cache's identity preamble — the exact
+// fields readCacheHeader validates on decode: magic bytes, format
+// version, GTFS fingerprint, and focus stop list.
+func writeCacheHeader(
+	w *writeCounter,
+	gtfsSum [32]byte,
+	focusStopNumbers []string,
+) error {
 	if _, err := w.Write([]byte(cacheMagic)); err != nil {
 		return err
 	}
@@ -25,14 +44,12 @@ func (t *Timetable) encode(
 		return err
 	}
 
-	if err := w.stringSlice(focusStopNumbers); err != nil {
-		return err
-	}
+	return w.stringSlice(focusStopNumbers)
+}
 
-	if err := t.encodeStops(w); err != nil {
-		return err
-	}
-
+// encodeSections writes the timetable sections that follow the
+// header, in the order the decoder reads them.
+func (t *Timetable) encodeSections(w *writeCounter) error {
 	if err := t.encodeTrips(w); err != nil {
 		return err
 	}
@@ -45,11 +62,7 @@ func (t *Timetable) encode(
 		return err
 	}
 
-	if err := t.encodeFocusTrips(w); err != nil {
-		return err
-	}
-
-	return nil
+	return t.encodeFocusTrips(w)
 }
 
 func (t *Timetable) encodeStops(w *writeCounter) error {
