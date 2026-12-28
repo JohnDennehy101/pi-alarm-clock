@@ -462,6 +462,21 @@ func (s *Service) DayView(calendarID CalendarID, date CalendarDate) (*DayResult,
 		return nil, err
 	}
 
+	result := dayResultFor(cal, date, resolution)
+
+	if dateInRange(cal, date) && result.Entry == nil && result.Assignment == nil {
+		if err := s.addWouldDraw(result, cal.ID, date); err != nil {
+			return nil, err
+		}
+	}
+
+	return result, nil
+}
+
+// dayResultFor builds the day's result from the loaded calendar and
+// resolution: the calendar's range, the pinned entry, and the recorded
+// assignment.
+func dayResultFor(cal Calendar, date CalendarDate, resolution DayResolution) *DayResult {
 	result := &DayResult{
 		CalendarID: cal.ID,
 		Date:       date,
@@ -482,19 +497,22 @@ func (s *Service) DayView(calendarID CalendarID, date CalendarDate) (*DayResult,
 		}
 	}
 
-	available := dateInRange(cal, date)
-	if available && result.Entry == nil && result.Assignment == nil {
-		mediaID, err := s.WouldDraw(cal.ID, date)
-		if err != nil {
-			return nil, err
-		}
+	return result
+}
 
-		if mediaID != "" {
-			result.WouldDraw = &DayAssignment{MediaID: mediaID}
-		}
+// addWouldDraw records the pool draw's would-pick on the result when
+// the draw names a media item, without recording the draw itself.
+func (s *Service) addWouldDraw(result *DayResult, calendarID CalendarID, date CalendarDate) error {
+	mediaID, err := s.WouldDraw(calendarID, date)
+	if err != nil {
+		return err
 	}
 
-	return result, nil
+	if mediaID != "" {
+		result.WouldDraw = &DayAssignment{MediaID: mediaID}
+	}
+
+	return nil
 }
 
 // RandomAssignments proposes a date-to-media mapping for the addressed
