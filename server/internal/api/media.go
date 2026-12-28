@@ -61,19 +61,31 @@ func (a *API) listMedia(w http.ResponseWriter, r *http.Request) {
 // unsupported image answers 400, an over-cap upload 413 — and stores
 // nothing; a stored upload answers 201 with the new item.
 func (a *API) uploadMedia(w http.ResponseWriter, r *http.Request) {
+	data, filename, ok := readUpload(w, r)
+	if !ok {
+		return
+	}
+
+	item, err := a.services.MediaService.Insert(uploadName(filename), data)
+	if err != nil {
+		writeUploadInsertError(w, err)
+
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, a.newMediaItem(item))
+}
+
+// readUpload parses the multipart body and returns the image bytes and
+// the client-supplied filename. When the upload is refused it writes
+// the error response and returns false.
+func readUpload(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxMediaUploadBytes+multipartUploadSlack)
 
 	if err := r.ParseMultipartForm(multipartUploadMemory); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeMediaTooLarge(w)
+		writeMultipartError(w, err)
 
-			return
-		}
-
-		writeError(w, http.StatusBadRequest, "upload must be a multipart image upload")
-
-		return
+		return nil, "", false
 	}
 	defer r.MultipartForm.RemoveAll()
 
@@ -81,7 +93,7 @@ func (a *API) uploadMedia(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusBadRequest, `upload must carry the image in a "file" field`)
 
-		return
+		return nil, "", false
 	}
 	defer file.Close()
 
@@ -89,29 +101,41 @@ func (a *API) uploadMedia(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("reading uploaded image: %v", err))
 
-		return
+		return nil, "", false
 	}
 
 	if int64(len(data)) > maxMediaUploadBytes {
 		writeMediaTooLarge(w)
 
+		return nil, "", false
+	}
+
+	return data, header.Filename, true
+}
+
+// writeMultipartError answers a multipart parsing failure: an over-cap
+// body answers 413, anything else 400.
+func writeMultipartError(w http.ResponseWriter, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writeMediaTooLarge(w)
+
 		return
 	}
 
-	item, err := a.services.MediaService.Insert(uploadName(header.Filename), data)
-	if err != nil {
-		if errors.Is(err, media.ErrUnsupported) {
-			writeError(w, http.StatusBadRequest, "unsupported image: only JPEG and PNG images are stored")
+	writeError(w, http.StatusBadRequest, "upload must be a multipart image upload")
+}
 
-			return
-		}
-
-		writeInternalError(w, err)
+// writeUploadInsertError answers a refused insert: an unsupported image
+// answers 400, anything else is an internal error.
+func writeUploadInsertError(w http.ResponseWriter, err error) {
+	if errors.Is(err, media.ErrUnsupported) {
+		writeError(w, http.StatusBadRequest, "unsupported image: only JPEG and PNG images are stored")
 
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, a.newMediaItem(item))
+	writeInternalError(w, err)
 }
 
 // deleteMedia removes an unreferenced library item and its files,
