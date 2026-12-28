@@ -79,35 +79,46 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-func (t *Timetable) encodeStops(w *writeCounter) error {
-	numbers := sortedKeys(t.stopIDs)
+// writeCounted writes a uint32 entry count followed by the map's
+// entries in sorted key order, each written by writeOne — the mirror
+// of readCounted on the decode side.
+func writeCounted[V any](w *writeCounter, m map[string]V, writeOne func(*writeCounter, string, V) error) error {
+	keys := sortedKeys(m)
 
-	if err := w.uint32(uint32(len(numbers))); err != nil {
+	if err := w.uint32(uint32(len(keys))); err != nil {
 		return err
 	}
 
-	for _, stopNumber := range numbers {
-		stopID := t.stopIDs[stopNumber]
-		place := t.stopPlaces[stopID]
-
-		if err := w.string(stopNumber); err != nil {
-			return err
-		}
-
-		if err := w.string(stopID); err != nil {
-			return err
-		}
-
-		if err := w.float64(place.Lat); err != nil {
-			return err
-		}
-
-		if err := w.float64(place.Lon); err != nil {
+	for _, key := range keys {
+		if err := writeOne(w, key, m[key]); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func (t *Timetable) encodeStops(w *writeCounter) error {
+	return writeCounted(w, t.stopIDs, t.encodeStop)
+}
+
+// encodeStop writes one stop: number, ID, and position.
+func (t *Timetable) encodeStop(w *writeCounter, stopNumber, stopID string) error {
+	place := t.stopPlaces[stopID]
+
+	if err := w.string(stopNumber); err != nil {
+		return err
+	}
+
+	if err := w.string(stopID); err != nil {
+		return err
+	}
+
+	if err := w.float64(place.Lat); err != nil {
+		return err
+	}
+
+	return w.float64(place.Lon)
 }
 
 func (t *Timetable) encodeTrips(w *writeCounter) error {
@@ -237,19 +248,7 @@ func (t *Timetable) encodeCalendars(w *writeCounter) error {
 // encodeServiceCalendars writes the service calendar table: count,
 // then per service the ID, start and end dates, and weekday flags.
 func (t *Timetable) encodeServiceCalendars(w *writeCounter) error {
-	serviceIDs := sortedKeys(t.calendars)
-
-	if err := w.uint32(uint32(len(serviceIDs))); err != nil {
-		return err
-	}
-
-	for _, serviceID := range serviceIDs {
-		if err := encodeServiceCalendar(w, serviceID, t.calendars[serviceID]); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return writeCounted(w, t.calendars, encodeServiceCalendar)
 }
 
 // encodeServiceCalendar writes one calendar: service ID, start and
@@ -288,29 +287,17 @@ func encodeWeekdays(w *writeCounter, weekdays [7]bool) error {
 
 // encodeCalendarExceptions writes the per-service exception dates.
 func (t *Timetable) encodeCalendarExceptions(w *writeCounter) error {
-	serviceIDs := sortedKeys(t.exceptions)
-
-	if err := w.uint32(uint32(len(serviceIDs))); err != nil {
-		return err
-	}
-
-	for _, serviceID := range serviceIDs {
-		if err := t.encodeServiceExceptions(w, serviceID); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return writeCounted(w, t.exceptions, encodeServiceExceptions)
 }
 
 // encodeServiceExceptions writes one service's exceptions: the
 // service ID, the date count, and each date key with its type.
-func (t *Timetable) encodeServiceExceptions(w *writeCounter, serviceID string) error {
+func encodeServiceExceptions(w *writeCounter, serviceID string, exceptions map[string]int) error {
 	if err := w.string(serviceID); err != nil {
 		return err
 	}
 
-	dateKeys := sortedKeys(t.exceptions[serviceID])
+	dateKeys := sortedKeys(exceptions)
 
 	if err := w.uint32(uint32(len(dateKeys))); err != nil {
 		return err
@@ -321,7 +308,7 @@ func (t *Timetable) encodeServiceExceptions(w *writeCounter, serviceID string) e
 			return err
 		}
 
-		if err := w.uint8(byte(t.exceptions[serviceID][dateKey])); err != nil {
+		if err := w.uint8(byte(exceptions[dateKey])); err != nil {
 			return err
 		}
 	}
@@ -330,19 +317,9 @@ func (t *Timetable) encodeServiceExceptions(w *writeCounter, serviceID string) e
 }
 
 func (t *Timetable) encodeFocusTrips(w *writeCounter) error {
-	tripIDs := sortedKeys(t.focusTrips)
-
-	if err := w.uint32(uint32(len(tripIDs))); err != nil {
-		return err
-	}
-
-	for _, tripID := range tripIDs {
-		if err := encodeFocusTrip(w, t.focusTrips[tripID]); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return writeCounted(w, t.focusTrips, func(w *writeCounter, _ string, trip *focusTrip) error {
+		return encodeFocusTrip(w, trip)
+	})
 }
 
 // encodeFocusTrip writes one focus trip by running each step in the
