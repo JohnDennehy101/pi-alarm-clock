@@ -627,47 +627,73 @@ func applyStepOverrides(name string, step *TimelineStep, settings viewSettingsFi
 		return err
 	}
 
-	if strings.TrimSpace(settings.Kind) != "" {
-		kind, err := parseStepKind(settings.Kind, name)
-		if err != nil {
-			return err
-		}
-
-		if kind == StepKindVideo && step.Kind == StepKindFrames {
-			step.Refresh = 0
-		}
-
-		if kind == StepKindFrames && step.Kind == StepKindVideo {
-			if strings.TrimSpace(settings.Refresh) == "" {
-				return fmt.Errorf(
-					"view %s: switching kind video to frames requires a refresh",
-					name,
-				)
-			}
-
-			step.Refresh = timelineRefreshFloor
-		}
-
-		step.Kind = kind
+	if err := applyKindOverride(name, step, settings); err != nil {
+		return err
 	}
 
-	if step.Kind == StepKindVideo {
-		if strings.TrimSpace(settings.Refresh) != "" {
-			return fmt.Errorf("view %s: kind video cannot set a refresh", name)
-		}
+	return applyKindSettings(name, step, settings)
+}
 
+// applyKindOverride applies a requested kind change, adjusting the
+// refresh for the transition: frames to video clears it, while video
+// to frames requires one and starts at the floor.
+func applyKindOverride(name string, step *TimelineStep, settings viewSettingsFile) error {
+	if strings.TrimSpace(settings.Kind) == "" {
+		return nil
+	}
+
+	kind, err := parseStepKind(settings.Kind, name)
+	if err != nil {
+		return err
+	}
+
+	if kind == StepKindVideo && step.Kind == StepKindFrames {
 		step.Refresh = 0
+	}
 
-		if step.Duration > timelineMaxVideoDuration {
+	if kind == StepKindFrames && step.Kind == StepKindVideo {
+		if strings.TrimSpace(settings.Refresh) == "" {
 			return fmt.Errorf(
-				"view %s: duration %s exceeds the video clip maximum %s",
+				"view %s: switching kind video to frames requires a refresh",
 				name,
-				step.Duration,
-				timelineMaxVideoDuration,
 			)
 		}
-	} else if err := applyRefreshOverride(name, step, settings.Refresh); err != nil {
-		return err
+
+		step.Refresh = timelineRefreshFloor
+	}
+
+	step.Kind = kind
+
+	return nil
+}
+
+// applyKindSettings applies the settings that depend on the step's
+// (possibly changed) kind: video steps refuse a refresh and cap their
+// duration; frames steps take the refresh override.
+func applyKindSettings(name string, step *TimelineStep, settings viewSettingsFile) error {
+	if step.Kind == StepKindVideo {
+		return applyVideoSettings(name, step, settings)
+	}
+
+	return applyRefreshOverride(name, step, settings.Refresh)
+}
+
+// applyVideoSettings enforces the video step rules: no refresh, and a
+// duration within the clip maximum.
+func applyVideoSettings(name string, step *TimelineStep, settings viewSettingsFile) error {
+	if strings.TrimSpace(settings.Refresh) != "" {
+		return fmt.Errorf("view %s: kind video cannot set a refresh", name)
+	}
+
+	step.Refresh = 0
+
+	if step.Duration > timelineMaxVideoDuration {
+		return fmt.Errorf(
+			"view %s: duration %s exceeds the video clip maximum %s",
+			name,
+			step.Duration,
+			timelineMaxVideoDuration,
+		)
 	}
 
 	return nil
