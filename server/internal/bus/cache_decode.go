@@ -474,77 +474,118 @@ func assignDepartureSpans(
 }
 
 func readCalendars(cursor cacheCursor, timetable *Timetable) error {
+	if err := readServiceCalendars(cursor, timetable); err != nil {
+		return err
+	}
+
+	return readCalendarExceptions(cursor, timetable)
+}
+
+// readServiceCalendars decodes the service calendar table: service
+// ID, start and end dates, and the weekday flags.
+func readServiceCalendars(cursor cacheCursor, timetable *Timetable) error {
 	count, err := cursorUint32(cursor)
 	if err != nil {
 		return err
 	}
 
 	for i := uint32(0); i < count; i++ {
-		serviceID, err := readString(cursor)
+		serviceID, calendar, err := readServiceCalendar(cursor)
 		if err != nil {
 			return err
 		}
 
-		startUnix, err := cursorInt64(cursor)
-		if err != nil {
-			return err
-		}
-
-		endUnix, err := cursorInt64(cursor)
-		if err != nil {
-			return err
-		}
-
-		weekdaysBytes, err := cursor.next(7)
-		if err != nil {
-			return err
-		}
-
-		var weekdays [7]bool
-		for day, value := range weekdaysBytes {
-			weekdays[day] = value == 1
-		}
-
-		timetable.calendars[serviceID] = serviceCalendar{
-			StartDate: time.Unix(startUnix, 0),
-			EndDate:   time.Unix(endUnix, 0),
-			Weekdays:  weekdays,
-		}
+		timetable.calendars[serviceID] = calendar
 	}
 
-	exceptionCount, err := cursorUint32(cursor)
+	return nil
+}
+
+func readServiceCalendar(cursor cacheCursor) (string, serviceCalendar, error) {
+	serviceID, err := readString(cursor)
+	if err != nil {
+		return "", serviceCalendar{}, err
+	}
+
+	startUnix, err := cursorInt64(cursor)
+	if err != nil {
+		return "", serviceCalendar{}, err
+	}
+
+	endUnix, err := cursorInt64(cursor)
+	if err != nil {
+		return "", serviceCalendar{}, err
+	}
+
+	weekdays, err := readWeekdays(cursor)
+	if err != nil {
+		return "", serviceCalendar{}, err
+	}
+
+	return serviceID, serviceCalendar{
+		StartDate: time.Unix(startUnix, 0),
+		EndDate:   time.Unix(endUnix, 0),
+		Weekdays:  weekdays,
+	}, nil
+}
+
+func readWeekdays(cursor cacheCursor) ([7]bool, error) {
+	weekdaysBytes, err := cursor.next(7)
+	if err != nil {
+		return [7]bool{}, err
+	}
+
+	var weekdays [7]bool
+	for day, value := range weekdaysBytes {
+		weekdays[day] = value == 1
+	}
+
+	return weekdays, nil
+}
+
+// readCalendarExceptions decodes the per-service exception dates.
+func readCalendarExceptions(cursor cacheCursor, timetable *Timetable) error {
+	count, err := cursorUint32(cursor)
 	if err != nil {
 		return err
 	}
 
-	for i := uint32(0); i < exceptionCount; i++ {
-		serviceID, err := readString(cursor)
+	for i := uint32(0); i < count; i++ {
+		if err := readServiceExceptions(cursor, timetable); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func readServiceExceptions(cursor cacheCursor, timetable *Timetable) error {
+	serviceID, err := readString(cursor)
+	if err != nil {
+		return err
+	}
+
+	entryCount, err := cursorUint32(cursor)
+	if err != nil {
+		return err
+	}
+
+	if timetable.exceptions[serviceID] == nil {
+		timetable.exceptions[serviceID] = make(map[string]int)
+	}
+
+	for j := uint32(0); j < entryCount; j++ {
+		dateKey, err := readString(cursor)
 		if err != nil {
 			return err
 		}
 
-		entryCount, err := cursorUint32(cursor)
+		exceptionType, err := cursorUint8(cursor)
 		if err != nil {
 			return err
 		}
 
-		if timetable.exceptions[serviceID] == nil {
-			timetable.exceptions[serviceID] = make(map[string]int)
-		}
-
-		for j := uint32(0); j < entryCount; j++ {
-			dateKey, err := readString(cursor)
-			if err != nil {
-				return err
-			}
-
-			exceptionType, err := cursorUint8(cursor)
-			if err != nil {
-				return err
-			}
-
-			timetable.exceptions[serviceID][dateKey] = int(exceptionType)
-		}
+		timetable.exceptions[serviceID][dateKey] = int(exceptionType)
 	}
 
 	return nil
