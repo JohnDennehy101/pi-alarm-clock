@@ -1,0 +1,101 @@
+package bus
+
+import (
+	"bufio"
+	"encoding/binary"
+	"os"
+	"syscall"
+)
+
+func loadTimetableCache(
+	path string,
+	params cacheDecodeContext,
+) (*Timetable, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+
+	timetable, err := loadTimetableCacheMmap(file, info.Size(), params)
+	if err != nil {
+		return nil, err
+	}
+
+	if timetable != nil {
+		return timetable, nil
+	}
+
+	return loadTimetableCacheStream(file, params)
+}
+
+// loadTimetableCacheMmap attempts the mmap fast path. It returns a nil
+// timetable with a nil error when mapping is unavailable — an empty
+// file or a failed mmap — signalling the caller to fall back to the
+// streaming decode.
+func loadTimetableCacheMmap(
+	file *os.File,
+	size int64,
+	params cacheDecodeContext,
+) (*Timetable, error) {
+	if size == 0 {
+		return nil, nil
+	}
+
+	data, err := syscall.Mmap(
+		int(file.Fd()),
+		0,
+		int(size),
+		syscall.PROT_READ,
+		syscall.MAP_PRIVATE,
+	)
+	if err != nil {
+		return nil, nil
+	}
+
+	timetable, decodeErr := decodeCacheBytes(data, params)
+	if decodeErr != nil {
+		_ = syscall.Munmap(data)
+
+		return nil, decodeErr
+	}
+
+	timetable.cacheMmap = data
+
+	return timetable, nil
+}
+
+// loadTimetableCacheStream decodes the cache through a buffered reader,
+// the fallback when the file cannot be memory-mapped.
+func loadTimetableCacheStream(
+	file *os.File,
+	params cacheDecodeContext,
+) (*Timetable, error) {
+	counter := &readCounter{r: bufio.NewReaderSize(file, 1<<20)}
+
+	timetable, err := decodeCache(counter, params, func(rows int) ([]stopDeparture, error) {
+		entries := make([]stopDeparture, rows)
+
+		if err := binary.Read(counter.r, binary.LittleEndian, &entries); err != nil {
+			return nil, err
+		}
+
+		counter.n += int64(rows) * 8
+
+		return entries, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if err := counter.ensureDrained(); err != nil {
+		return nil, err
+	}
+
+	return timetable, nil
+}
