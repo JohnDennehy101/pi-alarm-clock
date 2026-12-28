@@ -34,7 +34,7 @@ func loadBusTimetable(
 	}
 
 	timetable, err := bus.OpenTimetable(
-		datasetPath,
+		string(datasetPath),
 		filepath.Join(dataDir, "bus", "timetable.cache"),
 		location,
 		focusStopNumber,

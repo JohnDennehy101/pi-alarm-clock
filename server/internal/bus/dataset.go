@@ -18,6 +18,9 @@ const (
 	datasetMaxAge = 7 * 24 * time.Hour
 )
 
+// DatasetPath is the filesystem path of the GTFS dataset archive.
+type DatasetPath string
+
 type DatasetManager struct {
 	dataDir string
 	client  *http.Client
@@ -32,12 +35,12 @@ func NewDatasetManager(dataDir string) *DatasetManager {
 	}
 }
 
-func (m *DatasetManager) Ensure(ctx context.Context) (string, error) {
+func (m *DatasetManager) Ensure(ctx context.Context) (DatasetPath, error) {
 	if err := os.MkdirAll(m.dataDir, 0755); err != nil {
 		return "", fmt.Errorf("create bus data directory: %w", err)
 	}
 
-	datasetPath := filepath.Join(m.dataDir, datasetName)
+	datasetPath := DatasetPath(filepath.Join(m.dataDir, datasetName))
 
 	if m.isUpToDate(datasetPath) {
 		return datasetPath, nil
@@ -57,8 +60,8 @@ func (m *DatasetManager) Ensure(ctx context.Context) (string, error) {
 	return datasetPath, nil
 }
 
-func (m *DatasetManager) isUpToDate(datasetPath string) bool {
-	info, err := os.Stat(datasetPath)
+func (m *DatasetManager) isUpToDate(datasetPath DatasetPath) bool {
+	info, err := os.Stat(string(datasetPath))
 	if err != nil {
 		return false
 	}
@@ -73,7 +76,7 @@ func (m *DatasetManager) isUpToDate(datasetPath string) bool {
 
 func (m *DatasetManager) download(
 	ctx context.Context,
-	destination string,
+	destination DatasetPath,
 ) error {
 	body, err := m.fetchDataset(ctx)
 	if err != nil {
@@ -85,7 +88,7 @@ func (m *DatasetManager) download(
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tempPath)
+	defer os.Remove(string(tempPath))
 
 	return installDataset(tempPath, destination)
 }
@@ -123,23 +126,23 @@ func (m *DatasetManager) fetchDataset(ctx context.Context) (io.ReadCloser, error
 // saveToTempFile streams the dataset into a temporary file in the
 // data directory and returns its path. The caller removes the file
 // after a successful save; this function removes it on failure.
-func (m *DatasetManager) saveToTempFile(body io.Reader) (string, error) {
+func (m *DatasetManager) saveToTempFile(body io.Reader) (DatasetPath, error) {
 	tempFile, err := os.CreateTemp(m.dataDir, "gtfs-*.zip")
 	if err != nil {
 		return "", fmt.Errorf("create temporary GTFS file: %w", err)
 	}
 
-	tempPath := tempFile.Name()
+	tempPath := DatasetPath(tempFile.Name())
 
 	if _, err := io.Copy(tempFile, body); err != nil {
 		tempFile.Close()
-		os.Remove(tempPath)
+		os.Remove(string(tempPath))
 
 		return "", fmt.Errorf("save GTFS dataset: %w", err)
 	}
 
 	if err := tempFile.Close(); err != nil {
-		os.Remove(tempPath)
+		os.Remove(string(tempPath))
 
 		return "", fmt.Errorf("close GTFS dataset: %w", err)
 	}
@@ -149,20 +152,20 @@ func (m *DatasetManager) saveToTempFile(body io.Reader) (string, error) {
 
 // installDataset validates the downloaded archive and replaces the
 // destination with it.
-func installDataset(tempPath, destination string) error {
+func installDataset(tempPath, destination DatasetPath) error {
 	if err := validateDataset(tempPath); err != nil {
 		return fmt.Errorf("validate downloaded GTFS dataset: %w", err)
 	}
 
-	if err := os.Rename(tempPath, destination); err != nil {
+	if err := os.Rename(string(tempPath), string(destination)); err != nil {
 		return fmt.Errorf("replace GTFS dataset: %w", err)
 	}
 
 	return nil
 }
 
-func validateDataset(filename string) error {
-	reader, err := zip.OpenReader(filename)
+func validateDataset(filename DatasetPath) error {
+	reader, err := zip.OpenReader(string(filename))
 	if err != nil {
 		return fmt.Errorf("open GTFS archive: %w", err)
 	}
