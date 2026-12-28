@@ -3,7 +3,6 @@ package bus
 import (
 	"bufio"
 	"encoding/binary"
-	"errors"
 	"io"
 	"os"
 	"syscall"
@@ -28,32 +27,64 @@ func loadTimetableCache(
 		return nil, err
 	}
 
-	if info.Size() > 0 {
-		data, mapErr := syscall.Mmap(
-			int(file.Fd()),
-			0,
-			int(info.Size()),
-			syscall.PROT_READ,
-			syscall.MAP_PRIVATE,
-		)
-		if mapErr == nil {
-			timetable, decodeErr := decodeCacheBytes(data, gtfsSum, location, focusStopNumbers)
-			if decodeErr == nil {
-				timetable.cacheMmap = data
-
-				return timetable, nil
-			}
-
-			_ = syscall.Munmap(data)
-
-			if errors.Is(decodeErr, ErrCacheInvalid) {
-				return nil, decodeErr
-			}
-
-			return nil, decodeErr
-		}
+	timetable, err := loadTimetableCacheMmap(file, info.Size(), gtfsSum, location, focusStopNumbers)
+	if err != nil {
+		return nil, err
 	}
 
+	if timetable != nil {
+		return timetable, nil
+	}
+
+	return loadTimetableCacheStream(file, gtfsSum, location, focusStopNumbers)
+}
+
+// loadTimetableCacheMmap attempts the mmap fast path. It returns a nil
+// timetable with a nil error when mapping is unavailable — an empty
+// file or a failed mmap — signalling the caller to fall back to the
+// streaming decode.
+func loadTimetableCacheMmap(
+	file *os.File,
+	size int64,
+	gtfsSum [32]byte,
+	location *time.Location,
+	focusStopNumbers []string,
+) (*Timetable, error) {
+	if size == 0 {
+		return nil, nil
+	}
+
+	data, err := syscall.Mmap(
+		int(file.Fd()),
+		0,
+		int(size),
+		syscall.PROT_READ,
+		syscall.MAP_PRIVATE,
+	)
+	if err != nil {
+		return nil, nil
+	}
+
+	timetable, decodeErr := decodeCacheBytes(data, gtfsSum, location, focusStopNumbers)
+	if decodeErr != nil {
+		_ = syscall.Munmap(data)
+
+		return nil, decodeErr
+	}
+
+	timetable.cacheMmap = data
+
+	return timetable, nil
+}
+
+// loadTimetableCacheStream decodes the cache through a buffered reader,
+// the fallback when the file cannot be memory-mapped.
+func loadTimetableCacheStream(
+	file *os.File,
+	gtfsSum [32]byte,
+	location *time.Location,
+	focusStopNumbers []string,
+) (*Timetable, error) {
 	counter := &readCounter{r: bufio.NewReaderSize(file, 1<<20)}
 
 	timetable, err := decodeCache(counter, gtfsSum, location, focusStopNumbers, func(rows int) ([]stopDeparture, error) {
