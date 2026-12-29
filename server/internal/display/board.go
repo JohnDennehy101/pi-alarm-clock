@@ -431,9 +431,26 @@ func (r *BoardRenderer) drawHourly(
 	now time.Time,
 	forecast *weather.Forecast,
 ) {
+	upcoming := upcomingHours(now, forecast.Hourly)
+	if len(upcoming) == 0 {
+		return
+	}
+
+	columnWidth := float64(BoardWidth-120) / float64(len(upcoming))
+
+	for i, hour := range upcoming {
+		x := 60 + columnWidth*float64(i) + columnWidth/2
+
+		r.drawHourlyColumn(dc, hour, x, i == 0)
+	}
+}
+
+// upcomingHours returns the forecast hours from now onward, capped at
+// the hourly slot count.
+func upcomingHours(now time.Time, hourly []weather.Conditions) []weather.Conditions {
 	upcoming := make([]weather.Conditions, 0, hourlySlots)
 
-	for _, hour := range forecast.Hourly {
+	for _, hour := range hourly {
 		if hour.Time.Before(now.Truncate(time.Hour)) {
 			continue
 		}
@@ -445,54 +462,50 @@ func (r *BoardRenderer) drawHourly(
 		}
 	}
 
-	if len(upcoming) == 0 {
-		return
+	return upcoming
+}
+
+// drawHourlyColumn renders one hour column: its label (the first column
+// reads "Now"), icon, temperature, and precipitation when present.
+func (r *BoardRenderer) drawHourlyColumn(dc *gg.Context, hour weather.Conditions, x float64, first bool) {
+	label := hour.Time.Format("3pm")
+	if first {
+		label = "Now"
 	}
 
-	columnWidth := float64(BoardWidth-120) / float64(len(upcoming))
+	dc.SetFontFace(r.face(34))
+	dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
+	dc.DrawStringAnchored(label, x, 544, 0.5, 0.5)
 
-	for i, hour := range upcoming {
-		x := 60 + columnWidth*float64(i) + columnWidth/2
+	drawWeatherIcon(
+		dc,
+		hour.Code,
+		x,
+		600,
+		40,
+		isNightHour(hour.Time.Hour()),
+	)
 
-		label := hour.Time.Format("3pm")
-		if i == 0 {
-			label = "Now"
-		}
+	dc.SetFontFace(r.face(44))
+	dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
+	dc.DrawStringAnchored(
+		fmt.Sprintf("%.0f°", hour.Temperature),
+		x,
+		652,
+		0.5,
+		0.5,
+	)
 
-		dc.SetFontFace(r.face(34))
-		dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
-		dc.DrawStringAnchored(label, x, 544, 0.5, 0.5)
-
-		drawWeatherIcon(
-			dc,
-			hour.Code,
-			x,
-			600,
-			40,
-			isNightHour(hour.Time.Hour()),
-		)
-
-		dc.SetFontFace(r.face(44))
-		dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
+	if hour.Precipitation > 0 {
+		dc.SetFontFace(r.face(28))
+		dc.SetColor(color.RGBA{R: 96, G: 165, B: 250, A: 255})
 		dc.DrawStringAnchored(
-			fmt.Sprintf("%.0f°", hour.Temperature),
+			fmt.Sprintf("%d%%", hour.Precipitation),
 			x,
-			652,
+			694,
 			0.5,
 			0.5,
 		)
-
-		if hour.Precipitation > 0 {
-			dc.SetFontFace(r.face(28))
-			dc.SetColor(color.RGBA{R: 96, G: 165, B: 250, A: 255})
-			dc.DrawStringAnchored(
-				fmt.Sprintf("%d%%", hour.Precipitation),
-				x,
-				694,
-				0.5,
-				0.5,
-			)
-		}
 	}
 }
 
