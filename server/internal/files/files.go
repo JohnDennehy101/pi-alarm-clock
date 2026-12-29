@@ -1,6 +1,6 @@
-// Package fsutil provides focused file-system utilities shared across
+// Package files provides focused file-system utilities shared across
 // infrastructure adapters.
-package fsutil
+package files
 
 import "os"
 

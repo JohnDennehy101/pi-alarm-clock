@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/fsutil"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/files"
 	"gopkg.in/yaml.v3"
 )
 
@@ -558,5 +558,5 @@ func writeThumbnail(img image.Image, target string) error {
 		return fmt.Errorf("encoding thumbnail %s: %w", target, err)
 	}
 
-	return fsutil.WriteFileAtomic(target, buf.Bytes(), 0o644)
+	return files.WriteFileAtomic(target, buf.Bytes(), 0o644)
 }
