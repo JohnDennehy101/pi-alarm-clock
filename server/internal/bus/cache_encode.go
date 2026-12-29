@@ -92,7 +92,7 @@ func sortedKeys[K ~string, V any](m map[K]V) []K {
 func writeCounted[K ~string, V any](w *writeCounter, m map[K]V, writeOne func(*writeCounter, K, V) error) error {
 	keys := sortedKeys(m)
 
-	if err := w.uint32(uint32(len(keys))); err != nil {
+	if err := w.uint32(uint32(len(keys))); err != nil { // #nosec G115 -- collection size prefix; sizes are bounded by memory, far below the uint32 max
 		return err
 	}
 
@@ -129,7 +129,7 @@ func (t *Timetable) encodeStop(w *writeCounter, stopNumber StopNumber, stopID St
 }
 
 func (t *Timetable) encodeTrips(w *writeCounter) error {
-	if err := w.uint32(uint32(len(t.tripInfos))); err != nil {
+	if err := w.uint32(uint32(len(t.tripInfos))); err != nil { // #nosec G115 -- collection size prefix; sizes are bounded by memory, far below the uint32 max
 		return err
 	}
 
@@ -167,7 +167,7 @@ func (t *Timetable) encodeDepartures(w *writeCounter) error {
 // encodeDepartureSpanTable writes the span count and, per stop, the
 // stop ID, entry count, and byte offset into the rows array.
 func (t *Timetable) encodeDepartureSpanTable(w *writeCounter, stopIDs []StopID) error {
-	if err := w.uint32(uint32(len(stopIDs))); err != nil {
+	if err := w.uint32(uint32(len(stopIDs))); err != nil { // #nosec G115 -- collection size prefix; sizes are bounded by memory, far below the uint32 max
 		return err
 	}
 
@@ -180,7 +180,7 @@ func (t *Timetable) encodeDepartureSpanTable(w *writeCounter, stopIDs []StopID) 
 			return err
 		}
 
-		if err := w.uint32(uint32(entries)); err != nil {
+		if err := w.uint32(uint32(entries)); err != nil { // #nosec G115 -- collection size prefix; sizes are bounded by memory, far below the uint32 max
 			return err
 		}
 
@@ -206,7 +206,7 @@ func writeAlignmentPadding(w *writeCounter) error {
 // encodeDepartureRows writes the total row count followed by the
 // shared rows array: every stop's departures in stop ID order.
 func (t *Timetable) encodeDepartureRows(w *writeCounter, stopIDs []StopID) error {
-	if err := w.uint64(uint64(t.departureRowCount(stopIDs))); err != nil {
+	if err := w.uint64(uint64(t.departureRowCount(stopIDs))); err != nil { // #nosec G115 -- row count prefix; bounded by memory, far below the uint64 max
 		return err
 	}
 
@@ -306,7 +306,7 @@ func encodeServiceExceptions(w *writeCounter, serviceID ServiceID, exceptions ma
 
 	dateKeys := sortedKeys(exceptions)
 
-	if err := w.uint32(uint32(len(dateKeys))); err != nil {
+	if err := w.uint32(uint32(len(dateKeys))); err != nil { // #nosec G115 -- collection size prefix; sizes are bounded by memory, far below the uint32 max
 		return err
 	}
 
@@ -315,7 +315,7 @@ func encodeServiceExceptions(w *writeCounter, serviceID ServiceID, exceptions ma
 			return err
 		}
 
-		if err := w.uint8(byte(exceptions[dateKey])); err != nil {
+		if err := w.uint8(byte(exceptions[dateKey])); err != nil { // #nosec G115 -- GTFS exception_type enum values (1 or 2)
 			return err
 		}
 	}
@@ -369,11 +369,11 @@ func encodeFocusTripFields(w *writeCounter, trip *focusTrip) error {
 }
 
 func encodeFocusTripIndex(w *writeCounter, trip *focusTrip) error {
-	return w.int32(int32(trip.focusIndex))
+	return w.int32(int32(trip.focusIndex)) // #nosec G115 -- focus index bounded by the trip count
 }
 
 func encodeFocusTripStops(w *writeCounter, trip *focusTrip) error {
-	if err := w.uint32(uint32(len(trip.Stops))); err != nil {
+	if err := w.uint32(uint32(len(trip.Stops))); err != nil { // #nosec G115 -- collection size prefix; sizes are bounded by memory, far below the uint32 max
 		return err
 	}
 
@@ -395,7 +395,7 @@ func encodeFocusTripStop(w *writeCounter, stop focusTripStop) error {
 		return err
 	}
 
-	if err := w.int32(int32(stop.Sequence)); err != nil {
+	if err := w.int32(int32(stop.Sequence)); err != nil { // #nosec G115 -- GTFS stop_sequence, a small positive integer
 		return err
 	}
 
@@ -403,7 +403,7 @@ func encodeFocusTripStop(w *writeCounter, stop focusTripStop) error {
 }
 
 func encodeFocusTripShape(w *writeCounter, trip *focusTrip) error {
-	if err := w.uint32(uint32(len(trip.Shape))); err != nil {
+	if err := w.uint32(uint32(len(trip.Shape))); err != nil { // #nosec G115 -- collection size prefix; sizes are bounded by memory, far below the uint32 max
 		return err
 	}
 
@@ -425,7 +425,7 @@ func encodeShapePoint(w *writeCounter, point shapePoint) error {
 }
 
 func encodeFocusTripDistances(w *writeCounter, trip *focusTrip) error {
-	if err := w.uint32(uint32(len(trip.shapeAtStop))); err != nil {
+	if err := w.uint32(uint32(len(trip.shapeAtStop))); err != nil { // #nosec G115 -- collection size prefix; sizes are bounded by memory, far below the uint32 max
 		return err
 	}
 
@@ -494,11 +494,11 @@ func (c *writeCounter) uint64(value uint64) error {
 }
 
 func (c *writeCounter) int32(value int32) error {
-	return c.uint32(uint32(value))
+	return c.uint32(uint32(value)) // #nosec G115 -- deliberate bit-pattern reinterpretation in the cache codec
 }
 
 func (c *writeCounter) int64(value int64) error {
-	return c.uint64(uint64(value))
+	return c.uint64(uint64(value)) // #nosec G115 -- deliberate bit-pattern reinterpretation in the cache codec
 }
 
 func (c *writeCounter) float64(value float64) error {
@@ -510,7 +510,7 @@ func (c *writeCounter) string(value string) error {
 		return ErrCacheInvalid
 	}
 
-	if err := c.uint32(uint32(len(value))); err != nil {
+	if err := c.uint32(uint32(len(value))); err != nil { // #nosec G115 -- collection size prefix; sizes are bounded by memory, far below the uint32 max
 		return err
 	}
 
@@ -520,7 +520,7 @@ func (c *writeCounter) string(value string) error {
 }
 
 func (c *writeCounter) stringSlice(values []string) error {
-	if err := c.uint32(uint32(len(values))); err != nil {
+	if err := c.uint32(uint32(len(values))); err != nil { // #nosec G115 -- collection size prefix; sizes are bounded by memory, far below the uint32 max
 		return err
 	}
 

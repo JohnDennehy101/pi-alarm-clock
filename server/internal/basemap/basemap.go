@@ -184,11 +184,11 @@ func staleDiskFallback(path string, fetchErr error) ([]byte, error) {
 // reports whether the write completed, which is also when the entry is
 // worth caching in memory.
 func (p *MapboxProvider) storeDiskCache(path string, data []byte) bool {
-	if err := os.MkdirAll(p.cacheDir, 0o755); err != nil {
+	if err := os.MkdirAll(p.cacheDir, 0o750); err != nil {
 		return false
 	}
 
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := os.WriteFile(path, data, 0o600); err != nil {
 		return false
 	}
 

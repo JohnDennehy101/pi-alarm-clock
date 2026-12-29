@@ -637,11 +637,11 @@ func (b *BoardService) persistCatalog(catalog *TimelineCatalog) error {
 	}
 
 	dir := filepath.Dir(b.timelinePath)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("creating board timeline directory: %w", err)
 	}
 
-	if err := files.WriteFileAtomic(b.timelinePath, data, 0o644); err != nil {
+	if err := files.WriteFileAtomic(b.timelinePath, data, 0o600); err != nil {
 		return fmt.Errorf("writing board timeline: %w", err)
 	}
 

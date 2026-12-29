@@ -43,7 +43,7 @@ func (ffmpegStoryboardEncoder) Encode(
 		return fmt.Errorf("storyboard clip is empty")
 	}
 
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 		return fmt.Errorf("creating video cache dir: %w", err)
 	}
 

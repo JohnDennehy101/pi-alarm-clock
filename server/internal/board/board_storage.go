@@ -13,11 +13,11 @@ import (
 const boardSessionsMaxAge = 24 * time.Hour
 
 func saveBoardImage(sessionDir string, name string, png []byte) error {
-	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+	if err := os.MkdirAll(sessionDir, 0o750); err != nil {
 		return fmt.Errorf("creating board session dir: %w", err)
 	}
 
-	if err := files.WriteFileAtomic(filepath.Join(sessionDir, name), png, 0o644); err != nil {
+	if err := files.WriteFileAtomic(filepath.Join(sessionDir, name), png, 0o600); err != nil {
 		return fmt.Errorf("saving board frame %s: %w", name, err)
 	}
 

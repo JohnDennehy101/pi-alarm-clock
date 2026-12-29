@@ -60,13 +60,13 @@ func cursorUint64(cursor cacheCursor) (uint64, error) {
 func cursorInt32(cursor cacheCursor) (int32, error) {
 	value, err := cursorUint32(cursor)
 
-	return int32(value), err
+	return int32(value), err // #nosec G115 -- two's-complement reinterpretation of the cache word; mirrors the encode side
 }
 
 func cursorInt64(cursor cacheCursor) (int64, error) {
 	value, err := cursorUint64(cursor)
 
-	return int64(value), err
+	return int64(value), err // #nosec G115 -- two's-complement reinterpretation of the cache word; mirrors the encode side
 }
 
 func cursorFloat64(cursor cacheCursor) (float64, error) {

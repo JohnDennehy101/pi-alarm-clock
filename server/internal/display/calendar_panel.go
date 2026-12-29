@@ -583,9 +583,9 @@ func fadeImage(img image.Image, alpha float64) image.Image {
 				x,
 				y,
 				color.RGBA{
-					R: uint8(r32 >> 8),
-					G: uint8(g32 >> 8),
-					B: uint8(b32 >> 8),
+					R: uint8(r32 >> 8), // #nosec G115 -- RGBA() returns 16-bit channels; shift yields 0-255
+					G: uint8(g32 >> 8), // #nosec G115 -- RGBA() returns 16-bit channels; shift yields 0-255
+					B: uint8(b32 >> 8), // #nosec G115 -- RGBA() returns 16-bit channels; shift yields 0-255
 					A: uint8(float64(a32>>8) * alpha),
 				},
 			)

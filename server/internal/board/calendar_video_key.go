@@ -89,7 +89,8 @@ func (b *BoardService) videoCacheKey(
 	)
 
 	hash := fnv.New64a()
-	hash.Write([]byte(summary))
+	// fnv.Hash.Write always returns a nil error.
+	_, _ = hash.Write([]byte(summary))
 
 	key := fmt.Sprintf(
 		"%s-%s-%s",

@@ -210,19 +210,19 @@ func encodeMediaImages(name string, img image.Image) ([]byte, []byte, error) {
 // storeMediaFiles writes the item's original and thumbnail under the
 // media directory, removing the original when the thumbnail write fails.
 func (r *MediaRepository) storeMediaFiles(item MediaItem, original, thumb []byte) error {
-	if err := os.MkdirAll(r.mediaDir, 0o755); err != nil {
+	if err := os.MkdirAll(r.mediaDir, 0o750); err != nil {
 		return fmt.Errorf("creating media dir: %w", err)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(item.ThumbPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(item.ThumbPath), 0o750); err != nil {
 		return fmt.Errorf("creating thumbnail dir: %w", err)
 	}
 
-	if err := files.WriteFileAtomic(item.FilePath, original, 0o644); err != nil {
+	if err := files.WriteFileAtomic(item.FilePath, original, 0o600); err != nil {
 		return fmt.Errorf("storing media image %q: %w", item.Name, err)
 	}
 
-	if err := files.WriteFileAtomic(item.ThumbPath, thumb, 0o644); err != nil {
+	if err := files.WriteFileAtomic(item.ThumbPath, thumb, 0o600); err != nil {
 		_ = os.Remove(item.FilePath)
 
 		return fmt.Errorf("storing thumbnail for media image %q: %w", item.Name, err)

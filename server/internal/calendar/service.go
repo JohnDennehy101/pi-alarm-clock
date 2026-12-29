@@ -301,7 +301,7 @@ func drawFromPool(cal Calendar, date CalendarDate, resolution DayResolution) *da
 
 	// Modulo in uint64 space: the hash of a calendar ID and date can
 	// exceed the signed int range.
-	chosen := available[int(sumHash(string(cal.ID)+string(date))%uint64(len(available)))]
+	chosen := available[int(sumHash(string(cal.ID)+string(date))%uint64(len(available)))] // #nosec G115 -- modulo in uint64 space bounds the result below len(available)
 
 	return &dayChoice{mediaID: chosen, drawn: true}
 }
@@ -496,6 +496,9 @@ func (s *Service) RandomAssignments(calendarID CalendarID) (map[CalendarDate]Med
 	shuffled := make([]MediaID, len(pool))
 	copy(shuffled, pool)
 
+	// #nosec G404 -- the PCG is seeded from crypto/rand on every call
+	// (see the rand.Read above); the shuffle itself needs no crypto
+	// strength.
 	rng := mathrand.New(mathrand.NewPCG(0, seedUint64(seed)))
 	rng.Shuffle(len(shuffled), func(i, j int) {
 		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]

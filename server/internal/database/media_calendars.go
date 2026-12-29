@@ -278,7 +278,7 @@ func importMediaFile(tx *sql.Tx, thumbDir, imageDir, name string) (string, error
 
 	thumbPath := filepath.Join(thumbDir, id+".jpg")
 
-	if err := os.MkdirAll(thumbDir, 0o755); err != nil {
+	if err := os.MkdirAll(thumbDir, 0o750); err != nil {
 		return "", fmt.Errorf("creating thumbnail dir: %w", err)
 	}
 
@@ -564,5 +564,5 @@ func writeThumbnail(img image.Image, target string) error {
 		return fmt.Errorf("encoding thumbnail %s: %w", target, err)
 	}
 
-	return files.WriteFileAtomic(target, buf.Bytes(), 0o644)
+	return files.WriteFileAtomic(target, buf.Bytes(), 0o600)
 }

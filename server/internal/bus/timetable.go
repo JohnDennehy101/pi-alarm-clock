@@ -352,8 +352,8 @@ func (t *Timetable) loadStopTimes(reader *zip.Reader) error {
 		t.departures[stopID] = append(
 			t.departures[stopID],
 			stopDeparture{
-				TripIndex: int32(tripIndex),
-				Seconds:   int32(departure / time.Second),
+				TripIndex: int32(tripIndex),               // #nosec G115 -- trip index bounded by the trip slice length
+				Seconds:   int32(departure / time.Second), // #nosec G115 -- seconds within the service day, far below the int32 max
 			},
 		)
 

@@ -281,7 +281,7 @@ func parseRealtimeStopTimeEvent(data []byte) (int64, error) {
 
 	err := walkProto(data, func(field protoField) error {
 		if field.number == 2 {
-			at = int64(field.varint)
+			at = int64(field.varint) // #nosec G115 -- GTFS-realtime timestamp in seconds since epoch, far below the int64 max
 		}
 
 		return nil

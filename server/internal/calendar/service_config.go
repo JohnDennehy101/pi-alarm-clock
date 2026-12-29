@@ -308,7 +308,7 @@ func parseHexColour(value string) (color.RGBA, error) {
 			return color.RGBA{}, err
 		}
 
-		return color.RGBA{R: uint8(r), G: uint8(g), B: uint8(b), A: 255}, nil
+		return color.RGBA{R: uint8(r), G: uint8(g), B: uint8(b), A: 255}, nil // #nosec G115 -- %02x scanning caps each channel at two hex digits (0-255)
 	}
 
 	r, g, b, a, err := scanRGBA(value)
@@ -316,7 +316,7 @@ func parseHexColour(value string) (color.RGBA, error) {
 		return color.RGBA{}, err
 	}
 
-	return color.RGBA{R: uint8(r), G: uint8(g), B: uint8(b), A: uint8(a)}, nil
+	return color.RGBA{R: uint8(r), G: uint8(g), B: uint8(b), A: uint8(a)}, nil // #nosec G115 -- %02x scanning caps each channel at two hex digits (0-255)
 }
 
 // validHexColourShape reports whether value has the shape of a hex

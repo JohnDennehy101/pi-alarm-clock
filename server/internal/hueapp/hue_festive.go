@@ -41,7 +41,9 @@ var festivePalette = []festiveColour{
 // festiveColourForDay picks the day's festive colour: one palette colour
 // per calendar date, deterministic across restarts and renders.
 func festiveColourForDay(day time.Time) festiveColour {
-	index := int(calendar.SumHash(day.Format("2006-01-02"))) % len(festivePalette)
+	// Modulo in uint64 space: the hash can exceed the signed int range,
+	// and a uint64 index needs no narrowing conversion.
+	index := calendar.SumHash(day.Format("2006-01-02")) % uint64(len(festivePalette))
 
 	return festivePalette[index]
 }

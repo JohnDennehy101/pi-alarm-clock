@@ -63,7 +63,7 @@ func (s *Service) normalisedImage(path string) (image.Image, error) {
 		return decodeImageFile(cached.path)
 	}
 
-	if err := os.MkdirAll(s.cacheDir, 0o755); err != nil {
+	if err := os.MkdirAll(s.cacheDir, 0o750); err != nil {
 		return nil, err
 	}
 

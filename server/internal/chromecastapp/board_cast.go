@@ -86,6 +86,9 @@ func (s *ChromecastService) CastBoard(
 		return client.Close()
 	}
 
+	// #nosec G118 -- the board cast deliberately detaches from the
+	// request context so the display window survives the API call
+	// returning.
 	go func() {
 		// A panic inside the cast client must never take down the API
 		// server; log and let the display end instead.

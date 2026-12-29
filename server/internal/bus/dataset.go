@@ -36,7 +36,7 @@ func NewDatasetManager(dataDir string) *DatasetManager {
 }
 
 func (m *DatasetManager) Ensure(ctx context.Context) (DatasetPath, error) {
-	if err := os.MkdirAll(m.dataDir, 0755); err != nil {
+	if err := os.MkdirAll(m.dataDir, 0750); err != nil {
 		return "", fmt.Errorf("create bus data directory: %w", err)
 	}
 

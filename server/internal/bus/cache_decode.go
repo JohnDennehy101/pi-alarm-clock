@@ -31,8 +31,10 @@ func decodeCacheBytes(
 			b := data[base : base+int64(rows)*8]
 			cursor.off += rows * 8
 
+			// #nosec G103 -- deliberate zero-copy view over the
+			// checksum-validated cache bytes.
 			return unsafe.Slice(
-				(*stopDeparture)(unsafe.Pointer(&b[0])),
+				(*stopDeparture)(unsafe.Pointer(&b[0])), // #nosec G103 -- same zero-copy view.
 				rows,
 			), nil
 		})
