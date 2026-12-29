@@ -323,13 +323,24 @@ func (s *HueService) connectedClient() (hueBridge, error) {
 	return client, nil
 }
 
-func (s *HueService) setLightPower(ctx context.Context, lightID string, on bool) error {
+// runLightCall resolves the connected client and runs one bridge
+// call through it, answering the connection error when Hue is not
+// connected. The call closure captures the caller's context.
+func (s *HueService) runLightCall(
+	call func(client hueBridge) error,
+) error {
 	client, err := s.connectedClient()
 	if err != nil {
 		return err
 	}
 
-	return client.SetLightPower(ctx, lightID, on)
+	return call(client)
+}
+
+func (s *HueService) setLightPower(ctx context.Context, lightID string, on bool) error {
+	return s.runLightCall(func(client hueBridge) error {
+		return client.SetLightPower(ctx, lightID, on)
+	})
 }
 
 func (s *HueService) setLightBrightness(
@@ -337,12 +348,9 @@ func (s *HueService) setLightBrightness(
 	lightID string,
 	brightness int,
 ) error {
-	client, err := s.connectedClient()
-	if err != nil {
-		return err
-	}
-
-	return client.SetLightBrightness(ctx, lightID, brightness)
+	return s.runLightCall(func(client hueBridge) error {
+		return client.SetLightBrightness(ctx, lightID, brightness)
+	})
 }
 
 func (s *HueService) setLightColourTemperature(
@@ -350,12 +358,9 @@ func (s *HueService) setLightColourTemperature(
 	lightID string,
 	temperature int,
 ) error {
-	client, err := s.connectedClient()
-	if err != nil {
-		return err
-	}
-
-	return client.SetLightColourTemperature(ctx, lightID, temperature)
+	return s.runLightCall(func(client hueBridge) error {
+		return client.SetLightColourTemperature(ctx, lightID, temperature)
+	})
 }
 
 func (s *HueService) setLightColourXY(
@@ -364,10 +369,7 @@ func (s *HueService) setLightColourXY(
 	point hue.ColourPoint,
 	brightness int,
 ) error {
-	client, err := s.connectedClient()
-	if err != nil {
-		return err
-	}
-
-	return client.SetLightColourXY(ctx, lightID, point, brightness)
+	return s.runLightCall(func(client hueBridge) error {
+		return client.SetLightColourXY(ctx, lightID, point, brightness)
+	})
 }
