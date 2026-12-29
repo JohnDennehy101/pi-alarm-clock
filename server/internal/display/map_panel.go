@@ -376,26 +376,27 @@ func (r mapRect) overlaps(other mapRect) bool {
 		r.y0 < other.y1 && r.y1 > other.y0
 }
 
+// pixelPoint is a projected screen position on the map panel.
+type pixelPoint struct {
+	x, y float64
+}
+
 // drawMapBusGhost draws the dashed trail from the previous position to
 // the current position, plus a faded circle at the previous position.
-func (r *BoardRenderer) drawMapBusGhost(
-	dc *gg.Context,
-	prevX, prevY, x, y float64,
-	ghostColor color.RGBA,
-) {
-	if x == prevX && y == prevY {
+func (r *BoardRenderer) drawMapBusGhost(dc *gg.Context, prev, cur pixelPoint, ghostColor color.RGBA) {
+	if cur.x == prev.x && cur.y == prev.y {
 		return
 	}
 
 	dc.SetColor(ghostColor)
 	dc.SetLineWidth(2)
 	dc.SetDash(6, 5)
-	dc.DrawLine(prevX, prevY, x, y)
+	dc.DrawLine(prev.x, prev.y, cur.x, cur.y)
 	dc.Stroke()
 	dc.SetDash()
 
 	dc.SetColor(ghostColor)
-	dc.DrawCircle(prevX, prevY, 7)
+	dc.DrawCircle(prev.x, prev.y, 7)
 	dc.Fill()
 }
 
@@ -545,7 +546,7 @@ func (r *BoardRenderer) drawMapBuses(
 		markerColor := status.statusColor()
 		ghostColor := withAlpha(markerColor, 90)
 
-		r.drawMapBusGhost(dc, prevX, prevY, x, y, ghostColor)
+		r.drawMapBusGhost(dc, pixelPoint{prevX, prevY}, pixelPoint{x, y}, ghostColor)
 
 		dc.SetColor(markerColor)
 		dc.DrawCircle(x, y, 5)
