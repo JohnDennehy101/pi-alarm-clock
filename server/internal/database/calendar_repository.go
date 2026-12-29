@@ -518,16 +518,10 @@ func (r *CalendarRepository) ReplaceAssignments(calendarID string, assignments m
 		return err
 	}
 
-	dates := make([]string, 0, len(assignments))
-	for date := range assignments {
-		normalized, err := normalizeCalendarDate("date", date)
-		if err != nil {
-			return err
-		}
-
-		dates = append(dates, normalized)
+	dates, err := normalizedAssignmentDates(assignments)
+	if err != nil {
+		return err
 	}
-	sort.Strings(dates)
 
 	tx, err := r.db.Begin()
 	if err != nil {
@@ -535,6 +529,43 @@ func (r *CalendarRepository) ReplaceAssignments(calendarID string, assignments m
 	}
 	defer tx.Rollback()
 
+	if err := replaceAssignmentRows(tx, calendarID, dates, assignments); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("committing calendar assignment replace: %w", err)
+	}
+
+	return nil
+}
+
+// normalizedAssignmentDates normalizes and sorts the assignment map's
+// dates, refusing a malformed one.
+func normalizedAssignmentDates(assignments map[string]string) ([]string, error) {
+	dates := make([]string, 0, len(assignments))
+	for date := range assignments {
+		normalized, err := normalizeCalendarDate("date", date)
+		if err != nil {
+			return nil, err
+		}
+
+		dates = append(dates, normalized)
+	}
+	sort.Strings(dates)
+
+	return dates, nil
+}
+
+// replaceAssignmentRows clears a calendar's assignments and inserts the
+// given dates back in order, looking each date's media ID up in the
+// original map by its normalized date.
+func replaceAssignmentRows(
+	tx *sql.Tx,
+	calendarID string,
+	dates []string,
+	assignments map[string]string,
+) error {
 	if _, err := tx.Exec(
 		`DELETE FROM calendar_assignments WHERE calendar_id = ?`,
 		calendarID,
@@ -549,10 +580,6 @@ func (r *CalendarRepository) ReplaceAssignments(calendarID string, assignments m
 		); err != nil {
 			return calendarWriteError(err, fmt.Sprintf("setting calendar assignment %s", date))
 		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("committing calendar assignment replace: %w", err)
 	}
 
 	return nil
