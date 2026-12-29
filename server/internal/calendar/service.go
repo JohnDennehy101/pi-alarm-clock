@@ -915,34 +915,52 @@ func (s *Service) themeFor(now time.Time) *display.CalendarTheme {
 	config := s.config
 	s.mu.Unlock()
 
-	if config != nil {
-		for name, entry := range config.Themes {
-			if !themeActive(entry.Active, now) {
-				continue
-			}
+	if name, entry, ok := activeThemeEntry(config, now); ok {
+		theme = s.applyThemeEntry(theme, name, entry)
+	}
 
-			if entry.Accent != "" {
-				if accent, err := parseHexColour(entry.Accent); err == nil {
-					theme.Accent = accent
-				} else {
-					log.Printf("Calendar: theme %q: %v", name, err)
-				}
-			}
+	return theme
+}
 
-			if entry.Style != "" {
-				if style, err := display.ParseCalendarThemeStyle(entry.Style); err == nil {
-					theme.Style = style
-				} else {
-					log.Printf("Calendar: theme %q: %v", name, err)
-				}
-			}
+// activeThemeEntry finds the first theme entry whose active range
+// contains now. Map iteration order decides between multiple active
+// entries, exactly as the inline scan did; a nil config yields none.
+func activeThemeEntry(config *file, now time.Time) (string, themeConfig, bool) {
+	if config == nil {
+		return "", themeConfig{}, false
+	}
 
-			if entry.Background != "" {
-				theme = s.withBackground(theme, entry.Background)
-			}
-
-			break
+	for name, entry := range config.Themes {
+		if themeActive(entry.Active, now) {
+			return name, entry, true
 		}
+	}
+
+	return "", themeConfig{}, false
+}
+
+// applyThemeEntry overlays one active theme entry onto the theme —
+// its accent, style, and background — logging and skipping any value
+// that fails to parse.
+func (s *Service) applyThemeEntry(theme *display.CalendarTheme, name string, entry themeConfig) *display.CalendarTheme {
+	if entry.Accent != "" {
+		if accent, err := parseHexColour(entry.Accent); err == nil {
+			theme.Accent = accent
+		} else {
+			log.Printf("Calendar: theme %q: %v", name, err)
+		}
+	}
+
+	if entry.Style != "" {
+		if style, err := display.ParseCalendarThemeStyle(entry.Style); err == nil {
+			theme.Style = style
+		} else {
+			log.Printf("Calendar: theme %q: %v", name, err)
+		}
+	}
+
+	if entry.Background != "" {
+		theme = s.withBackground(theme, entry.Background)
 	}
 
 	return theme
