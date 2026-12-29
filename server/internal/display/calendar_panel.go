@@ -446,7 +446,7 @@ func (r *BoardRenderer) drawCalendarDoorCell(dc *gg.Context, theme *CalendarThem
 	)
 
 	if cell.completed {
-		r.drawCrossMark(dc, cell.x, cell.y, cell.w, cell.h, theme.Accent)
+		r.drawCrossMark(dc, cell.drawRect, theme.Accent)
 	}
 }
 
@@ -512,22 +512,18 @@ func (r *BoardRenderer) drawCalendarMonth(
 		)
 
 		if completed {
-			r.drawCrossMark(dc, x, y, rowH*1.2, rowH-10, theme.Accent)
+			r.drawCrossMark(dc, drawRect{x: x, y: y, w: rowH * 1.2, h: rowH - 10}, theme.Accent)
 		}
 	}
 }
 
-func (r *BoardRenderer) drawCrossMark(
-	dc *gg.Context,
-	x, y, w, h float64,
-	accent color.RGBA,
-) {
+func (r *BoardRenderer) drawCrossMark(dc *gg.Context, rect drawRect, accent color.RGBA) {
 	inset := 18.0
 	dc.SetLineWidth(6)
 	dc.SetColor(accent)
 
-	dc.DrawLine(x+inset, y+inset, x+w-inset, y+h-inset)
-	dc.DrawLine(x+w-inset, y+inset, x+inset, y+h-inset)
+	dc.DrawLine(rect.x+inset, rect.y+inset, rect.x+rect.w-inset, rect.y+rect.h-inset)
+	dc.DrawLine(rect.x+rect.w-inset, rect.y+inset, rect.x+inset, rect.y+rect.h-inset)
 	dc.Stroke()
 }
 
