@@ -164,61 +164,89 @@ func (r *MediaRepository) Insert(name string, source []byte) (MediaItem, error) 
 		return MediaItem{}, fmt.Errorf("generating media id: %w", err)
 	}
 
+	original, thumb, err := encodeMediaImages(name, img)
+	if err != nil {
+		return MediaItem{}, err
+	}
+
+	item := MediaItem{
+		ID:           id,
+		Name:         name,
+		FilePath:     filepath.Join(r.mediaDir, id+".jpg"),
+		ThumbPath:    filepath.Join(r.mediaDir, "thumbs", id+".jpg"),
+		ByteSize:     int64(len(original)),
+		ReferencedBy: make([]string, 0),
+	}
+
+	if err := r.storeMediaFiles(item, original, thumb); err != nil {
+		return MediaItem{}, err
+	}
+
+	item.CreatedAt = time.Now().UTC()
+
+	if err := r.insertMediaRow(item); err != nil {
+		return MediaItem{}, err
+	}
+
+	return item, nil
+}
+
+// encodeMediaImages encodes the normalised board-canvas original and
+// the library thumbnail.
+func encodeMediaImages(name string, img image.Image) ([]byte, []byte, error) {
 	original, err := encodeMediaJPEG(img, display.BoardWidth, display.BoardHeight, storedMediaQuality)
 	if err != nil {
-		return MediaItem{}, fmt.Errorf("normalising media image %q: %w", name, err)
+		return nil, nil, fmt.Errorf("normalising media image %q: %w", name, err)
 	}
 
 	thumb, err := encodeMediaJPEG(img, thumbnailWidth, thumbnailHeight, thumbnailQuality)
 	if err != nil {
-		return MediaItem{}, fmt.Errorf("generating thumbnail for media image %q: %w", name, err)
+		return nil, nil, fmt.Errorf("generating thumbnail for media image %q: %w", name, err)
 	}
 
-	filePath := filepath.Join(r.mediaDir, id+".jpg")
-	thumbPath := filepath.Join(r.mediaDir, "thumbs", id+".jpg")
+	return original, thumb, nil
+}
 
-	thumbDir := filepath.Dir(thumbPath)
+// storeMediaFiles writes the item's original and thumbnail under the
+// media directory, removing the original when the thumbnail write fails.
+func (r *MediaRepository) storeMediaFiles(item MediaItem, original, thumb []byte) error {
 	if err := os.MkdirAll(r.mediaDir, 0o755); err != nil {
-		return MediaItem{}, fmt.Errorf("creating media dir: %w", err)
+		return fmt.Errorf("creating media dir: %w", err)
 	}
 
-	if err := os.MkdirAll(thumbDir, 0o755); err != nil {
-		return MediaItem{}, fmt.Errorf("creating thumbnail dir: %w", err)
+	if err := os.MkdirAll(filepath.Dir(item.ThumbPath), 0o755); err != nil {
+		return fmt.Errorf("creating thumbnail dir: %w", err)
 	}
 
-	if err := fsutil.WriteFileAtomic(filePath, original, 0o644); err != nil {
-		return MediaItem{}, fmt.Errorf("storing media image %q: %w", name, err)
+	if err := fsutil.WriteFileAtomic(item.FilePath, original, 0o644); err != nil {
+		return fmt.Errorf("storing media image %q: %w", item.Name, err)
 	}
 
-	if err := fsutil.WriteFileAtomic(thumbPath, thumb, 0o644); err != nil {
-		_ = os.Remove(filePath)
+	if err := fsutil.WriteFileAtomic(item.ThumbPath, thumb, 0o644); err != nil {
+		_ = os.Remove(item.FilePath)
 
-		return MediaItem{}, fmt.Errorf("storing thumbnail for media image %q: %w", name, err)
+		return fmt.Errorf("storing thumbnail for media image %q: %w", item.Name, err)
 	}
 
-	now := time.Now().UTC()
-	createdAt := now.Format(time.RFC3339Nano)
+	return nil
+}
 
+// insertMediaRow registers the item's row, removing its stored files
+// when the insert fails.
+func (r *MediaRepository) insertMediaRow(item MediaItem) error {
 	if _, err := r.db.Exec(
 		`INSERT INTO media_items (id, name, file_path, thumb_path, byte_size, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?)`,
-		id, name, filePath, thumbPath, int64(len(original)), createdAt,
+		item.ID, item.Name, item.FilePath, item.ThumbPath, item.ByteSize,
+		item.CreatedAt.Format(time.RFC3339Nano),
 	); err != nil {
-		_ = os.Remove(filePath)
-		_ = os.Remove(thumbPath)
+		_ = os.Remove(item.FilePath)
+		_ = os.Remove(item.ThumbPath)
 
-		return MediaItem{}, fmt.Errorf("inserting media item %q: %w", name, err)
+		return fmt.Errorf("inserting media item %q: %w", item.Name, err)
 	}
 
-	return MediaItem{
-		ID:           id,
-		Name:         name,
-		FilePath:     filePath,
-		ThumbPath:    thumbPath,
-		ByteSize:     int64(len(original)),
-		CreatedAt:    now,
-		ReferencedBy: make([]string, 0),
-	}, nil
+	return nil
 }
 
 // Delete removes a media item's row and its library files. The
