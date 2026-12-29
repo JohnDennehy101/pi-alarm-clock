@@ -26,7 +26,7 @@ func newMediaTestAPI(t *testing.T) (http.Handler, *database.Database) {
 		t.Fatalf("database.New: %v", err)
 	}
 
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 
 	a := &API{services: &Services{
 		MediaService: media.NewService(media.NewRepositoryPort(db.MediaRepository)),
@@ -264,7 +264,7 @@ func TestMediaServingImportedOriginalAPI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("database.New: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	items, err := db.MediaRepository.List()
 	if err != nil {

@@ -14,7 +14,7 @@ func TestKasaRepoRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	a := &alarm.Alarm{
 		Name:    "kasa enabled",
@@ -70,7 +70,7 @@ func TestKasaRepoDefaultsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	a := &alarm.Alarm{
 		Name:    "kasa defaults",
@@ -102,7 +102,7 @@ func TestChromecastRepoRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	a := &alarm.Alarm{
 		Name:    "test",
@@ -186,7 +186,7 @@ func TestSonosEnabledRepoRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	enabled := &alarm.Alarm{
 		Name:    "loud",
@@ -264,7 +264,7 @@ func TestChromecastBoardTimelinePresetRepoRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// The migrations seed the built-in presets; a user preset goes
 	// through the preset repository.
@@ -384,7 +384,7 @@ func TestChromecastCalendarIDRepoRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// The alarm reference is a foreign key into calendars, so the
 	// referenced calendar must exist first.
@@ -504,7 +504,7 @@ func TestChromecastBoardIntroDurationRepoRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	a := &alarm.Alarm{
 		Name:    "intro board",

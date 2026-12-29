@@ -119,7 +119,7 @@ func TestChromecastTimelineForCastResolvesPresetReference(t *testing.T) {
 	if err != nil {
 		t.Fatalf("database.New: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	if err := db.BoardPresetRepository.Create("morning", "calendar.grid,weather:30s"); err != nil {
 		t.Fatalf("Create preset: %v", err)
@@ -162,7 +162,7 @@ func TestMigratedPresetAlarmCastsItsPreset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("database.New: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	if err := db.BoardPresetRepository.Create("morning", "calendar.grid,weather:30s"); err != nil {
 		t.Fatalf("Create preset: %v", err)

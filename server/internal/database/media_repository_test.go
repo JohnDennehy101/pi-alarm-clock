@@ -37,7 +37,7 @@ func TestMediaRepositoryRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("database.New: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := db.MediaRepository
 

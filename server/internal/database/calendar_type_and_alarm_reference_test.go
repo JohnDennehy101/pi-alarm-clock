@@ -15,7 +15,7 @@ import (
 // recreates the settings table empty and removes both added columns.
 func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 	db := openImportTestDB(t, t.TempDir())
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	m := newMigrator(t, db)
 	if err := m.Migrate(11); err != nil {

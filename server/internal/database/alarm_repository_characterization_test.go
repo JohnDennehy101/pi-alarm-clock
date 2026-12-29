@@ -16,7 +16,7 @@ func TestAlarmRepoHueSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	a := &alarm.Alarm{
 		Name:    "hue full",
@@ -77,7 +77,7 @@ func TestAlarmRepoHueColourTemperatureNullable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// Zero colour temperature stores NULL.
 	a := &alarm.Alarm{
@@ -120,7 +120,7 @@ func TestAlarmRepoSonosFullSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	a := &alarm.Alarm{
 		Name:    "sonos full",
@@ -194,7 +194,7 @@ func TestAlarmRepoDateRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// One-off alarm with a date.
 	date := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
@@ -251,7 +251,7 @@ func TestAlarmRepoTimestampsSetOnCreate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	before := time.Now().UTC()
 
@@ -297,7 +297,7 @@ func TestAlarmRepoUpdateBumpsUpdatedAt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	a := &alarm.Alarm{
 		Name:    "original",
@@ -337,7 +337,7 @@ func TestAlarmRepoGetNotFound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	_, err = db.AlarmRepository.Get(ctx, "no-such-id")
 	if !errors.Is(err, alarm.ErrNotFound) {
@@ -352,7 +352,7 @@ func TestAlarmRepoUpdateNotFound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	a := &alarm.Alarm{
 		ID:      "no-such-id",
@@ -374,7 +374,7 @@ func TestAlarmRepoDeleteNotFound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	err = db.AlarmRepository.Delete(ctx, "no-such-id")
 	if !errors.Is(err, alarm.ErrNotFound) {
@@ -389,7 +389,7 @@ func TestAlarmRepoDeleteRemovesRow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	a := &alarm.Alarm{
 		Name:    "doomed",
@@ -418,7 +418,7 @@ func TestAlarmRepoListOrdersByTime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	for _, timeStr := range []string{"09:00", "06:30", "12:00", "07:15"} {
 		a := &alarm.Alarm{
@@ -455,7 +455,7 @@ func TestAlarmRepoEmptyDaysRoundTripsAsEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// An alarm with no days and no date (effectively disabled by
 	// schedule) still round-trips its empty days list.
@@ -487,7 +487,7 @@ func TestAlarmRepoMultipleWeekdaysRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	a := &alarm.Alarm{
 		Name:    "weekdays",
@@ -532,7 +532,7 @@ func TestAlarmRepoBoardPresetFKConstraint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// Create a preset and an alarm referencing it.
 	if err := db.BoardPresetRepository.Create("my-preset", "weather,bus.map"); err != nil {
@@ -567,7 +567,7 @@ func TestAlarmRepoCalendarFKConstraint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	calendar, err := db.CalendarRepository.Create(CalendarDraft{
 		Name:      "FK Test",
@@ -607,7 +607,7 @@ func TestAlarmRepoUnknownBoardPresetRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// Referencing a preset that does not exist violates the FK.
 	a := &alarm.Alarm{
@@ -633,7 +633,7 @@ func TestAlarmRepoUnknownCalendarRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// Referencing a calendar that does not exist violates the FK.
 	a := &alarm.Alarm{

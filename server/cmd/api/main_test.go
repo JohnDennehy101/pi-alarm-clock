@@ -73,7 +73,7 @@ func TestShutdownServersGraceful(t *testing.T) {
 	if err != nil {
 		t.Fatalf("starting server: %v", err)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 
 	// Shutdown should complete without error.
 	if err := shutdownServers(srv); err != nil {
@@ -89,13 +89,13 @@ func TestShutdownServersMultiple(t *testing.T) {
 	if err != nil {
 		t.Fatalf("starting server 1: %v", err)
 	}
-	defer l1.Close()
+	defer func() { _ = l1.Close() }()
 
 	l2, err := listenAndServe(srv2)
 	if err != nil {
 		t.Fatalf("starting server 2: %v", err)
 	}
-	defer l2.Close()
+	defer func() { _ = l2.Close() }()
 
 	if err := shutdownServers(srv1, srv2); err != nil {
 		t.Errorf("shutdownServers: %v", err)

@@ -11,7 +11,7 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("database.New: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := db.CalendarRepository
 
@@ -205,7 +205,7 @@ func TestCalendarRepositoryContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("database.New: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	calendars, err := db.CalendarRepository.List()
 	if err != nil {

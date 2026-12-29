@@ -172,7 +172,7 @@ func TestDiscoverSilentTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listening on loopback: %v", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	go func() {
 		buf := make([]byte, 4096)

@@ -125,12 +125,12 @@ func TestPrewarmSerializesEncodes(t *testing.T) {
 
 	start := time.Date(2026, 12, 3, 6, 46, 0, 0, time.UTC)
 
-	board.PrewarmVideoForTimeline(context.Background(), BoardRenderRequest{
+	_ = board.PrewarmVideoForTimeline(context.Background(), BoardRenderRequest{
 		SessionStart: start,
 		RenderTime:   start,
 		Timeline:     board.timeline,
 	})
-	board.PrewarmVideoForTimeline(context.Background(), BoardRenderRequest{
+	_ = board.PrewarmVideoForTimeline(context.Background(), BoardRenderRequest{
 		SessionStart: start,
 		RenderTime:   start.Add(2 * time.Minute),
 		Timeline:     board.timeline,

@@ -24,7 +24,7 @@ func newBoardTimelineTestAPI(t *testing.T) (http.Handler, *database.Database) {
 		t.Fatalf("database.New: %v", err)
 	}
 
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 
 	boardSvc := board.NewBoardService(
 		"",

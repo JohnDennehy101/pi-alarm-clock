@@ -46,7 +46,7 @@ entries:
 }`, year, year, year))
 
 	db := openImportTestDB(t, dataDir)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	paths := importTestPaths(dataDir)
 
@@ -209,7 +209,7 @@ func TestMediaAndCalendarsMigrationDown(t *testing.T) {
 	}
 
 	db := openImportTestDB(t, dataDir)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
@@ -264,7 +264,7 @@ func TestMediaAndCalendarsImportDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("database.New: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// With no calendar files, the import still creates the Advent
 	// calendar with the default December 1-24 range and the advent type.
@@ -365,7 +365,7 @@ func writeTestJPEG(t *testing.T, path string, width, height int) {
 	if err != nil {
 		t.Fatalf("creating %s: %v", path, err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	if err := jpeg.Encode(file, img, &jpeg.Options{Quality: 90}); err != nil {
 		t.Fatalf("encoding %s: %v", path, err)
@@ -379,7 +379,7 @@ func decodeTestImage(t *testing.T, path string) (int, int) {
 	if err != nil {
 		t.Fatalf("opening %s: %v", path, err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	img, _, err := image.Decode(file)
 	if err != nil {
@@ -411,7 +411,7 @@ func queryMediaItems(t *testing.T, db *sql.DB) []testMediaItem {
 	if err != nil {
 		t.Fatalf("querying media items: %v", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []testMediaItem
 	for rows.Next() {
@@ -445,7 +445,7 @@ func queryPool(t *testing.T, db *sql.DB, calendarID string) []string {
 	if err != nil {
 		t.Fatalf("querying pool: %v", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var ids []string
 	for rows.Next() {
@@ -474,7 +474,7 @@ func queryEntries(t *testing.T, db *sql.DB, calendarID string) ([]string, []sql.
 	if err != nil {
 		t.Fatalf("querying entries: %v", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var dates []string
 	var media []sql.NullString
@@ -512,7 +512,7 @@ func queryAssignments(t *testing.T, db *sql.DB, calendarID string) ([]string, []
 	if err != nil {
 		t.Fatalf("querying assignments: %v", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var dates []string
 	var media []string

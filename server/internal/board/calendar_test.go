@@ -37,7 +37,7 @@ func writeTestJPEG(t *testing.T, path string, w, h int) {
 	if err != nil {
 		t.Fatalf("creating %s: %v", path, err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	if err := jpeg.Encode(file, img, nil); err != nil {
 		t.Fatalf("encoding %s: %v", path, err)
@@ -71,7 +71,7 @@ func contentCalendarService(t *testing.T) (*calpkg.Service, *database.Database) 
 	if err != nil {
 		t.Fatalf("database.New: %v", err)
 	}
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 
 	service := calpkg.NewServiceWithContent(
 		dataDir,

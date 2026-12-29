@@ -72,7 +72,7 @@ func TestStorePairPersistFailureRollsBack(t *testing.T) {
 	if err := os.Chmod(dir, 0o500); err != nil { // #nosec G302 -- deliberate: the read-only directory is the condition under test.
 		t.Fatalf("chmod: %v", err)
 	}
-	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) // #nosec G302 -- test cleanup restoring the temp dir's owner-only permissions.
 
 	_, _, err = store.Pair("phone")
 	if err == nil {
@@ -111,7 +111,7 @@ func TestStoreRevokePersistFailureKeepsDevice(t *testing.T) {
 	if err := os.Chmod(dir, 0o500); err != nil { // #nosec G302 -- deliberate: the read-only directory is the condition under test.
 		t.Fatalf("chmod: %v", err)
 	}
-	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) // #nosec G302 -- test cleanup restoring the temp dir's owner-only permissions.
 
 	if store.Revoke(device.ID) {
 		t.Error("Revoke with read-only directory succeeded, want false")

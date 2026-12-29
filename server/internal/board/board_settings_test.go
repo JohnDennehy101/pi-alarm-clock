@@ -167,7 +167,7 @@ func newStoredBoardService(t *testing.T) (*BoardService, *database.Database, str
 		t.Fatalf("database.New: %v", err)
 	}
 
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 
 	return newBoardServiceOnStoredDB(t, db, dataDir), db, dataDir
 }

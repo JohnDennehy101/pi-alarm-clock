@@ -28,7 +28,7 @@ presets:
 `)
 
 	db := openLegacyDB(t, dataDir)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	insertLegacyAlarm(t, db, "preset-alarm", "default")
 	insertLegacyAlarm(t, db, "builtin-alarm", "bus-focus")
@@ -105,7 +105,7 @@ presets:
 `)
 
 	db := openLegacyDB(t, dataDir)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	insertLegacyAlarm(t, db, "preset-alarm", "morning")
 	insertLegacyAlarm(t, db, "custom-alarm", "weather,bus.map")
@@ -156,7 +156,7 @@ func TestBoardPresetsMigrationSeedsBuiltins(t *testing.T) {
 	if err != nil {
 		t.Fatalf("database.New: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	want := map[string]string{
 		"default":      "weather,bus.map,bus.schedule,bus.progress",
@@ -193,7 +193,7 @@ func openLegacyDB(t *testing.T, dataDir string) *sql.DB {
 
 	m := newMigrator(t, db)
 	if err := m.Migrate(8); err != nil {
-		db.Close()
+		_ = db.Close()
 		t.Fatalf("migrating to version 8: %v", err)
 	}
 
@@ -299,7 +299,7 @@ func columnExists(t *testing.T, db *sql.DB, table, column string) bool {
 	if err != nil {
 		t.Fatalf("reading %s columns: %v", table, err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var cid int

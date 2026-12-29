@@ -42,7 +42,7 @@ func newCalendarTestAPIWithChromecast(
 	if err != nil {
 		t.Fatalf("database.New: %v", err)
 	}
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 
 	boardSvc := board.NewBoardService(
 		filepath.Join(dataDir, "boards"),
