@@ -247,12 +247,11 @@ func TestManualBoardCastRendersNoCalendarContent(t *testing.T) {
 
 	err := cast.CastBoard(
 		context.Background(),
-		"cast-uuid",
-		1,
-		"",
-		"weather:30s",
-		"",
-		time.Time{},
+		CastBoardParams{
+			DeviceID:      "cast-uuid",
+			WindowMinutes: 1,
+			Order:         "weather:30s",
+		},
 	)
 
 	// The provider halts the cast at its first request.

@@ -338,34 +338,43 @@ func boardSessionStart(sessionStart time.Time) time.Time {
 	return sessionStart.Truncate(time.Minute)
 }
 
+// CastBoardParams carries everything a manual board cast needs, so the
+// cast takes one value instead of a long argument list. A manual cast
+// has no alarm context: it addresses no calendar and resolves its
+// timeline from the order and intro expressions alone.
+type CastBoardParams struct {
+	DeviceID      string
+	WindowMinutes int
+	StopNumber    string
+	Order         string
+	Intro         string
+	SessionStart  time.Time
+}
+
 func (s *ChromecastService) CastBoard(
 	ctx context.Context,
-	deviceID string,
-	windowMinutes int,
-	stopNumber string,
-	order string,
-	intro string,
-	sessionStart time.Time,
+	params CastBoardParams,
 ) error {
-	timeline, err := s.timelineFor("", order, intro, nil)
+	timeline, err := s.timelineFor("", params.Order, params.Intro, nil)
 	if err != nil {
 		return err
 	}
 
+	windowMinutes := params.WindowMinutes
 	if windowMinutes <= 0 {
 		windowMinutes = 1
 	}
 
-	start := boardSessionStart(sessionStart)
+	start := boardSessionStart(params.SessionStart)
 
 	// A manual cast has no alarm context, so it addresses no calendar
 	// and the calendar panels render their no-content state.
-	firstURL, err := s.boardURL(ctx, start, start, stopNumber, timeline, "")
+	firstURL, err := s.boardURL(ctx, start, start, params.StopNumber, timeline, "")
 	if err != nil {
 		return err
 	}
 
-	client, err := s.connectBoardRetry(ctx, deviceID, firstURL)
+	client, err := s.connectBoardRetry(ctx, params.DeviceID, firstURL)
 	if err != nil {
 		return err
 	}
@@ -386,10 +395,10 @@ func (s *ChromecastService) CastBoard(
 		s.refreshBoardCast(
 			context.Background(),
 			client,
-			deviceID,
+			params.DeviceID,
 			start,
 			windowMinutes,
-			stopNumber,
+			params.StopNumber,
 			timeline,
 			"",
 		)

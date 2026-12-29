@@ -118,7 +118,7 @@ type ChromecastController interface {
 	Discover(ctx context.Context) ([]chromecast.Device, error)
 	Connect(ctx context.Context, deviceID string) error
 	SelectedDevice() string
-	CastBoard(ctx context.Context, deviceID string, windowMinutes int, stopNumber, order, intro string, sessionStart time.Time) error
+	CastBoard(ctx context.Context, params chromecastapp.CastBoardParams) error
 	StopBoard(ctx context.Context, deviceID string) error
 	CastVideo(ctx context.Context, videoURL string) (string, error)
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecast"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecastapp"
 )
 
 func (a *API) getChromecast(w http.ResponseWriter, r *http.Request) {
@@ -85,12 +86,14 @@ func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
 
 	if err := a.services.Chromecast.CastBoard(
 		r.Context(),
-		deviceID,
-		request.WindowMinutes,
-		strings.TrimSpace(request.StopNumber),
-		strings.TrimSpace(request.BoardTimeline),
-		strings.TrimSpace(request.BoardIntro),
-		sessionStart,
+		chromecastapp.CastBoardParams{
+			DeviceID:      deviceID,
+			WindowMinutes: request.WindowMinutes,
+			StopNumber:    strings.TrimSpace(request.StopNumber),
+			Order:         strings.TrimSpace(request.BoardTimeline),
+			Intro:         strings.TrimSpace(request.BoardIntro),
+			SessionStart:  sessionStart,
+		},
 	); err != nil {
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 		return

@@ -435,7 +435,7 @@ func (f *fakeChromecastController) SelectedDevice() string {
 	return f.selectedDevice
 }
 
-func (f *fakeChromecastController) CastBoard(ctx context.Context, deviceID string, windowMinutes int, stopNumber, order, intro string, sessionStart time.Time) error {
+func (f *fakeChromecastController) CastBoard(ctx context.Context, params chromecastapp.CastBoardParams) error {
 	return f.castBoardErr
 }
 
