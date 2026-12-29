@@ -99,6 +99,10 @@ func runFfmpegEncode(
 // Pi-tolerable preset, and the exact flags the Chromecast Default Media
 // Receiver requires (yuv420p, faststart).
 func ffmpegCommand(ctx context.Context, clip *StoryboardClip, target string) *exec.Cmd {
+	// #nosec G204 -- every argument is a literal except the framerate
+	// (an int formatted with Itoa) and the target, a server-built cache
+	// path whose key is a formatted date, an enum panel, and a hex
+	// hash; frame content reaches ffmpeg over stdin, not arguments.
 	return exec.CommandContext(
 		ctx,
 		ffmpegBinary,
