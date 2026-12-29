@@ -595,41 +595,7 @@ func (s *ChromecastService) refreshBoardCast(
 			break
 		}
 
-		slot := session.timeline.At(session.start, now)
-
-		// Video slots cast one clip and play it until the step boundary.
-		// Frame loads go out as repeating queue items (Client.LoadImage),
-		// so the media session reports PLAYING between refreshes and the
-		// receiver holds the board without periodic app restarts.
-		if slot.Kind == board.StepKindVideo &&
-			s.loadBoardVideo(ctx, client, session.start, now, session.timeline, session.calendarID) {
-			continue
-		}
-
-		imageURL, err := s.boardURL(ctx, session.start, now, session.stopNumber, session.timeline, session.calendarID)
-		if err != nil {
-			log.Printf("Chromecast: rendering board failed: %v", err)
-			continue
-		}
-
-		if err := client.LoadImage(ctx, castURL(imageURL)); err != nil {
-			// The receiver app exited or the load otherwise failed.
-			// Resume within a bounded time: reconnecting with retries
-			// relaunches the app on the fresh connection and reloads
-			// the frame; if that is exhausted the next boundary tries
-			// again.
-			log.Printf("Chromecast: refreshing board failed: %v; resuming session", err)
-
-			client.Close()
-
-			reconnected, resumeErr := s.resumeBoardSession(ctx, session.deviceID, imageURL)
-			if resumeErr != nil {
-				log.Printf("Chromecast: resuming board session failed: %v", resumeErr)
-				continue
-			}
-
-			client = reconnected
-		}
+		client = s.refreshBoundary(ctx, client, session, now)
 	}
 
 	log.Printf(
@@ -643,6 +609,69 @@ func (s *ChromecastService) refreshBoardCast(
 	}
 
 	return nil
+}
+
+// refreshBoundary renders and loads one board frame at the boundary.
+// It returns the client to keep using: a resumed connection when the
+// load failed and the session was re-established, otherwise the same
+// client.
+func (s *ChromecastService) refreshBoundary(
+	ctx context.Context,
+	client boardSessionClient,
+	session boardCastSession,
+	now time.Time,
+) boardSessionClient {
+	slot := session.timeline.At(session.start, now)
+
+	// Video slots cast one clip and play it until the step boundary.
+	// Frame loads go out as repeating queue items (Client.LoadImage),
+	// so the media session reports PLAYING between refreshes and the
+	// receiver holds the board without periodic app restarts.
+	if slot.Kind == board.StepKindVideo &&
+		s.loadBoardVideo(ctx, client, session.start, now, session.timeline, session.calendarID) {
+		return client
+	}
+
+	imageURL, err := s.boardURL(ctx, session.start, now, session.stopNumber, session.timeline, session.calendarID)
+	if err != nil {
+		log.Printf("Chromecast: rendering board failed: %v", err)
+		return client
+	}
+
+	if err := client.LoadImage(ctx, castURL(imageURL)); err != nil {
+		return s.resumeFailedLoad(ctx, client, session.deviceID, imageURL, err)
+	}
+
+	return client
+}
+
+// resumeFailedLoad handles a failed frame load: close the broken
+// connection and re-establish the session, logging either outcome. It
+// returns the client to keep using — the reconnected one on success,
+// the original (closed) one on failure, so the next boundary retries.
+func (s *ChromecastService) resumeFailedLoad(
+	ctx context.Context,
+	client boardSessionClient,
+	deviceID string,
+	imageURL string,
+	loadErr error,
+) boardSessionClient {
+	// The receiver app exited or the load otherwise failed.
+	// Resume within a bounded time: reconnecting with retries
+	// relaunches the app on the fresh connection and reloads
+	// the frame; if that is exhausted the next boundary tries
+	// again.
+	log.Printf("Chromecast: refreshing board failed: %v; resuming session", loadErr)
+
+	client.Close()
+
+	reconnected, resumeErr := s.resumeBoardSession(ctx, deviceID, imageURL)
+	if resumeErr != nil {
+		log.Printf("Chromecast: resuming board session failed: %v", resumeErr)
+		return client
+	}
+
+	return reconnected
 }
 
 // playInitialBoardVideo replaces the opening frames keyframe with the video
