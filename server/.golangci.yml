@@ -10,6 +10,12 @@ version: "2"
 run:
   tests: true
 
+# Report every finding: the defaults (50 per linter, 3 identical)
+# silently hid gosec findings behind the caps.
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
 linters:
   # standard: errcheck, govet, ineffassign, staticcheck, unused.
   default: standard
