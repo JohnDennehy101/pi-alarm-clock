@@ -3,6 +3,8 @@ package bus
 import (
 	"bufio"
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"os"
 	"syscall"
 )
@@ -25,28 +27,32 @@ func loadTimetableCache(
 	}
 
 	timetable, err := loadTimetableCacheMmap(file, info.Size(), params)
-	if err != nil {
-		return nil, err
+	if err == nil {
+		return timetable, nil
 	}
 
-	if timetable != nil {
-		return timetable, nil
+	if !errors.Is(err, errNoTimetableCache) {
+		return nil, err
 	}
 
 	return loadTimetableCacheStream(file, params)
 }
 
-// loadTimetableCacheMmap attempts the mmap fast path. It returns a nil
-// timetable with a nil error when mapping is unavailable — an empty
-// file or a failed mmap — signalling the caller to fall back to the
+// errNoTimetableCache signals that the mmap fast path is unavailable —
+// an empty file or a failed mapping — so the caller falls back to the
 // streaming decode.
+var errNoTimetableCache = errors.New("timetable cache not mappable")
+
+// loadTimetableCacheMmap attempts the mmap fast path. It returns
+// errNoTimetableCache when mapping is unavailable, signalling the
+// caller to fall back to the streaming decode.
 func loadTimetableCacheMmap(
 	file *os.File,
 	size int64,
 	params cacheDecodeContext,
 ) (*Timetable, error) {
 	if size == 0 {
-		return nil, nil
+		return nil, errNoTimetableCache
 	}
 
 	data, err := syscall.Mmap(
@@ -57,7 +63,7 @@ func loadTimetableCacheMmap(
 		syscall.MAP_PRIVATE,
 	)
 	if err != nil {
-		return nil, nil
+		return nil, fmt.Errorf("%w: %w", errNoTimetableCache, err)
 	}
 
 	timetable, decodeErr := decodeCacheBytes(data, params)

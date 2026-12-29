@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"path"
 	"sort"
@@ -133,12 +134,12 @@ func streamCSVFile(
 	csvReader.ReuseRecord = true
 
 	headers, err := readCSVHeaders(csvReader, name)
-	if err != nil {
-		return err
-	}
-	if headers == nil {
+	if errors.Is(err, errEmptyGTFSFile) {
 		// Empty file: no header row, no records.
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 
 	return streamCSVRows(csvReader, name, func(record []string) error {
@@ -146,14 +147,18 @@ func streamCSVFile(
 	})
 }
 
+// errEmptyGTFSFile signals that a GTFS CSV file is empty — no header
+// row and no records — so the streaming load has nothing to read.
+var errEmptyGTFSFile = errors.New("empty GTFS file")
+
 // readCSVHeaders reads the header record and builds the column index,
 // trimming whitespace and a leading byte-order mark. An empty file
-// yields a nil map and no error.
+// yields errEmptyGTFSFile.
 func readCSVHeaders(csvReader *csv.Reader, name gtfsFileName) (map[string]int, error) {
 	record, err := csvReader.Read()
 	if err != nil {
 		if err == io.EOF {
-			return nil, nil
+			return nil, errEmptyGTFSFile
 		}
 
 		return nil, fmt.Errorf("read %s header: %w", name, err)
@@ -345,6 +350,10 @@ func (t *Timetable) loadStopTimes(reader *zip.Reader) error {
 
 		departure, err := parseGTFSTime(departureValue)
 		if err != nil {
+			// GTFS feeds carry occasional malformed rows; skip the
+			// record rather than aborting the whole load.
+			log.Printf("bus: skipping departures row with unparseable time %q: %v", departureValue, err)
+
 			return nil
 		}
 

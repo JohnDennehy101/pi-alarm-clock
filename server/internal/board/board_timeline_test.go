@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -387,8 +388,8 @@ func TestTimelineCatalogDefaults(t *testing.T) {
 
 func TestTimelineCatalogMissingFile(t *testing.T) {
 	catalog, err := LoadTimelineCatalog(filepath.Join(t.TempDir(), "board-timeline.yml"))
-	if err != nil {
-		t.Fatalf("LoadTimelineCatalog: %v", err)
+	if !errors.Is(err, ErrCatalogAbsent) {
+		t.Fatalf("LoadTimelineCatalog error = %v, want ErrCatalogAbsent", err)
 	}
 
 	if catalog != nil {

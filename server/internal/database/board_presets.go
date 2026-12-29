@@ -159,26 +159,31 @@ type timelinePresetFile struct {
 // view[:duration[:refresh]] entries. A missing file contributes nothing.
 func loadTimelineFilePresets(path string) ([]filePreset, error) {
 	file, err := readTimelinePresetFile(path)
-	if err != nil {
-		return nil, err
+	if errors.Is(err, errTimelineFileAbsent) {
+		// A missing file contributes no presets.
+		return nil, nil
 	}
 
-	if file == nil {
-		return nil, nil
+	if err != nil {
+		return nil, err
 	}
 
 	return renderFilePresets(file)
 }
 
+// errTimelineFileAbsent signals that no board-timeline.yml exists at
+// the configured path, so there are no file presets to import.
+var errTimelineFileAbsent = errors.New("timeline preset file absent")
+
 // readTimelinePresetFile reads and parses the timeline YAML, returning
-// nil when the file does not exist.
+// errTimelineFileAbsent when the file does not exist.
 func readTimelinePresetFile(path string) (*timelinePresetFile, error) {
 	// #nosec G304 -- path is the configured data dir joined with the
 	// fixed preset filename.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil
+			return nil, errTimelineFileAbsent
 		}
 
 		return nil, fmt.Errorf("reading board timeline: %w", err)

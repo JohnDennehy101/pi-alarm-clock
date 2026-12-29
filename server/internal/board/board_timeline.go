@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"time"
@@ -13,14 +14,15 @@ func OpenBoardTimeline(
 	catalog, err = LoadTimelineCatalog(
 		filepath.Join(dataDir, "board-timeline.yml"),
 	)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrCatalogAbsent) {
 		return nil, nil, err
 	}
 
-	if catalog != nil {
+	if err == nil {
 		return resolveLoadedCatalog(catalog)
 	}
 
+	// No catalog file: fall back to the legacy spec or the defaults.
 	if strings.TrimSpace(legacySpec) != "" {
 		return openLegacyTimeline(legacySpec)
 	}

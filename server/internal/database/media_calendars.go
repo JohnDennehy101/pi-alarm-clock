@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -19,6 +20,16 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/files"
 	"gopkg.in/yaml.v3"
+)
+
+var (
+	// errCalendarConfigAbsent signals that no calendar import config
+	// file exists, so the import runs with the built-in defaults.
+	errCalendarConfigAbsent = errors.New("calendar import config absent")
+
+	// errLedgerAbsent signals that no season ledger file exists for the
+	// current year, so there are no ledger assignments to import.
+	errLedgerAbsent = errors.New("advent ledger absent")
 )
 
 const (
@@ -85,7 +96,7 @@ func importMediaAndCalendars(ctx context.Context, db *sql.DB, paths migrationPat
 	}
 
 	file, err := loadCalendarImportFile(paths.calendarConfig)
-	if err != nil {
+	if err != nil && !errors.Is(err, errCalendarConfigAbsent) {
 		return err
 	}
 
@@ -395,12 +406,12 @@ func importLedgerAssignments(
 	mediaByFile map[string]string,
 ) error {
 	ledger, err := loadLedgerImport(ledgerDir)
-	if err != nil {
-		return err
+	if errors.Is(err, errLedgerAbsent) {
+		return nil
 	}
 
-	if ledger == nil {
-		return nil
+	if err != nil {
+		return err
 	}
 
 	for _, date := range sortedKeys(ledger.Assignments) {
@@ -422,7 +433,7 @@ func importLedgerAssignments(
 }
 
 // loadLedgerImport reads the current season's ledger file, returning
-// nil when it does not exist.
+// errLedgerAbsent when it does not exist.
 func loadLedgerImport(ledgerDir string) (*adventLedgerImport, error) {
 	season := strconv.Itoa(time.Now().Year())
 
@@ -430,7 +441,7 @@ func loadLedgerImport(ledgerDir string) (*adventLedgerImport, error) {
 	// is the current year.
 	data, err := os.ReadFile(filepath.Join(ledgerDir, season+".json"))
 	if os.IsNotExist(err) {
-		return nil, nil
+		return nil, errLedgerAbsent
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading advent ledger for %s: %w", season, err)
@@ -485,7 +496,7 @@ func loadCalendarImportFile(path string) (*calendarImportFile, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil
+			return nil, errCalendarConfigAbsent
 		}
 
 		return nil, fmt.Errorf("reading calendar config: %w", err)

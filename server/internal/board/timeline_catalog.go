@@ -31,6 +31,11 @@ type timelineFile struct {
 	ActivePreset yaml.Node            `yaml:"activePreset"`
 }
 
+// ErrCatalogAbsent signals that no board-timeline.yml exists at the
+// configured path, so the caller falls back to the legacy spec or the
+// built-in defaults.
+var ErrCatalogAbsent = errors.New("board timeline catalog absent")
+
 func LoadTimelineCatalog(path string) (*TimelineCatalog, error) {
 	// #nosec G304 -- path is the operator-configured data directory
 	// joined with the fixed name "board-timeline.yml" at startup; no
@@ -38,7 +43,7 @@ func LoadTimelineCatalog(path string) (*TimelineCatalog, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil
+			return nil, ErrCatalogAbsent
 		}
 
 		return nil, fmt.Errorf("reading board timeline: %w", err)

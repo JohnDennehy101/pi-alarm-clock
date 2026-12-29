@@ -2,6 +2,7 @@ package bus
 
 import (
 	"archive/zip"
+	"log"
 	"sort"
 	"strconv"
 )
@@ -151,11 +152,17 @@ func (t *Timetable) loadFocusStopTimes(
 
 		offset, err := parseGTFSTime(timeValue)
 		if err != nil {
+			// GTFS feeds carry occasional malformed rows; skip the
+			// record rather than aborting the whole load.
+			log.Printf("bus: skipping stop_times row with unparseable time %q: %v", timeValue, err)
+
 			return nil
 		}
 
 		sequence, err := strconv.Atoi(field(record, headers, "stop_sequence"))
 		if err != nil {
+			log.Printf("bus: skipping stop_times row with unparseable stop_sequence: %v", err)
+
 			return nil
 		}
 
@@ -193,7 +200,7 @@ func (t *Timetable) loadFocusShapes(
 ) (map[string][]shapePoint, error) {
 	wanted := t.wantedShapeIDs(tripIndexes)
 	if len(wanted) == 0 {
-		return nil, nil
+		return map[string][]shapePoint{}, nil
 	}
 
 	rawByShape, err := t.loadRawShapes(reader, wanted)
