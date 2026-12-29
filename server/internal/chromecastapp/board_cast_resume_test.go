@@ -164,12 +164,12 @@ func runSession(
 		done <- s.refreshBoardCast(
 			ctx,
 			client,
-			"cast-uuid",
-			time.Now(),
-			60,
-			"",
-			refreshTestTimeline(),
-			"",
+			boardCastSession{
+				deviceID:      "cast-uuid",
+				start:         time.Now(),
+				windowMinutes: 60,
+				timeline:      refreshTestTimeline(),
+			},
 		)
 	}()
 

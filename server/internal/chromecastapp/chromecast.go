@@ -395,12 +395,13 @@ func (s *ChromecastService) CastBoard(
 		s.refreshBoardCast(
 			context.Background(),
 			client,
-			params.DeviceID,
-			start,
-			windowMinutes,
-			params.StopNumber,
-			timeline,
-			"",
+			boardCastSession{
+				deviceID:      params.DeviceID,
+				start:         start,
+				windowMinutes: windowMinutes,
+				stopNumber:    params.StopNumber,
+				timeline:      timeline,
+			},
 		)
 	}()
 
@@ -466,12 +467,14 @@ func (s *ChromecastService) RunBoardCast(
 	return s.refreshBoardCast(
 		ctx,
 		client,
-		params.DeviceID,
-		start,
-		windowMinutes,
-		params.StopNumber,
-		timeline,
-		params.CalendarID,
+		boardCastSession{
+			deviceID:      params.DeviceID,
+			start:         start,
+			windowMinutes: windowMinutes,
+			stopNumber:    params.StopNumber,
+			timeline:      timeline,
+			calendarID:    params.CalendarID,
+		},
 	)
 }
 
@@ -533,38 +536,46 @@ func (adapterDialer) Connect(ctx context.Context, device chromecast.Device) (boa
 	return chromecast.Connect(ctx, device)
 }
 
+// boardCastSession carries everything one board cast session needs
+// beyond the connection itself: the device it casts to, the session
+// clock and display window, the bus stop, the timeline, and the
+// calendar the cast renders.
+type boardCastSession struct {
+	deviceID      string
+	start         time.Time
+	windowMinutes int
+	stopNumber    string
+	timeline      *board.Timeline
+	calendarID    string
+}
+
 func (s *ChromecastService) refreshBoardCast(
 	ctx context.Context,
 	client boardSessionClient,
-	deviceID string,
-	start time.Time,
-	windowMinutes int,
-	stopNumber string,
-	timeline *board.Timeline,
-	calendarID string,
+	session boardCastSession,
 ) error {
-	if timeline == nil {
+	if session.timeline == nil {
 		return fmt.Errorf("board timeline is not configured")
 	}
 
-	deadline := start.Add(time.Duration(windowMinutes) * time.Minute)
+	deadline := session.start.Add(time.Duration(session.windowMinutes) * time.Minute)
 
 	log.Printf(
 		"Chromecast: board session %s: intro %s + loop %s, window %dm (until %s)",
-		start.Format("2006-01-02T15:04"),
-		timeline.IntroTotal(),
-		timeline.Total(),
-		windowMinutes,
+		session.start.Format("2006-01-02T15:04"),
+		session.timeline.IntroTotal(),
+		session.timeline.Total(),
+		session.windowMinutes,
 		deadline.Format("15:04:05"),
 	)
 
 	now := time.Now()
 
-	s.prewarmBoardVideos(ctx, start, timeline, calendarID)
-	s.startFestiveLighting(ctx, start, timeline)
+	s.prewarmBoardVideos(ctx, session.start, session.timeline, session.calendarID)
+	s.startFestiveLighting(ctx, session.start, session.timeline)
 
 	for now.Before(deadline) {
-		boundary := timeline.NextBoundary(start, now)
+		boundary := session.timeline.NextBoundary(session.start, now)
 		if !boundary.Before(deadline) {
 			break
 		}
@@ -584,18 +595,18 @@ func (s *ChromecastService) refreshBoardCast(
 			break
 		}
 
-		slot := timeline.At(start, now)
+		slot := session.timeline.At(session.start, now)
 
 		// Video slots cast one clip and play it until the step boundary.
 		// Frame loads go out as repeating queue items (Client.LoadImage),
 		// so the media session reports PLAYING between refreshes and the
 		// receiver holds the board without periodic app restarts.
 		if slot.Kind == board.StepKindVideo &&
-			s.loadBoardVideo(ctx, client, start, now, timeline, calendarID) {
+			s.loadBoardVideo(ctx, client, session.start, now, session.timeline, session.calendarID) {
 			continue
 		}
 
-		imageURL, err := s.boardURL(ctx, start, now, stopNumber, timeline, calendarID)
+		imageURL, err := s.boardURL(ctx, session.start, now, session.stopNumber, session.timeline, session.calendarID)
 		if err != nil {
 			log.Printf("Chromecast: rendering board failed: %v", err)
 			continue
@@ -611,7 +622,7 @@ func (s *ChromecastService) refreshBoardCast(
 
 			client.Close()
 
-			reconnected, resumeErr := s.resumeBoardSession(ctx, deviceID, imageURL)
+			reconnected, resumeErr := s.resumeBoardSession(ctx, session.deviceID, imageURL)
 			if resumeErr != nil {
 				log.Printf("Chromecast: resuming board session failed: %v", resumeErr)
 				continue
@@ -623,7 +634,7 @@ func (s *ChromecastService) refreshBoardCast(
 
 	log.Printf(
 		"Chromecast: board session %s: display window reached (deadline %s); stopping",
-		start.Format("15:04"),
+		session.start.Format("15:04"),
 		deadline.Format("15:04:05"),
 	)
 
