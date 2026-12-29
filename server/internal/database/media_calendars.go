@@ -308,7 +308,7 @@ func importCalendarEntries(
 		return nil
 	}
 
-	for _, date := range sortedEntryDates(file) {
+	for _, date := range sortedKeys(file.Entries) {
 		entry, err := calendarEntryImport(date, file.Entries[date], mediaByFile)
 		if err != nil {
 			return err
@@ -322,15 +322,15 @@ func importCalendarEntries(
 	return nil
 }
 
-// sortedEntryDates lists the YAML entry dates in sorted order.
-func sortedEntryDates(file *calendarImportFile) []string {
-	dates := make([]string, 0, len(file.Entries))
-	for date := range file.Entries {
-		dates = append(dates, date)
+// sortedKeys lists a string-keyed map's keys in sorted order.
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
 	}
-	sort.Strings(dates)
+	sort.Strings(keys)
 
-	return dates
+	return keys
 }
 
 // calendarEntryImport builds the row for one YAML entry: its normalized
@@ -391,52 +391,84 @@ func importLedgerAssignments(
 	calendarID, ledgerDir string,
 	mediaByFile map[string]string,
 ) error {
-	season := strconv.Itoa(time.Now().Year())
-
-	data, err := os.ReadFile(filepath.Join(ledgerDir, season+".json"))
+	ledger, err := loadLedgerImport(ledgerDir)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-
-		return fmt.Errorf("reading advent ledger for %s: %w", season, err)
+		return err
 	}
 
-	var ledger adventLedgerImport
-	if err := json.Unmarshal(data, &ledger); err != nil {
-		return fmt.Errorf("reading advent ledger for %s: %w", season, err)
+	if ledger == nil {
+		return nil
 	}
 
-	dates := make([]string, 0, len(ledger.Assignments))
-	for date := range ledger.Assignments {
-		dates = append(dates, date)
-	}
-	sort.Strings(dates)
-
-	for _, date := range dates {
-		normalized, err := normalizeImportDate("ledger assignment", date)
+	for _, date := range sortedKeys(ledger.Assignments) {
+		assignment, ok, err := ledgerAssignmentImport(date, ledger.Assignments[date], mediaByFile)
 		if err != nil {
 			return err
 		}
 
-		name := ledger.Assignments[date]
-
-		mediaID, ok := mediaByFile[name]
 		if !ok {
-			log.Printf(
-				"database: ledger assignment %s names unknown image %q; skipping",
-				normalized, name,
-			)
-
 			continue
 		}
 
-		if _, err := tx.Exec(
-			`INSERT INTO calendar_assignments (calendar_id, date, media_id) VALUES (?, ?, ?)`,
-			calendarID, normalized, mediaID,
-		); err != nil {
-			return fmt.Errorf("importing assignment %s: %w", normalized, err)
+		if err := insertCalendarAssignment(tx, calendarID, assignment); err != nil {
+			return err
 		}
+	}
+
+	return nil
+}
+
+// loadLedgerImport reads the current season's ledger file, returning
+// nil when it does not exist.
+func loadLedgerImport(ledgerDir string) (*adventLedgerImport, error) {
+	season := strconv.Itoa(time.Now().Year())
+
+	data, err := os.ReadFile(filepath.Join(ledgerDir, season+".json"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading advent ledger for %s: %w", season, err)
+	}
+
+	var ledger adventLedgerImport
+	if err := json.Unmarshal(data, &ledger); err != nil {
+		return nil, fmt.Errorf("reading advent ledger for %s: %w", season, err)
+	}
+
+	return &ledger, nil
+}
+
+// ledgerAssignmentImport builds the row for one ledger assignment: its
+// normalized date and its image's media id. An assignment naming an
+// image the import did not register is skipped with a log line and
+// ok=false: an assignment row needs a media reference.
+func ledgerAssignmentImport(date, name string, mediaByFile map[string]string) (CalendarAssignment, bool, error) {
+	normalized, err := normalizeImportDate("ledger assignment", date)
+	if err != nil {
+		return CalendarAssignment{}, false, err
+	}
+
+	mediaID, ok := mediaByFile[name]
+	if !ok {
+		log.Printf(
+			"database: ledger assignment %s names unknown image %q; skipping",
+			normalized, name,
+		)
+
+		return CalendarAssignment{}, false, nil
+	}
+
+	return CalendarAssignment{Date: normalized, MediaID: mediaID}, true, nil
+}
+
+// insertCalendarAssignment inserts one imported assignment row.
+func insertCalendarAssignment(tx *sql.Tx, calendarID string, assignment CalendarAssignment) error {
+	if _, err := tx.Exec(
+		`INSERT INTO calendar_assignments (calendar_id, date, media_id) VALUES (?, ?, ?)`,
+		calendarID, assignment.Date, assignment.MediaID,
+	); err != nil {
+		return fmt.Errorf("importing assignment %s: %w", assignment.Date, err)
 	}
 
 	return nil
