@@ -82,6 +82,10 @@ func (a *API) uploadMedia(w http.ResponseWriter, r *http.Request) {
 func readUpload(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxMediaUploadBytes+multipartUploadSlack)
 
+	// #nosec G120 -- the body is capped at maxMediaUploadBytes plus
+	// slack by the MaxBytesReader above, form memory is bounded to
+	// multipartUploadMemory with file parts spilling to disk, and the
+	// file read below is capped and refused with 413 past the limit.
 	if err := r.ParseMultipartForm(multipartUploadMemory); err != nil {
 		writeMultipartError(w, err)
 
