@@ -144,7 +144,7 @@ func TestStartAudioEnabledWithoutServiceErrors(t *testing.T) {
 		t.Fatal("StartAudio error = nil, want an error when sonos is enabled but unconfigured")
 	}
 
-	if !strings.Contains(err.Error(), "Sonos") {
+	if !strings.Contains(strings.ToLower(err.Error()), "sonos") {
 		t.Errorf("error = %q, want it to name the Sonos service", err.Error())
 	}
 }

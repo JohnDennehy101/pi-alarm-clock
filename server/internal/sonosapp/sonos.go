@@ -198,7 +198,7 @@ func (s *SonosService) Connect(
 	s.mu.Unlock()
 
 	if selected == nil {
-		return fmt.Errorf("Sonos speaker %q not found", speakerID)
+		return fmt.Errorf("sonos speaker %q not found", speakerID)
 	}
 
 	client, err := sonos.NewClient(ctx, selected.IP)
@@ -447,7 +447,7 @@ func (s *SonosService) groupDetails(
 	}
 
 	return nil, sonos.Group{}, fmt.Errorf(
-		"Sonos group %q not found",
+		"sonos group %q not found",
 		groupID,
 	)
 }
@@ -502,7 +502,7 @@ func (s *SonosService) SetGroupVolume(
 	}
 
 	if len(group.Members) == 0 {
-		return fmt.Errorf("Sonos group %q has no members", groupID)
+		return fmt.Errorf("sonos group %q has no members", groupID)
 	}
 
 	for _, member := range group.Members {

@@ -70,7 +70,7 @@ func TestAlarmServiceCreateSonosOptional(t *testing.T) {
 				Target:  alarm.SonosTarget{Type: alarm.TargetSpeaker},
 				Source:  alarm.AudioSource{Type: alarm.SourceRadio, URI: "http://x"},
 			},
-			wantErr: "Sonos target ID is required",
+			wantErr: "sonos target ID is required",
 		},
 		{
 			name: "enabled sonos still requires a station",

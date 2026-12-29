@@ -29,7 +29,7 @@ var _ kasaClient = (*kasa.Client)(nil)
 
 // ErrKasaPlugNotFound is returned when a switch request names a plug
 // the service has not discovered. The device API maps it to a 404.
-var ErrKasaPlugNotFound = errors.New("Kasa plug not found")
+var ErrKasaPlugNotFound = errors.New("kasa plug not found")
 
 // KasaStatus reports the Kasa service's state through the device API,
 // mirroring HueStatus.

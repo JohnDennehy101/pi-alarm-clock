@@ -200,7 +200,7 @@ func SetRelayState(ctx context.Context, plug Plug, on bool) error {
 // per-command connection setup cost is irrelevant.
 func kasaDevice(plug Plug) (*tplink.KasaDevice, error) {
 	if plug.IP == "" {
-		return nil, fmt.Errorf("Kasa plug %s has no IP to talk to", plug.ID)
+		return nil, fmt.Errorf("kasa plug %s has no IP to talk to", plug.ID)
 	}
 
 	port := plug.port

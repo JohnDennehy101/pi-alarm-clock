@@ -319,7 +319,7 @@ func (s *HueService) connectedClient() (hueBridge, error) {
 	s.mu.RUnlock()
 
 	if !available || client == nil {
-		return nil, fmt.Errorf("Hue is not connected")
+		return nil, fmt.Errorf("hue is not connected")
 	}
 
 	return client, nil

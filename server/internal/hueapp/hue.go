@@ -465,7 +465,7 @@ func (s *HueService) SetLightsPower(
 	s.mu.RUnlock()
 
 	if !available || client == nil {
-		return fmt.Errorf("Hue is not connected")
+		return fmt.Errorf("hue is not connected")
 	}
 
 	for _, lightID := range lightIDs {
@@ -492,7 +492,7 @@ func (s *HueService) SetLightsBrightness(
 	s.mu.RUnlock()
 
 	if !available || client == nil {
-		return fmt.Errorf("Hue is not connected")
+		return fmt.Errorf("hue is not connected")
 	}
 
 	for _, lightID := range lightIDs {
@@ -519,7 +519,7 @@ func (s *HueService) SetLightsColourTemperature(
 	s.mu.RUnlock()
 
 	if !available || client == nil {
-		return fmt.Errorf("Hue is not connected")
+		return fmt.Errorf("hue is not connected")
 	}
 
 	for _, lightID := range lightIDs {

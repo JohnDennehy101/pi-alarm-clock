@@ -35,7 +35,7 @@ type ColourPoint struct {
 // here so future stricter ID validation happens in one place.
 func requireLightID(lightID string) error {
 	if strings.TrimSpace(lightID) == "" {
-		return fmt.Errorf("Hue light ID is required")
+		return fmt.Errorf("hue light ID is required")
 	}
 	return nil
 }
@@ -78,7 +78,7 @@ func (c *Client) sleepForRetry() {
 
 func NewClient(ctx context.Context, apiKey string) (*Client, error) {
 	if apiKey == "" {
-		return nil, fmt.Errorf("Hue API key is required")
+		return nil, fmt.Errorf("hue API key is required")
 	}
 
 	discovery, err := openhue.NewBridgeDiscovery(

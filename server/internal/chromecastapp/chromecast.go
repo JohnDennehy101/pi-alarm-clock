@@ -261,7 +261,7 @@ func (s *ChromecastService) device(
 	devices, err = s.Discover(ctx)
 	if err != nil {
 		return chromecast.Device{}, fmt.Errorf(
-			"Chromecast device %q not found: %w",
+			"chromecast device %q not found: %w",
 			deviceID,
 			err,
 		)

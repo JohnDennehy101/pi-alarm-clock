@@ -46,7 +46,7 @@ func (e *Executor) StartLighting(
 	}
 
 	if e.hue == nil {
-		return fmt.Errorf("Hue is enabled but Hue service is not configured")
+		return fmt.Errorf("hue is enabled but Hue service is not configured")
 	}
 
 	go func() {
@@ -76,7 +76,7 @@ func (e *Executor) StartPlugControl(
 	}
 
 	if e.kasa == nil {
-		return fmt.Errorf("Kasa is enabled but Kasa service is not configured")
+		return fmt.Errorf("kasa is enabled but Kasa service is not configured")
 	}
 
 	go func() {
@@ -106,7 +106,7 @@ func (e *Executor) StartBoardDisplay(
 
 	if e.chromecast == nil {
 		return fmt.Errorf(
-			"Chromecast is enabled but Chromecast service is not configured",
+			"chromecast is enabled but Chromecast service is not configured",
 		)
 	}
 
@@ -146,7 +146,7 @@ func (e *Executor) StartAudio(
 	}
 
 	if e.sonos == nil {
-		return fmt.Errorf("Sonos service is not configured")
+		return fmt.Errorf("sonos service is not configured")
 	}
 
 	if err := e.setInitialVolume(ctx, a); err != nil {

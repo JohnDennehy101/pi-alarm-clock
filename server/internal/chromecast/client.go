@@ -110,7 +110,7 @@ func FindDevice(devices []Device, deviceID string) (Device, error) {
 		}
 	}
 
-	return Device{}, fmt.Errorf("Chromecast device %q not found", deviceID)
+	return Device{}, fmt.Errorf("chromecast device %q not found", deviceID)
 }
 
 type Client struct {

@@ -413,7 +413,7 @@ func FindSpeaker(
 	}
 
 	return Speaker{}, fmt.Errorf(
-		"Sonos speaker %q not found",
+		"sonos speaker %q not found",
 		speakerID,
 	)
 }

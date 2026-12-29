@@ -222,7 +222,7 @@ func validateSonosVolume(settings alarm.SonosSettings) error {
 func validateSonosSchedule(settings alarm.SonosSettings) error {
 	if settings.StartOffsetMinutes < 0 || settings.StartOffsetMinutes > alarm.MaxStartOffsetMinutes {
 		return fmt.Errorf(
-			"Sonos start offset must be between 0 and %d minutes",
+			"sonos start offset must be between 0 and %d minutes",
 			alarm.MaxStartOffsetMinutes,
 		)
 	}
@@ -254,7 +254,7 @@ func validateTarget(target alarm.SonosTarget) error {
 	switch target.Type {
 	case alarm.TargetSpeaker, alarm.TargetGroup:
 		if strings.TrimSpace(target.ID) == "" {
-			return fmt.Errorf("Sonos target ID is required")
+			return fmt.Errorf("sonos target ID is required")
 		}
 	default:
 		return fmt.Errorf("invalid Sonos target type")
@@ -346,11 +346,11 @@ func validateHueBrightness(settings alarm.HueSettings) error {
 
 func validateHueBrightnessLevels(settings alarm.HueSettings) error {
 	if settings.StartBrightness < 0 || settings.StartBrightness > 100 {
-		return fmt.Errorf("Hue start brightness must be between 0 and 100")
+		return fmt.Errorf("hue start brightness must be between 0 and 100")
 	}
 
 	if settings.Brightness < 1 || settings.Brightness > 100 {
-		return fmt.Errorf("Hue brightness must be between 1 and 100")
+		return fmt.Errorf("hue brightness must be between 1 and 100")
 	}
 
 	return nil
@@ -359,13 +359,13 @@ func validateHueBrightnessLevels(settings alarm.HueSettings) error {
 func validateHueTiming(settings alarm.HueSettings) error {
 	if settings.StartOffsetMinutes < 0 || settings.StartOffsetMinutes > alarm.MaxStartOffsetMinutes {
 		return fmt.Errorf(
-			"Hue start offset must be between 0 and %d minutes",
+			"hue start offset must be between 0 and %d minutes",
 			alarm.MaxStartOffsetMinutes,
 		)
 	}
 
 	if settings.GradualBrightness && settings.BrightnessDuration < 1 {
-		return fmt.Errorf("Hue brightness duration must be at least 1 minute")
+		return fmt.Errorf("hue brightness duration must be at least 1 minute")
 	}
 
 	return nil
@@ -377,7 +377,7 @@ func validateHueColourTemp(settings alarm.HueSettings) error {
 	}
 
 	if settings.ColourTemperature < 2000 || settings.ColourTemperature > 6500 {
-		return fmt.Errorf("Hue colour temperature must be between 2000 and 6500 Kelvin")
+		return fmt.Errorf("hue colour temperature must be between 2000 and 6500 Kelvin")
 	}
 
 	return nil
@@ -440,7 +440,7 @@ func validateChromecastTiming(settings alarm.ChromecastSettings) error {
 
 func validateChromecastDevice(settings alarm.ChromecastSettings) error {
 	if strings.TrimSpace(settings.DeviceID) == "" {
-		return fmt.Errorf("Chromecast device is required")
+		return fmt.Errorf("chromecast device is required")
 	}
 
 	return nil
@@ -470,7 +470,7 @@ func validateChromecastIntroDuration(settings alarm.ChromecastSettings) error {
 	maxSeconds := int(timelineMaxDuration.Seconds())
 	if *settings.BoardIntroDuration <= 0 || *settings.BoardIntroDuration > maxSeconds {
 		return fmt.Errorf(
-			"Chromecast board intro duration must be between 1 and %d seconds",
+			"chromecast board intro duration must be between 1 and %d seconds",
 			maxSeconds,
 		)
 	}
@@ -496,7 +496,7 @@ func validateChromecastText(settings alarm.ChromecastSettings) error {
 	if strings.TrimSpace(settings.BoardTimeline) != "" &&
 		strings.TrimSpace(settings.BoardTimelinePreset) != "" {
 		return fmt.Errorf(
-			"Chromecast board timeline preset and custom board timeline cannot both be set",
+			"chromecast board timeline preset and custom board timeline cannot both be set",
 		)
 	}
 
@@ -520,12 +520,12 @@ func (s *Service) validateBoardTimelinePreset(a *alarm.Alarm) error {
 	if _, err := s.presets.Get(preset); err != nil {
 		if errors.Is(err, ErrBoardPresetNotFound) {
 			return fmt.Errorf(
-				"Chromecast board timeline preset %q is unknown",
+				"chromecast board timeline preset %q is unknown",
 				preset,
 			)
 		}
 
-		return fmt.Errorf("Chromecast board timeline preset: %w", err)
+		return fmt.Errorf("chromecast board timeline preset: %w", err)
 	}
 
 	return nil
@@ -548,12 +548,12 @@ func (s *Service) validateCalendarReference(a *alarm.Alarm) error {
 	if _, err := s.calendars.Get(calendarID); err != nil {
 		if errors.Is(err, ErrCalendarNotFound) {
 			return fmt.Errorf(
-				"Chromecast calendar ID %q is unknown",
+				"chromecast calendar ID %q is unknown",
 				calendarID,
 			)
 		}
 
-		return fmt.Errorf("Chromecast calendar ID: %w", err)
+		return fmt.Errorf("chromecast calendar ID: %w", err)
 	}
 
 	return nil
