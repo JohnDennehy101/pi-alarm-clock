@@ -74,12 +74,12 @@ type adventLedgerImport struct {
 // next start. The calendar YAML and the ledger files are only read,
 // never written.
 func importMediaAndCalendars(db *sql.DB, paths migrationPaths) error {
-	var count int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM calendars`).Scan(&count); err != nil {
-		return fmt.Errorf("counting calendars: %w", err)
+	imported, err := calendarsHoldRows(db)
+	if err != nil {
+		return err
 	}
 
-	if count > 0 {
+	if imported {
 		return nil
 	}
 
@@ -94,43 +94,7 @@ func importMediaAndCalendars(db *sql.DB, paths migrationPaths) error {
 	}
 	defer tx.Rollback()
 
-	media, err := importMediaFiles(tx, paths.mediaDir, adventImageDir(file))
-	if err != nil {
-		return err
-	}
-
-	start, end, err := adventRange(file)
-	if err != nil {
-		return err
-	}
-
-	calendarID, err := newID()
-	if err != nil {
-		return fmt.Errorf("generating calendar id: %w", err)
-	}
-
-	if _, err := tx.Exec(
-		`INSERT INTO calendars (id, name, start_date, end_date, type)
-		 VALUES (?, 'Advent', ?, ?, 'advent')`,
-		calendarID, start, end,
-	); err != nil {
-		return fmt.Errorf("inserting advent calendar: %w", err)
-	}
-
-	for position, mediaID := range media.order {
-		if _, err := tx.Exec(
-			`INSERT INTO calendar_pool (calendar_id, media_id, position) VALUES (?, ?, ?)`,
-			calendarID, mediaID, position,
-		); err != nil {
-			return fmt.Errorf("importing pool position %d: %w", position, err)
-		}
-	}
-
-	if err := importCalendarEntries(tx, calendarID, file, media.byFile); err != nil {
-		return err
-	}
-
-	if err := importLedgerAssignments(tx, calendarID, paths.calendarLedgerDir, media.byFile); err != nil {
+	if err := importAdventContent(tx, paths, file); err != nil {
 		return err
 	}
 
@@ -139,6 +103,72 @@ func importMediaAndCalendars(db *sql.DB, paths migrationPaths) error {
 	}
 
 	return nil
+}
+
+// calendarsHoldRows reports whether the calendars table already holds
+// rows, so the import is a no-op once it has run.
+func calendarsHoldRows(db *sql.DB) (bool, error) {
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM calendars`).Scan(&count); err != nil {
+		return false, fmt.Errorf("counting calendars: %w", err)
+	}
+
+	return count > 0, nil
+}
+
+// importAdventContent imports the media files, the Advent calendar with
+// its pool, the YAML entries, and the season ledger inside the
+// transaction.
+func importAdventContent(tx *sql.Tx, paths migrationPaths, file *calendarImportFile) error {
+	media, err := importMediaFiles(tx, paths.mediaDir, adventImageDir(file))
+	if err != nil {
+		return err
+	}
+
+	calendarID, err := insertAdventCalendar(tx, file, media)
+	if err != nil {
+		return err
+	}
+
+	if err := importCalendarEntries(tx, calendarID, file, media.byFile); err != nil {
+		return err
+	}
+
+	return importLedgerAssignments(tx, calendarID, paths.calendarLedgerDir, media.byFile)
+}
+
+// insertAdventCalendar inserts the Advent calendar row with the resolved
+// range and the imported media as its pool, returning the new calendar
+// id.
+func insertAdventCalendar(tx *sql.Tx, file *calendarImportFile, media importedMedia) (string, error) {
+	start, end, err := adventRange(file)
+	if err != nil {
+		return "", err
+	}
+
+	calendarID, err := newID()
+	if err != nil {
+		return "", fmt.Errorf("generating calendar id: %w", err)
+	}
+
+	if _, err := tx.Exec(
+		`INSERT INTO calendars (id, name, start_date, end_date, type)
+		 VALUES (?, 'Advent', ?, ?, 'advent')`,
+		calendarID, start, end,
+	); err != nil {
+		return "", fmt.Errorf("inserting advent calendar: %w", err)
+	}
+
+	for position, mediaID := range media.order {
+		if _, err := tx.Exec(
+			`INSERT INTO calendar_pool (calendar_id, media_id, position) VALUES (?, ?, ?)`,
+			calendarID, mediaID, position,
+		); err != nil {
+			return "", fmt.Errorf("importing pool position %d: %w", position, err)
+		}
+	}
+
+	return calendarID, nil
 }
 
 // importedMedia maps a source filename to its media row id and lists
