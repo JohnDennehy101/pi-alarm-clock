@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -35,7 +36,7 @@ func TestAuthMiddlewareMissingBearerToken(t *testing.T) {
 	handler := authMiddleware(okHandler(), store)
 
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))
+	handler.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/health", nil))
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401", rec.Code)
@@ -57,7 +58,7 @@ func TestAuthMiddlewareInvalidBearerToken(t *testing.T) {
 	store := newTestAuthStore(t)
 	handler := authMiddleware(okHandler(), store)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/health", nil)
 	req.Header.Set("Authorization", "Bearer not-a-real-token")
 
 	rec := httptest.NewRecorder()
@@ -89,7 +90,7 @@ func TestAuthMiddlewareValidTokenPassesDeviceID(t *testing.T) {
 
 	handler := authMiddleware(okHandler(), store)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/health", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 
 	rec := httptest.NewRecorder()
@@ -125,7 +126,7 @@ func TestAuthMiddlewareRevokedTokenRejected(t *testing.T) {
 
 	handler := authMiddleware(okHandler(), store)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/health", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 
 	rec := httptest.NewRecorder()

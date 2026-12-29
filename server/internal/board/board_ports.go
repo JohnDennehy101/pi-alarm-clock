@@ -45,16 +45,16 @@ type BoardRealtime interface {
 // BoardCalendarView is the consumer-owned port for calendar view
 // construction. The calendar.Service application service implements this.
 type BoardCalendarView interface {
-	GridView(calendarID calendar.CalendarID, now time.Time) *display.CalendarView
-	CountdownView(calendarID calendar.CalendarID, now time.Time, remaining time.Duration) *display.CalendarView
+	GridView(ctx context.Context, calendarID calendar.CalendarID, now time.Time) *display.CalendarView
+	CountdownView(ctx context.Context, calendarID calendar.CalendarID, now time.Time, remaining time.Duration) *display.CalendarView
 	RevealView(ctx context.Context, calendarID calendar.CalendarID, now time.Time, stage int) *display.CalendarView
 	ContentView(ctx context.Context, calendarID calendar.CalendarID, now time.Time) *display.CalendarView
-	GridData(calendarID calendar.CalendarID, now time.Time) *display.CalendarGrid
+	GridData(ctx context.Context, calendarID calendar.CalendarID, now time.Time) *display.CalendarGrid
 	ThemeFor(now time.Time) *display.CalendarTheme
 	DayContent(ctx context.Context, calendarID calendar.CalendarID, now time.Time) (*calendar.DayContent, error)
-	DayContentTransient(calendarID calendar.CalendarID, now time.Time) (*calendar.DayContent, error)
-	ContentKeyFor(calendarID calendar.CalendarID, date calendar.CalendarDate) string
-	ContentKeyTransientFor(calendarID calendar.CalendarID, date calendar.CalendarDate) string
+	DayContentTransient(ctx context.Context, calendarID calendar.CalendarID, now time.Time) (*calendar.DayContent, error)
+	ContentKeyFor(ctx context.Context, calendarID calendar.CalendarID, date calendar.CalendarDate) string
+	ContentKeyTransientFor(ctx context.Context, calendarID calendar.CalendarID, date calendar.CalendarDate) string
 	FestiveLightingFor(now time.Time) ([]string, int, bool)
 }
 
@@ -64,10 +64,10 @@ type BoardCalendarView interface {
 // type-only DTO — the board package maps it to its own BoardPreset
 // for API responses and maps database sentinel errors to board errors.
 type BoardPresetStore interface {
-	List() ([]database.BoardPreset, error)
-	Get(name string) (database.BoardPreset, error)
-	Create(name, composition string) error
-	Update(name, composition string) error
-	Delete(name string) error
-	NamesReferencingPreset(name string) ([]string, error)
+	List(ctx context.Context) ([]database.BoardPreset, error)
+	Get(ctx context.Context, name string) (database.BoardPreset, error)
+	Create(ctx context.Context, name, composition string) error
+	Update(ctx context.Context, name, composition string) error
+	Delete(ctx context.Context, name string) error
+	NamesReferencingPreset(ctx context.Context, name string) ([]string, error)
 }

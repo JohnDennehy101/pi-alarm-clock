@@ -124,51 +124,51 @@ type fakeCalendarService struct {
 	dayViewErr       error
 }
 
-func (f *fakeCalendarService) List() ([]calendar.Calendar, error) {
+func (f *fakeCalendarService) List(ctx context.Context) ([]calendar.Calendar, error) {
 	return f.listResult, f.listErr
 }
 
-func (f *fakeCalendarService) Get(id calendar.CalendarID) (calendar.Calendar, error) {
+func (f *fakeCalendarService) Get(ctx context.Context, id calendar.CalendarID) (calendar.Calendar, error) {
 	return f.getResult, f.getErr
 }
 
-func (f *fakeCalendarService) Create(draft calendar.CalendarDraft) (calendar.Calendar, error) {
+func (f *fakeCalendarService) Create(ctx context.Context, draft calendar.CalendarDraft) (calendar.Calendar, error) {
 	return f.createResult, f.createErr
 }
 
-func (f *fakeCalendarService) Update(id calendar.CalendarID, draft calendar.CalendarDraft) (calendar.Calendar, error) {
+func (f *fakeCalendarService) Update(ctx context.Context, id calendar.CalendarID, draft calendar.CalendarDraft) (calendar.Calendar, error) {
 	return f.updateResult, f.updateErr
 }
 
-func (f *fakeCalendarService) Delete(id calendar.CalendarID) error {
+func (f *fakeCalendarService) Delete(ctx context.Context, id calendar.CalendarID) error {
 	return f.deleteErr
 }
 
-func (f *fakeCalendarService) Pool(calendarID calendar.CalendarID) ([]calendar.MediaID, error) {
+func (f *fakeCalendarService) Pool(ctx context.Context, calendarID calendar.CalendarID) ([]calendar.MediaID, error) {
 	return f.poolResult, f.poolErr
 }
 
-func (f *fakeCalendarService) SetEntry(calendarID calendar.CalendarID, date calendar.CalendarDate, mediaID calendar.MediaID, message string) error {
+func (f *fakeCalendarService) SetEntry(ctx context.Context, calendarID calendar.CalendarID, date calendar.CalendarDate, mediaID calendar.MediaID, message string) error {
 	return f.setEntryErr
 }
 
-func (f *fakeCalendarService) DeleteEntry(calendarID calendar.CalendarID, date calendar.CalendarDate) error {
+func (f *fakeCalendarService) DeleteEntry(ctx context.Context, calendarID calendar.CalendarID, date calendar.CalendarDate) error {
 	return f.deleteEntryErr
 }
 
-func (f *fakeCalendarService) ListAssignments(calendarID calendar.CalendarID) ([]calendar.Assignment, error) {
+func (f *fakeCalendarService) ListAssignments(ctx context.Context, calendarID calendar.CalendarID) ([]calendar.Assignment, error) {
 	return f.listAssignResult, f.listAssignErr
 }
 
-func (f *fakeCalendarService) ReplaceAssignments(calendarID calendar.CalendarID, assignments map[calendar.CalendarDate]calendar.MediaID) error {
+func (f *fakeCalendarService) ReplaceAssignments(ctx context.Context, calendarID calendar.CalendarID, assignments map[calendar.CalendarDate]calendar.MediaID) error {
 	return f.replaceAssignErr
 }
 
-func (f *fakeCalendarService) RandomAssignments(calendarID calendar.CalendarID) (map[calendar.CalendarDate]calendar.MediaID, error) {
+func (f *fakeCalendarService) RandomAssignments(ctx context.Context, calendarID calendar.CalendarID) (map[calendar.CalendarDate]calendar.MediaID, error) {
 	return f.randomResult, f.randomErr
 }
 
-func (f *fakeCalendarService) DayView(calendarID calendar.CalendarID, date calendar.CalendarDate) (*calendar.DayResult, error) {
+func (f *fakeCalendarService) DayView(ctx context.Context, calendarID calendar.CalendarID, date calendar.CalendarDate) (*calendar.DayResult, error) {
 	return f.dayViewResult, f.dayViewErr
 }
 
@@ -394,27 +394,27 @@ type fakeBoardController struct {
 	videoStatusErr    error
 }
 
-func (f *fakeBoardController) TimelineSettings() board.BoardTimelineSettings {
+func (f *fakeBoardController) TimelineSettings(ctx context.Context) board.BoardTimelineSettings {
 	return f.timelineSettings
 }
 
-func (f *fakeBoardController) ListPresets() []board.BoardPreset {
+func (f *fakeBoardController) ListPresets(ctx context.Context) []board.BoardPreset {
 	return f.listPresetsResult
 }
 
-func (f *fakeBoardController) GetPreset(name string) (board.BoardPreset, error) {
+func (f *fakeBoardController) GetPreset(ctx context.Context, name string) (board.BoardPreset, error) {
 	return f.getPresetResult, f.getPresetErr
 }
 
-func (f *fakeBoardController) CreatePreset(name string, order []string) error {
+func (f *fakeBoardController) CreatePreset(ctx context.Context, name string, order []string) error {
 	return f.createPresetErr
 }
 
-func (f *fakeBoardController) UpdatePreset(name string, order []string) error {
+func (f *fakeBoardController) UpdatePreset(ctx context.Context, name string, order []string) error {
 	return f.updatePresetErr
 }
 
-func (f *fakeBoardController) DeletePreset(name string) error {
+func (f *fakeBoardController) DeletePreset(ctx context.Context, name string) error {
 	return f.deletePresetErr
 }
 

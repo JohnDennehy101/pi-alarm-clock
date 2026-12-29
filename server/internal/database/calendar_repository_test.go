@@ -17,7 +17,7 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 
 	// The import leaves one advent-typed Advent calendar with empty
 	// content and no referencing alarms.
-	calendars, err := repo.List()
+	calendars, err := repo.List(context.Background())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -30,16 +30,16 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 	advent := calendars[0]
 
 	// Create carries the name, type, range, and ordered pool.
-	first, err := db.MediaRepository.Insert("first.jpg", encodeTestJPEG(t, 640, 360))
+	first, err := db.MediaRepository.Insert(context.Background(), "first.jpg", encodeTestJPEG(t, 640, 360))
 	if err != nil {
 		t.Fatalf("Insert first: %v", err)
 	}
-	second, err := db.MediaRepository.Insert("second.jpg", encodeTestJPEG(t, 640, 360))
+	second, err := db.MediaRepository.Insert(context.Background(), "second.jpg", encodeTestJPEG(t, 640, 360))
 	if err != nil {
 		t.Fatalf("Insert second: %v", err)
 	}
 
-	summer, err := repo.Create(CalendarDraft{
+	summer, err := repo.Create(context.Background(), CalendarDraft{
 		Name:      "Summer",
 		Type:      CalendarTypeStandard,
 		StartDate: "2026-07-01",
@@ -54,7 +54,7 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 		t.Errorf("created calendar = %+v, want standard Summer over Jul 1-14", summer)
 	}
 
-	pool, err := repo.Pool(summer.ID)
+	pool, err := repo.Pool(context.Background(), summer.ID)
 	if err != nil {
 		t.Fatalf("Pool: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 		t.Errorf("pool = %v, want [%s %s] in order", pool, second.ID, first.ID)
 	}
 
-	calendars, err = repo.List()
+	calendars, err = repo.List(context.Background())
 	if err != nil {
 		t.Fatalf("List after create: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 
 	// Update replaces the name, type, range, and pool; the type
 	// round-trips through the update.
-	updated, err := repo.Update(summer.ID, CalendarDraft{
+	updated, err := repo.Update(context.Background(), summer.ID, CalendarDraft{
 		Name:      "Summer 2027",
 		Type:      CalendarTypeAdvent,
 		StartDate: "2027-07-01",
@@ -99,7 +99,7 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 		t.Errorf("updated calendar = %+v, want advent-typed Summer 2027 from 2027-07-01", updated)
 	}
 
-	pool, err = repo.Pool(summer.ID)
+	pool, err = repo.Pool(context.Background(), summer.ID)
 	if err != nil {
 		t.Fatalf("Pool after update: %v", err)
 	}
@@ -109,24 +109,24 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 
 	// The by-ID lookup answers the known calendar with its stored type
 	// and refuses an unknown id.
-	byID, err := repo.Get(summer.ID)
+	byID, err := repo.Get(context.Background(), summer.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 	if byID.ID != summer.ID || byID.Name != "Summer 2027" || byID.Type != CalendarTypeAdvent {
 		t.Errorf("Get = %+v, want the updated calendar", byID)
 	}
-	if _, err := repo.Get("no-such-id"); !errors.Is(err, ErrCalendarNotFound) {
+	if _, err := repo.Get(context.Background(), "no-such-id"); !errors.Is(err, ErrCalendarNotFound) {
 		t.Errorf("Get unknown = %v, want ErrCalendarNotFound", err)
 	}
 
 	// An unreferenced calendar deletes, leaving its media in the
 	// library.
-	if err := repo.Delete(summer.ID); err != nil {
+	if err := repo.Delete(context.Background(), summer.ID); err != nil {
 		t.Fatalf("Delete unreferenced: %v", err)
 	}
 
-	media, err := db.MediaRepository.List()
+	media, err := db.MediaRepository.List(context.Background())
 	if err != nil {
 		t.Fatalf("List media after calendar delete: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 		t.Fatalf("inserting second referencing alarm: %v", err)
 	}
 
-	calendars, err = repo.List()
+	calendars, err = repo.List(context.Background())
 	if err != nil {
 		t.Fatalf("List with references: %v", err)
 	}
@@ -165,37 +165,37 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 		}
 	}
 
-	if err := repo.Delete(advent.ID); !errors.Is(err, ErrCalendarReferenced) {
+	if err := repo.Delete(context.Background(), advent.ID); !errors.Is(err, ErrCalendarReferenced) {
 		t.Errorf("Delete referenced = %v, want ErrCalendarReferenced", err)
 	}
 
 	// Validation refuses an empty name, an unknown type, a malformed
 	// date, an inverted range, a taken name, and unknown media.
-	if _, err := repo.Create(CalendarDraft{Name: "  ", Type: CalendarTypeStandard, StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarEmptyName) {
+	if _, err := repo.Create(context.Background(), CalendarDraft{Name: "  ", Type: CalendarTypeStandard, StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarEmptyName) {
 		t.Errorf("Create with empty name = %v, want ErrCalendarEmptyName", err)
 	}
-	if _, err := repo.Create(CalendarDraft{Name: "Bad", Type: "bogus", StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarInvalidType) {
+	if _, err := repo.Create(context.Background(), CalendarDraft{Name: "Bad", Type: "bogus", StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarInvalidType) {
 		t.Errorf("Create with unknown type = %v, want ErrCalendarInvalidType", err)
 	}
-	if _, err := repo.Create(CalendarDraft{Name: "Bad", Type: "", StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarInvalidType) {
+	if _, err := repo.Create(context.Background(), CalendarDraft{Name: "Bad", Type: "", StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarInvalidType) {
 		t.Errorf("Create with empty type = %v, want ErrCalendarInvalidType", err)
 	}
-	if _, err := repo.Create(CalendarDraft{Name: "Bad", Type: CalendarTypeStandard, StartDate: "not-a-date", EndDate: "2026-07-14"}); err == nil {
+	if _, err := repo.Create(context.Background(), CalendarDraft{Name: "Bad", Type: CalendarTypeStandard, StartDate: "not-a-date", EndDate: "2026-07-14"}); err == nil {
 		t.Error("Create with malformed date succeeded, want error")
 	}
-	if _, err := repo.Create(CalendarDraft{Name: "Inverted", Type: CalendarTypeStandard, StartDate: "2026-07-14", EndDate: "2026-07-01"}); !errors.Is(err, ErrCalendarInvalidRange) {
+	if _, err := repo.Create(context.Background(), CalendarDraft{Name: "Inverted", Type: CalendarTypeStandard, StartDate: "2026-07-14", EndDate: "2026-07-01"}); !errors.Is(err, ErrCalendarInvalidRange) {
 		t.Errorf("Create with inverted range = %v, want ErrCalendarInvalidRange", err)
 	}
-	if _, err := repo.Create(CalendarDraft{Name: "Advent", Type: CalendarTypeStandard, StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarNameTaken) {
+	if _, err := repo.Create(context.Background(), CalendarDraft{Name: "Advent", Type: CalendarTypeStandard, StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarNameTaken) {
 		t.Errorf("Create with taken name = %v, want ErrCalendarNameTaken", err)
 	}
-	if _, err := repo.Create(CalendarDraft{Name: "Ghost", Type: CalendarTypeStandard, StartDate: "2026-07-01", EndDate: "2026-07-14", Pool: []string{"no-such-media"}}); !errors.Is(err, ErrCalendarUnknownMedia) {
+	if _, err := repo.Create(context.Background(), CalendarDraft{Name: "Ghost", Type: CalendarTypeStandard, StartDate: "2026-07-01", EndDate: "2026-07-14", Pool: []string{"no-such-media"}}); !errors.Is(err, ErrCalendarUnknownMedia) {
 		t.Errorf("Create with unknown media = %v, want ErrCalendarUnknownMedia", err)
 	}
-	if err := repo.Delete("no-such-id"); !errors.Is(err, ErrCalendarNotFound) {
+	if err := repo.Delete(context.Background(), "no-such-id"); !errors.Is(err, ErrCalendarNotFound) {
 		t.Errorf("Delete unknown = %v, want ErrCalendarNotFound", err)
 	}
-	if _, err := repo.Update("no-such-id", CalendarDraft{Name: "X", Type: CalendarTypeStandard, StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarNotFound) {
+	if _, err := repo.Update(context.Background(), "no-such-id", CalendarDraft{Name: "X", Type: CalendarTypeStandard, StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarNotFound) {
 		t.Errorf("Update unknown = %v, want ErrCalendarNotFound", err)
 	}
 }
@@ -207,22 +207,22 @@ func TestCalendarRepositoryContent(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 
-	calendars, err := db.CalendarRepository.List()
+	calendars, err := db.CalendarRepository.List(context.Background())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
 	calendarID := calendars[0].ID
 
-	first, err := db.MediaRepository.Insert("first.jpg", encodeTestJPEG(t, 640, 360))
+	first, err := db.MediaRepository.Insert(context.Background(), "first.jpg", encodeTestJPEG(t, 640, 360))
 	if err != nil {
 		t.Fatalf("Insert first: %v", err)
 	}
-	second, err := db.MediaRepository.Insert("second.jpg", encodeTestJPEG(t, 640, 360))
+	second, err := db.MediaRepository.Insert(context.Background(), "second.jpg", encodeTestJPEG(t, 640, 360))
 	if err != nil {
 		t.Fatalf("Insert second: %v", err)
 	}
 
-	if _, err := db.CalendarRepository.Update(
+	if _, err := db.CalendarRepository.Update(context.Background(),
 		calendarID, CalendarDraft{
 			Name:      calendars[0].Name,
 			Type:      calendars[0].Type,
@@ -235,11 +235,11 @@ func TestCalendarRepositoryContent(t *testing.T) {
 	}
 
 	// Entries round-trip through the table; re-pinning replaces the row.
-	if err := db.CalendarRepository.SetEntry(calendarID, "2026-12-25", first.ID, "Wisemen"); err != nil {
+	if err := db.CalendarRepository.SetEntry(context.Background(), calendarID, "2026-12-25", first.ID, "Wisemen"); err != nil {
 		t.Fatalf("SetEntry: %v", err)
 	}
 
-	entries, err := db.CalendarRepository.ListEntries(calendarID)
+	entries, err := db.CalendarRepository.ListEntries(context.Background(), calendarID)
 	if err != nil {
 		t.Fatalf("ListEntries: %v", err)
 	}
@@ -250,11 +250,11 @@ func TestCalendarRepositoryContent(t *testing.T) {
 		t.Fatalf("entries = %+v, want one pinned entry", entries)
 	}
 
-	if err := db.CalendarRepository.SetEntry(calendarID, "2026-12-25", "", "Updated"); err != nil {
+	if err := db.CalendarRepository.SetEntry(context.Background(), calendarID, "2026-12-25", "", "Updated"); err != nil {
 		t.Fatalf("SetEntry re-pin: %v", err)
 	}
 
-	entries, err = db.CalendarRepository.ListEntries(calendarID)
+	entries, err = db.CalendarRepository.ListEntries(context.Background(), calendarID)
 	if err != nil {
 		t.Fatalf("ListEntries after re-pin: %v", err)
 	}
@@ -262,26 +262,26 @@ func TestCalendarRepositoryContent(t *testing.T) {
 		t.Fatalf("entries after re-pin = %+v, want message-only entry", entries)
 	}
 
-	if err := db.CalendarRepository.DeleteEntry(calendarID, "2026-12-25"); err != nil {
+	if err := db.CalendarRepository.DeleteEntry(context.Background(), calendarID, "2026-12-25"); err != nil {
 		t.Fatalf("DeleteEntry: %v", err)
 	}
-	if err := db.CalendarRepository.DeleteEntry(calendarID, "2026-12-25"); !errors.Is(err, ErrCalendarEntryNotFound) {
+	if err := db.CalendarRepository.DeleteEntry(context.Background(), calendarID, "2026-12-25"); !errors.Is(err, ErrCalendarEntryNotFound) {
 		t.Errorf("DeleteEntry twice = %v, want ErrCalendarEntryNotFound", err)
 	}
 
-	if err := db.CalendarRepository.SetEntry(calendarID, "2026-12-25", "no-such-media", "x"); !errors.Is(err, ErrCalendarUnknownMedia) {
+	if err := db.CalendarRepository.SetEntry(context.Background(), calendarID, "2026-12-25", "no-such-media", "x"); !errors.Is(err, ErrCalendarUnknownMedia) {
 		t.Errorf("SetEntry unknown media = %v, want ErrCalendarUnknownMedia", err)
 	}
 
 	// Assignments round-trip; ReplaceAssignments swaps the whole set.
-	if err := db.CalendarRepository.SetAssignment(calendarID, "2026-12-01", first.ID); err != nil {
+	if err := db.CalendarRepository.SetAssignment(context.Background(), calendarID, "2026-12-01", first.ID); err != nil {
 		t.Fatalf("SetAssignment: %v", err)
 	}
-	if err := db.CalendarRepository.SetAssignment(calendarID, "2026-12-02", second.ID); err != nil {
+	if err := db.CalendarRepository.SetAssignment(context.Background(), calendarID, "2026-12-02", second.ID); err != nil {
 		t.Fatalf("SetAssignment: %v", err)
 	}
 
-	assignments, err := db.CalendarRepository.ListAssignments(calendarID)
+	assignments, err := db.CalendarRepository.ListAssignments(context.Background(), calendarID)
 	if err != nil {
 		t.Fatalf("ListAssignments: %v", err)
 	}
@@ -291,13 +291,13 @@ func TestCalendarRepositoryContent(t *testing.T) {
 		t.Fatalf("assignments = %+v, want two rows in date order", assignments)
 	}
 
-	if err := db.CalendarRepository.ReplaceAssignments(
+	if err := db.CalendarRepository.ReplaceAssignments(context.Background(),
 		calendarID, map[string]string{"2026-12-03": second.ID},
 	); err != nil {
 		t.Fatalf("ReplaceAssignments: %v", err)
 	}
 
-	assignments, err = db.CalendarRepository.ListAssignments(calendarID)
+	assignments, err = db.CalendarRepository.ListAssignments(context.Background(), calendarID)
 	if err != nil {
 		t.Fatalf("ListAssignments after replace: %v", err)
 	}
@@ -306,26 +306,26 @@ func TestCalendarRepositoryContent(t *testing.T) {
 		t.Fatalf("assignments after replace = %+v, want only 2026-12-03", assignments)
 	}
 
-	if err := db.CalendarRepository.DeleteAssignment(calendarID, "2026-12-03"); err != nil {
+	if err := db.CalendarRepository.DeleteAssignment(context.Background(), calendarID, "2026-12-03"); err != nil {
 		t.Fatalf("DeleteAssignment: %v", err)
 	}
-	if err := db.CalendarRepository.DeleteAssignment(calendarID, "2026-12-03"); !errors.Is(err, ErrCalendarAssignmentNotFound) {
+	if err := db.CalendarRepository.DeleteAssignment(context.Background(), calendarID, "2026-12-03"); !errors.Is(err, ErrCalendarAssignmentNotFound) {
 		t.Errorf("DeleteAssignment twice = %v, want ErrCalendarAssignmentNotFound", err)
 	}
 
 	// Day resolution reports the pinned entry, the existing
 	// assignment, the pool, and the drawn-media used set.
-	if err := db.CalendarRepository.SetAssignment(calendarID, "2026-12-01", first.ID); err != nil {
+	if err := db.CalendarRepository.SetAssignment(context.Background(), calendarID, "2026-12-01", first.ID); err != nil {
 		t.Fatalf("SetAssignment: %v", err)
 	}
-	if err := db.CalendarRepository.SetAssignment(calendarID, "2026-12-02", second.ID); err != nil {
+	if err := db.CalendarRepository.SetAssignment(context.Background(), calendarID, "2026-12-02", second.ID); err != nil {
 		t.Fatalf("SetAssignment: %v", err)
 	}
-	if err := db.CalendarRepository.SetEntry(calendarID, "2026-12-25", second.ID, "Wisemen"); err != nil {
+	if err := db.CalendarRepository.SetEntry(context.Background(), calendarID, "2026-12-25", second.ID, "Wisemen"); err != nil {
 		t.Fatalf("SetEntry: %v", err)
 	}
 
-	pinned, err := db.CalendarRepository.DayResolution(calendarID, "2026-12-25")
+	pinned, err := db.CalendarRepository.DayResolution(context.Background(), calendarID, "2026-12-25")
 	if err != nil {
 		t.Fatalf("DayResolution pinned: %v", err)
 	}
@@ -342,7 +342,7 @@ func TestCalendarRepositoryContent(t *testing.T) {
 		t.Errorf("pinned used set = %v, want both assigned media", pinned.Used)
 	}
 
-	assigned, err := db.CalendarRepository.DayResolution(calendarID, "2026-12-01")
+	assigned, err := db.CalendarRepository.DayResolution(context.Background(), calendarID, "2026-12-01")
 	if err != nil {
 		t.Fatalf("DayResolution assigned: %v", err)
 	}
@@ -353,7 +353,7 @@ func TestCalendarRepositoryContent(t *testing.T) {
 		t.Errorf("assigned resolution = %+v, want assignment of first", assigned)
 	}
 
-	empty, err := db.CalendarRepository.DayResolution(calendarID, "2026-12-10")
+	empty, err := db.CalendarRepository.DayResolution(context.Background(), calendarID, "2026-12-10")
 	if err != nil {
 		t.Fatalf("DayResolution empty: %v", err)
 	}
@@ -361,16 +361,16 @@ func TestCalendarRepositoryContent(t *testing.T) {
 		t.Errorf("empty resolution = %+v, want no entry and no assignment", empty)
 	}
 
-	if _, err := db.CalendarRepository.DayResolution("no-such-id", "2026-12-01"); !errors.Is(err, ErrCalendarNotFound) {
+	if _, err := db.CalendarRepository.DayResolution(context.Background(), "no-such-id", "2026-12-01"); !errors.Is(err, ErrCalendarNotFound) {
 		t.Errorf("DayResolution unknown calendar = %v, want ErrCalendarNotFound", err)
 	}
-	if _, err := db.CalendarRepository.Pool("no-such-id"); !errors.Is(err, ErrCalendarNotFound) {
+	if _, err := db.CalendarRepository.Pool(context.Background(), "no-such-id"); !errors.Is(err, ErrCalendarNotFound) {
 		t.Errorf("Pool unknown calendar = %v, want ErrCalendarNotFound", err)
 	}
-	if _, err := db.CalendarRepository.ListEntries("no-such-id"); !errors.Is(err, ErrCalendarNotFound) {
+	if _, err := db.CalendarRepository.ListEntries(context.Background(), "no-such-id"); !errors.Is(err, ErrCalendarNotFound) {
 		t.Errorf("ListEntries unknown calendar = %v, want ErrCalendarNotFound", err)
 	}
-	if _, err := db.CalendarRepository.ListAssignments("no-such-id"); !errors.Is(err, ErrCalendarNotFound) {
+	if _, err := db.CalendarRepository.ListAssignments(context.Background(), "no-such-id"); !errors.Is(err, ErrCalendarNotFound) {
 		t.Errorf("ListAssignments unknown calendar = %v, want ErrCalendarNotFound", err)
 	}
 }

@@ -2,6 +2,7 @@ package database
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -73,8 +74,8 @@ type adventLedgerImport struct {
 // rows, so a failed import leaves the tables empty and retries on the
 // next start. The calendar YAML and the ledger files are only read,
 // never written.
-func importMediaAndCalendars(db *sql.DB, paths migrationPaths) error {
-	imported, err := calendarsHoldRows(db)
+func importMediaAndCalendars(ctx context.Context, db *sql.DB, paths migrationPaths) error {
+	imported, err := calendarsHoldRows(ctx, db)
 	if err != nil {
 		return err
 	}
@@ -88,13 +89,13 @@ func importMediaAndCalendars(db *sql.DB, paths migrationPaths) error {
 		return err
 	}
 
-	tx, err := db.Begin()
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("beginning calendar import: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if err := importAdventContent(tx, paths, file); err != nil {
+	if err := importAdventContent(ctx, tx, paths, file); err != nil {
 		return err
 	}
 
@@ -107,9 +108,9 @@ func importMediaAndCalendars(db *sql.DB, paths migrationPaths) error {
 
 // calendarsHoldRows reports whether the calendars table already holds
 // rows, so the import is a no-op once it has run.
-func calendarsHoldRows(db *sql.DB) (bool, error) {
+func calendarsHoldRows(ctx context.Context, db *sql.DB) (bool, error) {
 	var count int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM calendars`).Scan(&count); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM calendars`).Scan(&count); err != nil {
 		return false, fmt.Errorf("counting calendars: %w", err)
 	}
 
@@ -119,28 +120,28 @@ func calendarsHoldRows(db *sql.DB) (bool, error) {
 // importAdventContent imports the media files, the Advent calendar with
 // its pool, the YAML entries, and the season ledger inside the
 // transaction.
-func importAdventContent(tx *sql.Tx, paths migrationPaths, file *calendarImportFile) error {
-	media, err := importMediaFiles(tx, paths.mediaDir, adventImageDir(file))
+func importAdventContent(ctx context.Context, tx *sql.Tx, paths migrationPaths, file *calendarImportFile) error {
+	media, err := importMediaFiles(ctx, tx, paths.mediaDir, adventImageDir(file))
 	if err != nil {
 		return err
 	}
 
-	calendarID, err := insertAdventCalendar(tx, file, media)
+	calendarID, err := insertAdventCalendar(ctx, tx, file, media)
 	if err != nil {
 		return err
 	}
 
-	if err := importCalendarEntries(tx, calendarID, file, media.byFile); err != nil {
+	if err := importCalendarEntries(ctx, tx, calendarID, file, media.byFile); err != nil {
 		return err
 	}
 
-	return importLedgerAssignments(tx, calendarID, paths.calendarLedgerDir, media.byFile)
+	return importLedgerAssignments(ctx, tx, calendarID, paths.calendarLedgerDir, media.byFile)
 }
 
 // insertAdventCalendar inserts the Advent calendar row with the resolved
 // range and the imported media as its pool, returning the new calendar
 // id.
-func insertAdventCalendar(tx *sql.Tx, file *calendarImportFile, media importedMedia) (string, error) {
+func insertAdventCalendar(ctx context.Context, tx *sql.Tx, file *calendarImportFile, media importedMedia) (string, error) {
 	start, end, err := adventRange(file)
 	if err != nil {
 		return "", err
@@ -151,7 +152,7 @@ func insertAdventCalendar(tx *sql.Tx, file *calendarImportFile, media importedMe
 		return "", fmt.Errorf("generating calendar id: %w", err)
 	}
 
-	if _, err := tx.Exec(
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO calendars (id, name, start_date, end_date, type)
 		 VALUES (?, 'Advent', ?, ?, 'advent')`,
 		calendarID, start, end,
@@ -160,7 +161,7 @@ func insertAdventCalendar(tx *sql.Tx, file *calendarImportFile, media importedMe
 	}
 
 	for position, mediaID := range media.order {
-		if _, err := tx.Exec(
+		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO calendar_pool (calendar_id, media_id, position) VALUES (?, ?, ?)`,
 			calendarID, mediaID, position,
 		); err != nil {
@@ -183,7 +184,7 @@ type importedMedia struct {
 // be decoded is skipped with a log line: entries and ledger rows naming
 // it keep their text with no media link, as the app does for a missing
 // file.
-func importMediaFiles(tx *sql.Tx, mediaDir, imageDir string) (importedMedia, error) {
+func importMediaFiles(ctx context.Context, tx *sql.Tx, mediaDir, imageDir string) (importedMedia, error) {
 	imported := importedMedia{byFile: map[string]string{}}
 
 	names, err := adventImageNames(imageDir)
@@ -194,7 +195,7 @@ func importMediaFiles(tx *sql.Tx, mediaDir, imageDir string) (importedMedia, err
 	thumbDir := filepath.Join(mediaDir, "thumbs")
 
 	for _, name := range names {
-		id, err := importMediaFile(tx, thumbDir, imageDir, name)
+		id, err := importMediaFile(ctx, tx, thumbDir, imageDir, name)
 		if err != nil {
 			return imported, err
 		}
@@ -253,7 +254,7 @@ func isJPEGFile(entry os.DirEntry) bool {
 // thumbnail, returning the new media id. A file that cannot be decoded
 // is skipped with a log line and returns an empty id, leaving entries
 // and ledger rows naming it with no media link.
-func importMediaFile(tx *sql.Tx, thumbDir, imageDir, name string) (string, error) {
+func importMediaFile(ctx context.Context, tx *sql.Tx, thumbDir, imageDir, name string) (string, error) {
 	source, err := filepath.Abs(filepath.Join(imageDir, name))
 	if err != nil {
 		return "", fmt.Errorf("resolving advent image %q: %w", name, err)
@@ -286,7 +287,7 @@ func importMediaFile(tx *sql.Tx, thumbDir, imageDir, name string) (string, error
 		return "", err
 	}
 
-	if _, err := tx.Exec(
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO media_items (id, name, file_path, thumb_path, byte_size, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?)`,
 		id, name, source, thumbPath, info.Size(),
@@ -299,6 +300,7 @@ func importMediaFile(tx *sql.Tx, thumbDir, imageDir, name string) (string, error
 }
 
 func importCalendarEntries(
+	ctx context.Context,
 	tx *sql.Tx,
 	calendarID string,
 	file *calendarImportFile,
@@ -314,7 +316,7 @@ func importCalendarEntries(
 			return err
 		}
 
-		if err := insertCalendarEntry(tx, calendarID, entry); err != nil {
+		if err := insertCalendarEntry(ctx, tx, calendarID, entry); err != nil {
 			return err
 		}
 	}
@@ -366,13 +368,13 @@ func entryMediaLink(image string, mediaByFile map[string]string) (string, bool) 
 
 // insertCalendarEntry inserts one imported entry row, storing no media
 // link when the entry has none.
-func insertCalendarEntry(tx *sql.Tx, calendarID string, entry CalendarEntry) error {
+func insertCalendarEntry(ctx context.Context, tx *sql.Tx, calendarID string, entry CalendarEntry) error {
 	var mediaID any
 	if entry.HasMedia {
 		mediaID = entry.MediaID
 	}
 
-	if _, err := tx.Exec(
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO calendar_entries (calendar_id, date, media_id, message)
 		 VALUES (?, ?, ?, ?)`,
 		calendarID, entry.Date, mediaID, entry.Message,
@@ -387,6 +389,7 @@ func insertCalendarEntry(tx *sql.Tx, calendarID string, entry CalendarEntry) err
 // assignment naming an image the import did not register is skipped
 // with a log line: an assignment row needs a media reference.
 func importLedgerAssignments(
+	ctx context.Context,
 	tx *sql.Tx,
 	calendarID, ledgerDir string,
 	mediaByFile map[string]string,
@@ -410,7 +413,7 @@ func importLedgerAssignments(
 			continue
 		}
 
-		if err := insertCalendarAssignment(tx, calendarID, assignment); err != nil {
+		if err := insertCalendarAssignment(ctx, tx, calendarID, assignment); err != nil {
 			return err
 		}
 	}
@@ -465,8 +468,8 @@ func ledgerAssignmentImport(date, name string, mediaByFile map[string]string) (C
 }
 
 // insertCalendarAssignment inserts one imported assignment row.
-func insertCalendarAssignment(tx *sql.Tx, calendarID string, assignment CalendarAssignment) error {
-	if _, err := tx.Exec(
+func insertCalendarAssignment(ctx context.Context, tx *sql.Tx, calendarID string, assignment CalendarAssignment) error {
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO calendar_assignments (calendar_id, date, media_id) VALUES (?, ?, ?)`,
 		calendarID, assignment.Date, assignment.MediaID,
 	); err != nil {

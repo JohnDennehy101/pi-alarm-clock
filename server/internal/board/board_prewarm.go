@@ -167,7 +167,7 @@ func (b *BoardService) PrewarmAlarmBoard(
 		return
 	}
 
-	timeline, err := b.resolveAlarmTimeline(req)
+	timeline, err := b.resolveAlarmTimeline(ctx, req)
 	if err != nil {
 		log.Printf(
 			"Board prewarm: board preset %q, timeline %q + intro %q invalid: %v",
@@ -181,8 +181,8 @@ func (b *BoardService) PrewarmAlarmBoard(
 		withoutIntro.Intro = ""
 		withoutIntro.IntroDuration = nil
 
-		if timeline, err = b.resolveAlarmTimeline(withoutIntro); err != nil {
-			if timeline, err = b.resolveAlarmTimeline(PrewarmRequest{}); err != nil {
+		if timeline, err = b.resolveAlarmTimeline(ctx, withoutIntro); err != nil {
+			if timeline, err = b.resolveAlarmTimeline(ctx, PrewarmRequest{}); err != nil {
 				return
 			}
 		}
@@ -195,10 +195,11 @@ func (b *BoardService) PrewarmAlarmBoard(
 // reference resolves through the preset store; without one, the order
 // expression resolves as before.
 func (b *BoardService) resolveAlarmTimeline(
+	ctx context.Context,
 	req PrewarmRequest,
 ) (*Timeline, error) {
 	if strings.TrimSpace(req.Preset) != "" {
-		return b.ResolvePresetTimelineForCast(req.Preset, req.Intro, req.IntroDuration)
+		return b.ResolvePresetTimelineForCast(ctx, req.Preset, req.Intro, req.IntroDuration)
 	}
 
 	return b.ResolveTimelineForCast(req.Order, req.Intro, req.IntroDuration)

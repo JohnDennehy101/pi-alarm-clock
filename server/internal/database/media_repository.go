@@ -2,6 +2,7 @@ package database
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -58,8 +59,8 @@ func NewMediaRepository(db *sql.DB, mediaDir string) *MediaRepository {
 }
 
 // List returns every media item with the calendars referencing it.
-func (r *MediaRepository) List() ([]MediaItem, error) {
-	rows, err := r.db.Query(
+func (r *MediaRepository) List(ctx context.Context) ([]MediaItem, error) {
+	rows, err := r.db.QueryContext(ctx,
 		`SELECT id, name, file_path, thumb_path, byte_size, created_at
 		 FROM media_items ORDER BY created_at DESC, name`,
 	)
@@ -73,7 +74,7 @@ func (r *MediaRepository) List() ([]MediaItem, error) {
 		return nil, err
 	}
 
-	refByMedia, err := r.mediaReferences()
+	refByMedia, err := r.mediaReferences(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +152,7 @@ func attachMediaReferences(items []MediaItem, refByMedia map[string][]mediaRefer
 // generated thumbnail under the media data directory, then registers the
 // media row. The stored files are re-encoded JPEGs regardless of the
 // source format.
-func (r *MediaRepository) Insert(name string, source []byte) (MediaItem, error) {
+func (r *MediaRepository) Insert(ctx context.Context, name string, source []byte) (MediaItem, error) {
 	img, _, err := image.Decode(bytes.NewReader(source))
 	if err != nil {
 		return MediaItem{}, fmt.Errorf(
@@ -184,7 +185,7 @@ func (r *MediaRepository) Insert(name string, source []byte) (MediaItem, error) 
 
 	item.CreatedAt = time.Now().UTC()
 
-	if err := r.insertMediaRow(item); err != nil {
+	if err := r.insertMediaRow(ctx, item); err != nil {
 		return MediaItem{}, err
 	}
 
@@ -233,8 +234,8 @@ func (r *MediaRepository) storeMediaFiles(item MediaItem, original, thumb []byte
 
 // insertMediaRow registers the item's row, removing its stored files
 // when the insert fails.
-func (r *MediaRepository) insertMediaRow(item MediaItem) error {
-	if _, err := r.db.Exec(
+func (r *MediaRepository) insertMediaRow(ctx context.Context, item MediaItem) error {
+	if _, err := r.db.ExecContext(ctx,
 		`INSERT INTO media_items (id, name, file_path, thumb_path, byte_size, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?)`,
 		item.ID, item.Name, item.FilePath, item.ThumbPath, item.ByteSize,
@@ -254,13 +255,13 @@ func (r *MediaRepository) insertMediaRow(item MediaItem) error {
 // An imported item's original is the user's own file outside the media
 // data directory, so only files stored under that directory are
 // removed.
-func (r *MediaRepository) Delete(id string) error {
-	item, err := r.get(id)
+func (r *MediaRepository) Delete(ctx context.Context, id string) error {
+	item, err := r.get(ctx, id)
 	if err != nil {
 		return err
 	}
 
-	result, err := r.db.Exec(`DELETE FROM media_items WHERE id = ?`, id)
+	result, err := r.db.ExecContext(ctx, `DELETE FROM media_items WHERE id = ?`, id)
 	if err != nil {
 		// The ON DELETE RESTRICT references from pool, entry, and
 		// assignment rows refuse deleting referenced media; surface
@@ -304,12 +305,12 @@ func (r *MediaRepository) removeLibraryFiles(item MediaItem) {
 // CalendarsReferencingMedia names the calendars whose pool, entries, or
 // assignments point at the media item, sorted by name. It explains a
 // delete the RESTRICT references refused.
-func (r *MediaRepository) CalendarsReferencingMedia(id string) ([]string, error) {
-	if _, err := r.get(id); err != nil {
+func (r *MediaRepository) CalendarsReferencingMedia(ctx context.Context, id string) ([]string, error) {
+	if _, err := r.get(ctx, id); err != nil {
 		return nil, err
 	}
 
-	refByMedia, err := r.mediaReferences()
+	refByMedia, err := r.mediaReferences(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -327,8 +328,8 @@ func (r *MediaRepository) CalendarsReferencingMedia(id string) ([]string, error)
 // original is the user's own advent file outside the media data
 // directory, so serving resolves through the repository instead of a
 // directory root.
-func (r *MediaRepository) StoredPaths(id string) (original, thumbnail string, err error) {
-	item, err := r.get(id)
+func (r *MediaRepository) StoredPaths(ctx context.Context, id string) (original, thumbnail string, err error) {
+	item, err := r.get(ctx, id)
 	if err != nil {
 		return "", "", err
 	}
@@ -336,11 +337,11 @@ func (r *MediaRepository) StoredPaths(id string) (original, thumbnail string, er
 	return item.FilePath, item.ThumbPath, nil
 }
 
-func (r *MediaRepository) get(id string) (MediaItem, error) {
+func (r *MediaRepository) get(ctx context.Context, id string) (MediaItem, error) {
 	var item MediaItem
 	var createdAt string
 
-	err := r.db.QueryRow(
+	err := r.db.QueryRowContext(ctx,
 		`SELECT id, name, file_path, thumb_path, byte_size, created_at
 		 FROM media_items WHERE id = ?`,
 		id,
@@ -367,8 +368,8 @@ type mediaReference struct {
 
 // mediaReferences lists every (media, calendar) reference across the
 // pool, entry, and assignment tables.
-func (r *MediaRepository) mediaReferences() (map[string][]mediaReference, error) {
-	rows, err := r.db.Query(
+func (r *MediaRepository) mediaReferences(ctx context.Context) (map[string][]mediaReference, error) {
+	rows, err := r.db.QueryContext(ctx,
 		`SELECT refs.media_id, calendars.name
 		 FROM (
 		 	SELECT media_id, calendar_id FROM calendar_pool

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -23,7 +24,7 @@ func TestCalendarRandomSweepCoversRangeWithoutRepeats(t *testing.T) {
 		t, db, "Winter Advent", "2025-12-01", "2025-12-24", pool,
 	)
 
-	proposal, err := service.RandomAssignments(calendar.CalendarID(cal.ID))
+	proposal, err := service.RandomAssignments(context.Background(), calendar.CalendarID(cal.ID))
 	if err != nil {
 		t.Fatalf("random sweep: %v", err)
 	}
@@ -66,7 +67,7 @@ func TestCalendarRandomSweepLeavesDatesUnassignedWhenPoolExhausted(t *testing.T)
 		t, db, "Short Advent", "2025-12-01", "2025-12-05", pool,
 	)
 
-	proposal, err := service.RandomAssignments(calendar.CalendarID(cal.ID))
+	proposal, err := service.RandomAssignments(context.Background(), calendar.CalendarID(cal.ID))
 	if err != nil {
 		t.Fatalf("random sweep: %v", err)
 	}
@@ -91,7 +92,7 @@ func TestCalendarRandomSweepLeavesDatesUnassignedWhenPoolExhausted(t *testing.T)
 		}
 	}
 
-	assignments, err := db.CalendarRepository.ListAssignments(cal.ID)
+	assignments, err := db.CalendarRepository.ListAssignments(context.Background(), cal.ID)
 	if err != nil {
 		t.Fatalf("listing assignments: %v", err)
 	}
@@ -116,12 +117,12 @@ func TestCalendarRandomSweepDiffersBetweenCalls(t *testing.T) {
 		t, db, "Winter Advent", "2025-12-01", "2025-12-24", pool,
 	)
 
-	first, err := service.RandomAssignments(calendar.CalendarID(cal.ID))
+	first, err := service.RandomAssignments(context.Background(), calendar.CalendarID(cal.ID))
 	if err != nil {
 		t.Fatalf("first sweep: %v", err)
 	}
 
-	second, err := service.RandomAssignments(calendar.CalendarID(cal.ID))
+	second, err := service.RandomAssignments(context.Background(), calendar.CalendarID(cal.ID))
 	if err != nil {
 		t.Fatalf("second sweep: %v", err)
 	}
@@ -144,7 +145,7 @@ func TestCalendarRandomSweepDiffersBetweenCalls(t *testing.T) {
 func TestCalendarRandomSweepUnknownCalendar(t *testing.T) {
 	service, _ := contentCalendarService(t)
 
-	_, err := service.RandomAssignments("no-such-id")
+	_, err := service.RandomAssignments(context.Background(), "no-such-id")
 	if err == nil {
 		t.Fatal("expected an error for an unknown calendar reference")
 	}

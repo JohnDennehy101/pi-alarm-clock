@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,7 @@ import (
 func sendPairRequest(t *testing.T, handler http.Handler, remoteAddr, body string) *httptest.ResponseRecorder {
 	t.Helper()
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/pair", strings.NewReader(body))
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/v1/auth/pair", strings.NewReader(body))
 	req.RemoteAddr = remoteAddr
 	req.Header.Set("Content-Type", "application/json")
 
@@ -210,7 +211,7 @@ func TestListDevicesReturnsPairedDevices(t *testing.T) {
 	a := &API{devices: store}
 
 	rec := httptest.NewRecorder()
-	a.listDevices(rec, httptest.NewRequest(http.MethodGet, "/api/v1/devices", nil))
+	a.listDevices(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/devices", nil))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -237,7 +238,7 @@ func TestListDevicesEmpty(t *testing.T) {
 	a := &API{devices: store}
 
 	rec := httptest.NewRecorder()
-	a.listDevices(rec, httptest.NewRequest(http.MethodGet, "/api/v1/devices", nil))
+	a.listDevices(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/devices", nil))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -266,7 +267,7 @@ func TestRevokeDeviceSuccess(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("DELETE /api/v1/devices/{id}", a.revokeDevice)
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/v1/devices/"+device.ID, nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodDelete, "/api/v1/devices/"+device.ID, nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 
@@ -287,7 +288,7 @@ func TestRevokeDeviceUnknown(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("DELETE /api/v1/devices/{id}", a.revokeDevice)
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/v1/devices/no-such-id", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodDelete, "/api/v1/devices/no-such-id", nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 

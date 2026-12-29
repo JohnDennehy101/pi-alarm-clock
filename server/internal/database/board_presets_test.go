@@ -40,7 +40,7 @@ presets:
 	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
 	}
-	if err := seedDatabase(db, paths); err != nil {
+	if err := seedDatabase(context.Background(), db, paths); err != nil {
 		t.Fatalf("seedDatabase: %v", err)
 	}
 
@@ -87,11 +87,11 @@ presets:
 
 	// The reference is enforced: deleting a referenced preset is refused,
 	// deleting an unreferenced one succeeds.
-	if _, err := db.Exec(`DELETE FROM board_presets WHERE name = 'default'`); err == nil {
+	if _, err := db.ExecContext(context.Background(), `DELETE FROM board_presets WHERE name = 'default'`); err == nil {
 		t.Error("deleting referenced preset default succeeded, want foreign key refusal")
 	}
 
-	if _, err := db.Exec(`DELETE FROM board_presets WHERE name = 'interleaved'`); err != nil {
+	if _, err := db.ExecContext(context.Background(), `DELETE FROM board_presets WHERE name = 'interleaved'`); err != nil {
 		t.Errorf("deleting unreferenced preset interleaved: %v", err)
 	}
 }
@@ -114,7 +114,7 @@ presets:
 	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
 	}
-	if err := seedDatabase(db, paths); err != nil {
+	if err := seedDatabase(context.Background(), db, paths); err != nil {
 		t.Fatalf("seedDatabase: %v", err)
 	}
 
@@ -134,7 +134,7 @@ presets:
 
 	// The backfilled values are restored to the expression column.
 	var boardTimeline string
-	if err := db.QueryRow(`SELECT board_timeline FROM alarms WHERE id = 'preset-alarm'`).Scan(&boardTimeline); err != nil {
+	if err := db.QueryRowContext(context.Background(), `SELECT board_timeline FROM alarms WHERE id = 'preset-alarm'`).Scan(&boardTimeline); err != nil {
 		t.Fatalf("querying restored alarm: %v", err)
 	}
 
@@ -142,7 +142,7 @@ presets:
 		t.Errorf("preset-alarm board_timeline = %q, want %q", boardTimeline, "morning")
 	}
 
-	if err := db.QueryRow(`SELECT board_timeline FROM alarms WHERE id = 'custom-alarm'`).Scan(&boardTimeline); err != nil {
+	if err := db.QueryRowContext(context.Background(), `SELECT board_timeline FROM alarms WHERE id = 'custom-alarm'`).Scan(&boardTimeline); err != nil {
 		t.Fatalf("querying custom alarm: %v", err)
 	}
 
@@ -174,7 +174,7 @@ func TestBoardPresetsMigrationSeedsBuiltins(t *testing.T) {
 	}
 
 	var count int
-	if err := db.DB.QueryRow(`SELECT COUNT(*) FROM board_presets`).Scan(&count); err != nil {
+	if err := db.DB.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM board_presets`).Scan(&count); err != nil {
 		t.Fatalf("counting presets: %v", err)
 	}
 
@@ -238,7 +238,7 @@ func writeTimelineFile(t *testing.T, dataDir, content string) {
 func insertLegacyAlarm(t *testing.T, db *sql.DB, id, boardTimeline string) {
 	t.Helper()
 
-	if _, err := db.Exec(
+	if _, err := db.ExecContext(context.Background(),
 		`INSERT INTO alarms (id, name, time, target_type, target_id, source_type,
 		                     created_at, updated_at, board_timeline)
 		 VALUES (?, ?, '07:00', 'speaker', 'spk-1', 'radio',
@@ -254,7 +254,7 @@ func assertAlarmBoardTimeline(t *testing.T, db *sql.DB, id, wantTimeline, wantPr
 
 	var timeline string
 	var preset sql.NullString
-	if err := db.QueryRow(
+	if err := db.QueryRowContext(context.Background(),
 		`SELECT board_timeline, board_timeline_preset FROM alarms WHERE id = ?`,
 		id,
 	).Scan(&timeline, &preset); err != nil {
@@ -278,7 +278,7 @@ func assertAlarmBoardTimeline(t *testing.T, db *sql.DB, id, wantTimeline, wantPr
 func queryPreset(t *testing.T, db *sql.DB, name string) (composition string, builtIn bool, ok bool) {
 	t.Helper()
 
-	err := db.QueryRow(
+	err := db.QueryRowContext(context.Background(),
 		`SELECT composition, built_in FROM board_presets WHERE name = ?`,
 		name,
 	).Scan(&composition, &builtIn)
@@ -295,7 +295,7 @@ func queryPreset(t *testing.T, db *sql.DB, name string) (composition string, bui
 func columnExists(t *testing.T, db *sql.DB, table, column string) bool {
 	t.Helper()
 
-	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
+	rows, err := db.QueryContext(context.Background(), `PRAGMA table_info(`+table+`)`)
 	if err != nil {
 		t.Fatalf("reading %s columns: %v", table, err)
 	}
@@ -329,7 +329,7 @@ func tableExists(t *testing.T, db *sql.DB, table string) bool {
 	t.Helper()
 
 	var count int
-	if err := db.QueryRow(
+	if err := db.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`,
 		table,
 	).Scan(&count); err != nil {

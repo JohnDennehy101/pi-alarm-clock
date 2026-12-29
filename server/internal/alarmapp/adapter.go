@@ -1,6 +1,7 @@
 package alarmapp
 
 import (
+	"context"
 	"errors"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
@@ -22,8 +23,8 @@ func NewBoardPresetStorePort(repo *database.BoardPresetRepository) BoardPresetSt
 	return &boardPresetStoreAdapter{repo: repo}
 }
 
-func (a *boardPresetStoreAdapter) Get(name string) (BoardPreset, error) {
-	preset, err := a.repo.Get(name)
+func (a *boardPresetStoreAdapter) Get(ctx context.Context, name string) (BoardPreset, error) {
+	preset, err := a.repo.Get(ctx, name)
 	if err != nil {
 		if errors.Is(err, database.ErrBoardPresetNotFound) {
 			return BoardPreset{}, ErrBoardPresetNotFound
@@ -51,8 +52,8 @@ func NewCalendarStorePort(repo *database.CalendarRepository) CalendarStore {
 	return &calendarStoreAdapter{repo: repo}
 }
 
-func (a *calendarStoreAdapter) Get(id string) (Calendar, error) {
-	cal, err := a.repo.Get(id)
+func (a *calendarStoreAdapter) Get(ctx context.Context, id string) (Calendar, error) {
+	cal, err := a.repo.Get(ctx, id)
 	if err != nil {
 		if errors.Is(err, database.ErrCalendarNotFound) {
 			return Calendar{}, ErrCalendarNotFound

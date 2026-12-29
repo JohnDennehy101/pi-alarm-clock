@@ -38,13 +38,13 @@ type Calendar struct {
 // BoardPresetStore is the consumer-owned port for looking up stored board
 // presets by name. A nil store skips the preset reference check.
 type BoardPresetStore interface {
-	Get(name string) (BoardPreset, error)
+	Get(ctx context.Context, name string) (BoardPreset, error)
 }
 
 // CalendarStore is the consumer-owned port for looking up stored calendars
 // by ID. A nil store skips the calendar reference check.
 type CalendarStore interface {
-	Get(id string) (Calendar, error)
+	Get(ctx context.Context, id string) (Calendar, error)
 }
 
 // SonosPlayer is the consumer-owned port for Sonos playback control during

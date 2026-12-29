@@ -100,7 +100,7 @@ func TestPrewarmAlarmBoardCarriesCalendarReference(t *testing.T) {
 
 	// The warm clip renders the addressed calendar, so its recording
 	// draw leaves the session's date in the calendar's ledger.
-	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	assignments, err := db.CalendarRepository.ListAssignments(context.Background(), calendar.ID)
 	if err != nil {
 		t.Fatalf("listing assignments: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestPrewarmAlarmBoardWithoutCalendarRecordsNothing(t *testing.T) {
 
 	waitForInvocations(t, board.video.encoder.(*fakeStoryboardEncoder), 2)
 
-	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	assignments, err := db.CalendarRepository.ListAssignments(context.Background(), calendar.ID)
 	if err != nil {
 		t.Fatalf("listing assignments: %v", err)
 	}
@@ -236,7 +236,7 @@ func TestBoardPrewarmerPrewarmsUpcomingAlarm(t *testing.T) {
 
 	// The prewarmer hands the alarm's stored calendar reference to the
 	// warm clip, so the alarm's ledger carries the session's draw.
-	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	assignments, err := db.CalendarRepository.ListAssignments(context.Background(), calendar.ID)
 	if err != nil {
 		t.Fatalf("listing assignments: %v", err)
 	}

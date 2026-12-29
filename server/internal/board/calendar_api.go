@@ -37,13 +37,13 @@ func (b *BoardService) LiveCalendarView(
 
 	switch panel {
 	case display.PanelCalendarCountdown:
-		return service.CountdownView(id, now, 90*time.Second)
+		return service.CountdownView(ctx, id, now, 90*time.Second)
 	case display.PanelCalendarReveal:
 		return service.RevealView(ctx, id, now, 2)
 	case display.PanelCalendarContent:
 		return service.ContentView(ctx, id, now)
 	default:
-		return service.GridView(id, now)
+		return service.GridView(ctx, id, now)
 	}
 }
 

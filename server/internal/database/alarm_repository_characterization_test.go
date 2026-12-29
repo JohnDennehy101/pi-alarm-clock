@@ -535,7 +535,7 @@ func TestAlarmRepoBoardPresetFKConstraint(t *testing.T) {
 	defer func() { _ = db.Close() }()
 
 	// Create a preset and an alarm referencing it.
-	if err := db.BoardPresetRepository.Create("my-preset", "weather,bus.map"); err != nil {
+	if err := db.BoardPresetRepository.Create(ctx, "my-preset", "weather,bus.map"); err != nil {
 		t.Fatalf("create preset: %v", err)
 	}
 
@@ -554,7 +554,7 @@ func TestAlarmRepoBoardPresetFKConstraint(t *testing.T) {
 	}
 
 	// Deleting the referenced preset must fail.
-	err = db.BoardPresetRepository.Delete("my-preset")
+	err = db.BoardPresetRepository.Delete(context.Background(), "my-preset")
 	if err == nil {
 		t.Fatal("expected an error deleting a preset referenced by an alarm")
 	}
@@ -569,7 +569,7 @@ func TestAlarmRepoCalendarFKConstraint(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 
-	calendar, err := db.CalendarRepository.Create(CalendarDraft{
+	calendar, err := db.CalendarRepository.Create(context.Background(), CalendarDraft{
 		Name:      "FK Test",
 		Type:      CalendarTypeStandard,
 		StartDate: "2026-01-01",
@@ -594,7 +594,7 @@ func TestAlarmRepoCalendarFKConstraint(t *testing.T) {
 	}
 
 	// Deleting the referenced calendar must fail.
-	err = db.CalendarRepository.Delete(calendar.ID)
+	err = db.CalendarRepository.Delete(context.Background(), calendar.ID)
 	if err == nil {
 		t.Fatal("expected an error deleting a calendar referenced by an alarm")
 	}

@@ -40,7 +40,7 @@ type BoardService struct {
 type BoardProvider interface {
 	ResolveTimeline(order string) (*Timeline, error)
 	ResolveTimelineForCast(order, intro string, introDuration *time.Duration) (*Timeline, error)
-	ResolvePresetTimelineForCast(preset, intro string, introDuration *time.Duration) (*Timeline, error)
+	ResolvePresetTimelineForCast(ctx context.Context, preset, intro string, introDuration *time.Duration) (*Timeline, error)
 	BoardURLForTimeline(context.Context, BoardRenderRequest, string) (string, error)
 	BoardVideoURLForTimeline(context.Context, BoardRenderRequest) (string, error)
 	PrewarmVideoForTimeline(context.Context, BoardRenderRequest) error

@@ -41,11 +41,11 @@ func (s *Service) Create(
 		return err
 	}
 
-	if err := s.validateBoardTimelinePreset(a); err != nil {
+	if err := s.validateBoardTimelinePreset(ctx, a); err != nil {
 		return err
 	}
 
-	if err := s.validateCalendarReference(a); err != nil {
+	if err := s.validateCalendarReference(ctx, a); err != nil {
 		return err
 	}
 
@@ -88,11 +88,11 @@ func (s *Service) Update(
 		return err
 	}
 
-	if err := s.validateBoardTimelinePreset(a); err != nil {
+	if err := s.validateBoardTimelinePreset(ctx, a); err != nil {
 		return err
 	}
 
-	if err := s.validateCalendarReference(a); err != nil {
+	if err := s.validateCalendarReference(ctx, a); err != nil {
 		return err
 	}
 
@@ -507,7 +507,7 @@ func validateChromecastText(settings alarm.ChromecastSettings) error {
 // against the stored presets, naming the field when the name is
 // unknown, so a bad reference fails at save instead of casting a stale
 // or default timeline.
-func (s *Service) validateBoardTimelinePreset(a *alarm.Alarm) error {
+func (s *Service) validateBoardTimelinePreset(ctx context.Context, a *alarm.Alarm) error {
 	if !a.Chromecast.Enabled {
 		return nil
 	}
@@ -517,7 +517,7 @@ func (s *Service) validateBoardTimelinePreset(a *alarm.Alarm) error {
 		return nil
 	}
 
-	if _, err := s.presets.Get(preset); err != nil {
+	if _, err := s.presets.Get(ctx, preset); err != nil {
 		if errors.Is(err, ErrBoardPresetNotFound) {
 			return fmt.Errorf(
 				"chromecast board timeline preset %q is unknown",
@@ -535,7 +535,7 @@ func (s *Service) validateBoardTimelinePreset(a *alarm.Alarm) error {
 // against the stored calendars, naming the field when the ID is
 // unknown, so a bad reference fails at save instead of casting the
 // calendar panels from a calendar that does not exist.
-func (s *Service) validateCalendarReference(a *alarm.Alarm) error {
+func (s *Service) validateCalendarReference(ctx context.Context, a *alarm.Alarm) error {
 	if !a.Chromecast.Enabled {
 		return nil
 	}
@@ -545,7 +545,7 @@ func (s *Service) validateCalendarReference(a *alarm.Alarm) error {
 		return nil
 	}
 
-	if _, err := s.calendars.Get(calendarID); err != nil {
+	if _, err := s.calendars.Get(ctx, calendarID); err != nil {
 		if errors.Is(err, ErrCalendarNotFound) {
 			return fmt.Errorf(
 				"chromecast calendar ID %q is unknown",

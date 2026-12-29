@@ -41,7 +41,7 @@ type mediaItem struct {
 }
 
 func (a *API) listMedia(w http.ResponseWriter, r *http.Request) {
-	items, err := a.services.MediaService.List()
+	items, err := a.services.MediaService.List(r.Context())
 	if err != nil {
 		writeInternalError(w, err)
 
@@ -66,7 +66,7 @@ func (a *API) uploadMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item, err := a.services.MediaService.Insert(uploadName(filename), data)
+	item, err := a.services.MediaService.Insert(r.Context(), uploadName(filename), data)
 	if err != nil {
 		writeUploadInsertError(w, err)
 
@@ -149,12 +149,12 @@ func writeUploadInsertError(w http.ResponseWriter, err error) {
 func (a *API) deleteMedia(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	err := a.services.MediaService.Delete(id)
+	err := a.services.MediaService.Delete(r.Context(), id)
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, media.ErrInUse):
-		names, namesErr := a.services.MediaService.CalendarsReferencingMedia(id)
+		names, namesErr := a.services.MediaService.CalendarsReferencingMedia(r.Context(), id)
 		if namesErr != nil {
 			writeInternalError(w, namesErr)
 

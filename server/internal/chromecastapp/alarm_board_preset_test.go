@@ -18,7 +18,7 @@ type fakeBoardPresetStore struct {
 	presets map[string]string
 }
 
-func (f fakeBoardPresetStore) Get(name string) (alarmapp.BoardPreset, error) {
+func (f fakeBoardPresetStore) Get(ctx context.Context, name string) (alarmapp.BoardPreset, error) {
 	_, ok := f.presets[name]
 	if !ok {
 		return alarmapp.BoardPreset{}, alarmapp.ErrBoardPresetNotFound
@@ -121,7 +121,7 @@ func TestChromecastTimelineForCastResolvesPresetReference(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 
-	if err := db.BoardPresetRepository.Create("morning", "calendar.grid,weather:30s"); err != nil {
+	if err := db.BoardPresetRepository.Create(context.Background(), "morning", "calendar.grid,weather:30s"); err != nil {
 		t.Fatalf("Create preset: %v", err)
 	}
 
@@ -136,7 +136,7 @@ func TestChromecastTimelineForCastResolvesPresetReference(t *testing.T) {
 	// "morning" is not a catalog preset, so the cast follows the stored
 	// reference's composition directly rather than name-matching an
 	// order expression.
-	timeline, err := cast.timelineFor("morning", "", "", nil)
+	timeline, err := cast.timelineFor(context.Background(), "morning", "", "", nil)
 	if err != nil {
 		t.Fatalf("timelineFor(preset): %v", err)
 	}
@@ -150,7 +150,7 @@ func TestChromecastTimelineForCastResolvesPresetReference(t *testing.T) {
 
 	// An unknown reference fails instead of silently casting the default;
 	// the cast path adapts to a default timeline itself.
-	if _, err := cast.timelineFor("no-such-preset", "", "", nil); err == nil {
+	if _, err := cast.timelineFor(context.Background(), "no-such-preset", "", "", nil); err == nil {
 		t.Fatal("timelineFor(unknown preset) = nil, want error")
 	}
 }
@@ -164,7 +164,7 @@ func TestMigratedPresetAlarmCastsItsPreset(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 
-	if err := db.BoardPresetRepository.Create("morning", "calendar.grid,weather:30s"); err != nil {
+	if err := db.BoardPresetRepository.Create(context.Background(), "morning", "calendar.grid,weather:30s"); err != nil {
 		t.Fatalf("Create preset: %v", err)
 	}
 
@@ -189,7 +189,7 @@ func TestMigratedPresetAlarmCastsItsPreset(t *testing.T) {
 	cast := NewChromecastService("")
 	cast.SetBoardProvider(boardSvc)
 
-	timeline, err := cast.timelineFor(
+	timeline, err := cast.timelineFor(context.Background(),
 		got.Chromecast.BoardTimelinePreset,
 		got.Chromecast.BoardTimeline,
 		got.Chromecast.BoardIntro,

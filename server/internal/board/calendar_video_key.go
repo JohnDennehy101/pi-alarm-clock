@@ -35,7 +35,7 @@ func (b *BoardService) videoCacheKeyForRequest(
 		return "", err
 	}
 
-	return b.videoCacheKey(slot, clip, stepStart, req)
+	return b.videoCacheKey(ctx, slot, clip, stepStart, req)
 }
 
 // videoCacheKey identifies one clip: the step's start moment (the clip's
@@ -45,6 +45,7 @@ func (b *BoardService) videoCacheKeyForRequest(
 // cast's key never carries the marker, so a cast never reuses or plays
 // a preview clip.
 func (b *BoardService) videoCacheKey(
+	ctx context.Context,
 	slot BoardSlot,
 	clip *StoryboardClip,
 	stepStart time.Time,
@@ -58,12 +59,12 @@ func (b *BoardService) videoCacheKey(
 	var content string
 
 	if req.Preview {
-		content = b.calendar.ContentKeyTransientFor(req.CalendarID, date)
+		content = b.calendar.ContentKeyTransientFor(ctx, req.CalendarID, date)
 	} else {
-		content = b.calendar.ContentKeyFor(req.CalendarID, date)
+		content = b.calendar.ContentKeyFor(ctx, req.CalendarID, date)
 	}
 
-	grid := b.calendar.GridData(req.CalendarID, stepStart)
+	grid := b.calendar.GridData(ctx, req.CalendarID, stepStart)
 	theme := b.calendar.ThemeFor(stepStart)
 
 	// The calendar is part of the key even when two calendars resolve

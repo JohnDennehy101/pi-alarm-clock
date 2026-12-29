@@ -41,12 +41,12 @@ func TestMediaRepositoryRoundTrip(t *testing.T) {
 
 	repo := db.MediaRepository
 
-	aurora, err := repo.Insert("aurora.jpg", encodeTestJPEG(t, 1920, 1080))
+	aurora, err := repo.Insert(context.Background(), "aurora.jpg", encodeTestJPEG(t, 1920, 1080))
 	if err != nil {
 		t.Fatalf("Insert aurora: %v", err)
 	}
 
-	santa, err := repo.Insert("santa.jpg", encodeTestJPEG(t, 400, 800))
+	santa, err := repo.Insert(context.Background(), "santa.jpg", encodeTestJPEG(t, 400, 800))
 	if err != nil {
 		t.Fatalf("Insert santa: %v", err)
 	}
@@ -84,7 +84,7 @@ func TestMediaRepositoryRoundTrip(t *testing.T) {
 	}
 
 	// Both items list with no referencing calendars.
-	items, err := repo.List()
+	items, err := repo.List(context.Background())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestMediaRepositoryRoundTrip(t *testing.T) {
 	}
 
 	// A calendar referencing an item shows up in its link state.
-	calendar, err := db.CalendarRepository.Create(CalendarDraft{
+	calendar, err := db.CalendarRepository.Create(context.Background(), CalendarDraft{
 		Name:      "Winter",
 		Type:      CalendarTypeStandard,
 		StartDate: "2026-12-01",
@@ -109,7 +109,7 @@ func TestMediaRepositoryRoundTrip(t *testing.T) {
 		t.Fatalf("Create calendar: %v", err)
 	}
 
-	items, err = repo.List()
+	items, err = repo.List(context.Background())
 	if err != nil {
 		t.Fatalf("List after reference: %v", err)
 	}
@@ -128,11 +128,11 @@ func TestMediaRepositoryRoundTrip(t *testing.T) {
 
 	// The database refuses deleting referenced media, and the refusal
 	// names the referencing calendar.
-	if err := repo.Delete(aurora.ID); !errors.Is(err, ErrMediaInUse) {
+	if err := repo.Delete(context.Background(), aurora.ID); !errors.Is(err, ErrMediaInUse) {
 		t.Errorf("Delete referenced media = %v, want ErrMediaInUse", err)
 	}
 
-	names, err := repo.CalendarsReferencingMedia(aurora.ID)
+	names, err := repo.CalendarsReferencingMedia(context.Background(), aurora.ID)
 	if err != nil {
 		t.Fatalf("CalendarsReferencingMedia: %v", err)
 	}
@@ -141,11 +141,11 @@ func TestMediaRepositoryRoundTrip(t *testing.T) {
 	}
 
 	// The unreferenced item deletes; the referenced one remains.
-	if err := repo.Delete(santa.ID); err != nil {
+	if err := repo.Delete(context.Background(), santa.ID); err != nil {
 		t.Fatalf("Delete unreferenced media: %v", err)
 	}
 
-	items, err = repo.List()
+	items, err = repo.List(context.Background())
 	if err != nil {
 		t.Fatalf("List after delete: %v", err)
 	}
@@ -154,11 +154,11 @@ func TestMediaRepositoryRoundTrip(t *testing.T) {
 	}
 
 	// Deleting a calendar leaves its media in the library, unreferenced.
-	if err := db.CalendarRepository.Delete(calendar.ID); err != nil {
+	if err := db.CalendarRepository.Delete(context.Background(), calendar.ID); err != nil {
 		t.Fatalf("Delete calendar: %v", err)
 	}
 
-	items, err = repo.List()
+	items, err = repo.List(context.Background())
 	if err != nil {
 		t.Fatalf("List after calendar delete: %v", err)
 	}
@@ -167,13 +167,13 @@ func TestMediaRepositoryRoundTrip(t *testing.T) {
 	}
 
 	// Unknown items and undecodable sources are refused.
-	if err := repo.Delete("no-such-id"); !errors.Is(err, ErrMediaNotFound) {
+	if err := repo.Delete(context.Background(), "no-such-id"); !errors.Is(err, ErrMediaNotFound) {
 		t.Errorf("Delete unknown media = %v, want ErrMediaNotFound", err)
 	}
-	if _, err := repo.CalendarsReferencingMedia("no-such-id"); !errors.Is(err, ErrMediaNotFound) {
+	if _, err := repo.CalendarsReferencingMedia(context.Background(), "no-such-id"); !errors.Is(err, ErrMediaNotFound) {
 		t.Errorf("CalendarsReferencingMedia unknown = %v, want ErrMediaNotFound", err)
 	}
-	if _, err := repo.Insert("bad.jpg", []byte("not an image")); err == nil {
+	if _, err := repo.Insert(context.Background(), "bad.jpg", []byte("not an image")); err == nil {
 		t.Error("Insert of undecodable source succeeded, want error")
 	}
 }

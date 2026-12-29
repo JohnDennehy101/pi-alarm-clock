@@ -80,93 +80,93 @@ func NewServiceWithContent(
 // --- CRUD use cases ---
 
 // List returns every calendar ordered by name.
-func (s *Service) List() ([]Calendar, error) {
+func (s *Service) List(ctx context.Context) ([]Calendar, error) {
 	if s.repo == nil {
 		return nil, ErrStoreUnavailable
 	}
 
-	return s.repo.List()
+	return s.repo.List(ctx)
 }
 
 // Get returns one calendar by ID with its referencing alarms.
-func (s *Service) Get(id CalendarID) (Calendar, error) {
+func (s *Service) Get(ctx context.Context, id CalendarID) (Calendar, error) {
 	if s.repo == nil {
 		return Calendar{}, ErrStoreUnavailable
 	}
 
-	return s.repo.Get(id)
+	return s.repo.Get(ctx, id)
 }
 
 // Create stores a new calendar with its pool.
-func (s *Service) Create(draft CalendarDraft) (Calendar, error) {
+func (s *Service) Create(ctx context.Context, draft CalendarDraft) (Calendar, error) {
 	if s.repo == nil {
 		return Calendar{}, ErrStoreUnavailable
 	}
 
-	return s.repo.Create(draft)
+	return s.repo.Create(ctx, draft)
 }
 
 // Update replaces a calendar's name, type, range, and pool.
-func (s *Service) Update(id CalendarID, draft CalendarDraft) (Calendar, error) {
+func (s *Service) Update(ctx context.Context, id CalendarID, draft CalendarDraft) (Calendar, error) {
 	if s.repo == nil {
 		return Calendar{}, ErrStoreUnavailable
 	}
 
-	return s.repo.Update(id, draft)
+	return s.repo.Update(ctx, id, draft)
 }
 
 // Delete removes a calendar and cascades its content.
-func (s *Service) Delete(id CalendarID) error {
+func (s *Service) Delete(ctx context.Context, id CalendarID) error {
 	if s.repo == nil {
 		return ErrStoreUnavailable
 	}
 
-	return s.repo.Delete(id)
+	return s.repo.Delete(ctx, id)
 }
 
 // Pool returns a calendar's pool media IDs in position order.
-func (s *Service) Pool(calendarID CalendarID) ([]MediaID, error) {
+func (s *Service) Pool(ctx context.Context, calendarID CalendarID) ([]MediaID, error) {
 	if s.repo == nil {
 		return nil, ErrStoreUnavailable
 	}
 
-	return s.repo.Pool(calendarID)
+	return s.repo.Pool(ctx, calendarID)
 }
 
 // SetEntry pins (or re-pins) the entry for a date.
-func (s *Service) SetEntry(calendarID CalendarID, date CalendarDate, mediaID MediaID, message string) error {
+func (s *Service) SetEntry(ctx context.Context, calendarID CalendarID, date CalendarDate, mediaID MediaID, message string) error {
 	if s.repo == nil {
 		return ErrStoreUnavailable
 	}
 
-	return s.repo.SetEntry(calendarID, date, mediaID, message)
+	return s.repo.SetEntry(ctx, calendarID, date, mediaID, message)
 }
 
 // DeleteEntry unpins the entry for a date.
-func (s *Service) DeleteEntry(calendarID CalendarID, date CalendarDate) error {
+func (s *Service) DeleteEntry(ctx context.Context, calendarID CalendarID, date CalendarDate) error {
 	if s.repo == nil {
 		return ErrStoreUnavailable
 	}
 
-	return s.repo.DeleteEntry(calendarID, date)
+	return s.repo.DeleteEntry(ctx, calendarID, date)
 }
 
 // ListAssignments returns a calendar's assignments ordered by date.
-func (s *Service) ListAssignments(calendarID CalendarID) ([]Assignment, error) {
+func (s *Service) ListAssignments(ctx context.Context, calendarID CalendarID) ([]Assignment, error) {
 	if s.repo == nil {
 		return nil, ErrStoreUnavailable
 	}
 
-	return s.repo.ListAssignments(calendarID)
+	return s.repo.ListAssignments(ctx, calendarID)
 }
 
 // ReplaceAssignments swaps a calendar's whole assignment set in one write.
-func (s *Service) ReplaceAssignments(calendarID CalendarID, assignments map[CalendarDate]MediaID) error {
+func (s *Service) ReplaceAssignments(ctx context.Context, calendarID CalendarID, assignments map[CalendarDate]MediaID) error {
 	if s.repo == nil {
 		return ErrStoreUnavailable
 	}
 
-	return s.repo.ReplaceAssignments(calendarID, assignments)
+	return s.repo.ReplaceAssignments(ctx, calendarID, assignments)
 }
 
 // --- Day-content resolution ---
@@ -174,12 +174,12 @@ func (s *Service) ReplaceAssignments(calendarID CalendarID, assignments map[Cale
 // addressedCalendar looks the addressed calendar up by ID. An empty or
 // unknown reference resolves to no calendar: the panels render their
 // off-season fallbacks.
-func (s *Service) addressedCalendar(calendarID CalendarID) (Calendar, bool) {
+func (s *Service) addressedCalendar(ctx context.Context, calendarID CalendarID) (Calendar, bool) {
 	if s.repo == nil || calendarID == "" {
 		return Calendar{}, false
 	}
 
-	cal, err := s.repo.Get(calendarID)
+	cal, err := s.repo.Get(ctx, calendarID)
 	if err != nil {
 		if !errors.Is(err, ErrNotFound) {
 			log.Printf("Calendar: reading calendar %q: %v", calendarID, err)
@@ -196,8 +196,8 @@ func (s *Service) addressedCalendar(calendarID CalendarID) (Calendar, bool) {
 // addressed calendar it keeps the historic December 1-24 default, so
 // the doors grid still frames the season even before any calendar is
 // addressed.
-func (s *Service) adventActive(calendarID CalendarID, now time.Time) bool {
-	if cal, ok := s.addressedCalendar(calendarID); ok {
+func (s *Service) adventActive(ctx context.Context, calendarID CalendarID, now time.Time) bool {
+	if cal, ok := s.addressedCalendar(ctx, calendarID); ok {
 		today := CalendarDate(now.Format("2006-01-02"))
 
 		return dateInRange(cal, today)
@@ -224,10 +224,11 @@ type dayChoice struct {
 // to no content: an empty or unknown reference, a date outside the
 // calendar's range, or an exhausted pool.
 func (s *Service) resolveDay(
+	ctx context.Context,
 	calendarID CalendarID,
 	date CalendarDate,
 ) (Calendar, *dayChoice, error) {
-	cal, ok := s.addressedCalendar(calendarID)
+	cal, ok := s.addressedCalendar(ctx, calendarID)
 	if !ok {
 		return Calendar{}, nil, nil
 	}
@@ -236,7 +237,7 @@ func (s *Service) resolveDay(
 		return cal, nil, nil
 	}
 
-	resolution, err := s.repo.DayResolution(cal.ID, date)
+	resolution, err := s.repo.DayResolution(ctx, cal.ID, date)
 	if err != nil {
 		return cal, nil, fmt.Errorf(
 			"resolving calendar %q day %s: %w", cal.Name, date, err,
@@ -325,18 +326,18 @@ func (s *Service) DayContent(
 
 	date := CalendarDate(now.Format("2006-01-02"))
 
-	cal, choice, err := s.resolveDay(calendarID, date)
+	cal, choice, err := s.resolveDay(ctx, calendarID, date)
 	if err != nil || choice == nil {
 		return nil, err
 	}
 
 	if choice.drawn {
-		if err := s.repo.SetAssignment(cal.ID, date, choice.mediaID); err != nil {
+		if err := s.repo.SetAssignment(ctx, cal.ID, date, choice.mediaID); err != nil {
 			return nil, err
 		}
 	}
 
-	return s.contentFor(now, choice.message, choice.mediaID)
+	return s.contentFor(ctx, now, choice.message, choice.mediaID)
 }
 
 // DayContentTransient resolves the same content DayContent answers for
@@ -344,15 +345,16 @@ func (s *Service) DayContent(
 // assignment, then the deterministic draw — without recording a drawn
 // choice, so previewing a date never mutates the ledger.
 func (s *Service) DayContentTransient(
+	ctx context.Context,
 	calendarID CalendarID,
 	now time.Time,
 ) (*DayContent, error) {
-	_, choice, err := s.resolveDay(calendarID, CalendarDate(now.Format("2006-01-02")))
+	_, choice, err := s.resolveDay(ctx, calendarID, CalendarDate(now.Format("2006-01-02")))
 	if err != nil || choice == nil {
 		return nil, err
 	}
 
-	return s.contentFor(now, choice.message, choice.mediaID)
+	return s.contentFor(ctx, now, choice.message, choice.mediaID)
 }
 
 // WouldDraw answers the media item the pool draw would pick for an
@@ -360,8 +362,8 @@ func (s *Service) DayContentTransient(
 // recording the draw — the day endpoint's would-draw answer. Empty
 // when the date is outside the calendar's range, already carries an
 // entry or assignment, or the pool is exhausted.
-func (s *Service) WouldDraw(calendarID CalendarID, date CalendarDate) (MediaID, error) {
-	_, choice, err := s.resolveDay(calendarID, date)
+func (s *Service) WouldDraw(ctx context.Context, calendarID CalendarID, date CalendarDate) (MediaID, error) {
+	_, choice, err := s.resolveDay(ctx, calendarID, date)
 	if !drawnChoice(choice, err) {
 		return "", err
 	}
@@ -381,17 +383,17 @@ func drawnChoice(choice *dayChoice, err error) bool {
 // pinned entry wins over the recorded assignment, and an in-range date
 // with neither reports the pool draw's would-pick without recording
 // it.
-func (s *Service) DayView(calendarID CalendarID, date CalendarDate) (*DayResult, error) {
+func (s *Service) DayView(ctx context.Context, calendarID CalendarID, date CalendarDate) (*DayResult, error) {
 	if s.repo == nil {
 		return nil, ErrStoreUnavailable
 	}
 
-	cal, err := s.repo.Get(calendarID)
+	cal, err := s.repo.Get(ctx, calendarID)
 	if err != nil {
 		return nil, err
 	}
 
-	resolution, err := s.repo.DayResolution(cal.ID, date)
+	resolution, err := s.repo.DayResolution(ctx, cal.ID, date)
 	if err != nil {
 		return nil, err
 	}
@@ -399,7 +401,7 @@ func (s *Service) DayView(calendarID CalendarID, date CalendarDate) (*DayResult,
 	result := dayResultFor(cal, date, resolution)
 
 	if needsWouldDraw(cal, date, result) {
-		if err := s.addWouldDraw(result, cal.ID, date); err != nil {
+		if err := s.addWouldDraw(ctx, result, cal.ID, date); err != nil {
 			return nil, err
 		}
 	}
@@ -443,8 +445,8 @@ func dayResultFor(cal Calendar, date CalendarDate, resolution DayResolution) *Da
 
 // addWouldDraw records the pool draw's would-pick on the result when
 // the draw names a media item, without recording the draw itself.
-func (s *Service) addWouldDraw(result *DayResult, calendarID CalendarID, date CalendarDate) error {
-	mediaID, err := s.WouldDraw(calendarID, date)
+func (s *Service) addWouldDraw(ctx context.Context, result *DayResult, calendarID CalendarID, date CalendarDate) error {
+	mediaID, err := s.WouldDraw(ctx, calendarID, date)
 	if err != nil {
 		return err
 	}
@@ -462,17 +464,17 @@ func (s *Service) addWouldDraw(result *DayResult, calendarID CalendarID, date Ca
 // unassigned. Nothing is recorded — applying the proposal is a
 // client-side decision. The pool is re-seeded per call, so two calls
 // for the same calendar produce different mappings.
-func (s *Service) RandomAssignments(calendarID CalendarID) (map[CalendarDate]MediaID, error) {
+func (s *Service) RandomAssignments(ctx context.Context, calendarID CalendarID) (map[CalendarDate]MediaID, error) {
 	if s.repo == nil {
 		return nil, ErrStoreUnavailable
 	}
 
-	cal, err := s.repo.Get(calendarID)
+	cal, err := s.repo.Get(ctx, calendarID)
 	if err != nil {
 		return nil, fmt.Errorf("reading calendar %q: %w", calendarID, err)
 	}
 
-	pool, err := s.repo.Pool(cal.ID)
+	pool, err := s.repo.Pool(ctx, cal.ID)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"reading pool for calendar %q: %w", cal.Name, err,
@@ -522,8 +524,8 @@ func (s *Service) RandomAssignments(calendarID CalendarID) (map[CalendarDate]Med
 // entry's media and message, or the assignment's media. Call it after
 // DayContent so any pool draw for the date is already recorded. Empty
 // when the date resolves to no content.
-func (s *Service) contentKeyFor(calendarID CalendarID, date CalendarDate) string {
-	cal, ok := s.addressedCalendar(calendarID)
+func (s *Service) contentKeyFor(ctx context.Context, calendarID CalendarID, date CalendarDate) string {
+	cal, ok := s.addressedCalendar(ctx, calendarID)
 	if !ok {
 		return ""
 	}
@@ -532,7 +534,7 @@ func (s *Service) contentKeyFor(calendarID CalendarID, date CalendarDate) string
 		return ""
 	}
 
-	resolution, err := s.repo.DayResolution(cal.ID, date)
+	resolution, err := s.repo.DayResolution(ctx, cal.ID, date)
 	if err != nil {
 		log.Printf(
 			"Calendar: resolving content key for %s: %v", date, err,
@@ -553,8 +555,8 @@ func (s *Service) contentKeyFor(calendarID CalendarID, date CalendarDate) string
 
 // ContentKeyFor reports the identity of the content a date resolves to
 // for the video cache key. Exported for the board video pipeline.
-func (s *Service) ContentKeyFor(calendarID CalendarID, date CalendarDate) string {
-	return s.contentKeyFor(calendarID, date)
+func (s *Service) ContentKeyFor(ctx context.Context, calendarID CalendarID, date CalendarDate) string {
+	return s.contentKeyFor(ctx, calendarID, date)
 }
 
 // contentKeyTransientFor mirrors contentKeyFor for a workbench
@@ -563,8 +565,8 @@ func (s *Service) ContentKeyFor(calendarID CalendarID, date CalendarDate) string
 // preview clip's cache key reflects the content its frames carry
 // without an assignment row existing. Empty when the date resolves to
 // no content.
-func (s *Service) contentKeyTransientFor(calendarID CalendarID, date CalendarDate) string {
-	_, choice, err := s.resolveDay(calendarID, date)
+func (s *Service) contentKeyTransientFor(ctx context.Context, calendarID CalendarID, date CalendarDate) string {
+	_, choice, err := s.resolveDay(ctx, calendarID, date)
 	if err != nil || choice == nil {
 		return ""
 	}
@@ -578,11 +580,12 @@ func (s *Service) contentKeyTransientFor(calendarID CalendarID, date CalendarDat
 
 // ContentKeyTransientFor mirrors ContentKeyFor for a workbench preview.
 // Exported for the board video pipeline.
-func (s *Service) ContentKeyTransientFor(calendarID CalendarID, date CalendarDate) string {
-	return s.contentKeyTransientFor(calendarID, date)
+func (s *Service) ContentKeyTransientFor(ctx context.Context, calendarID CalendarID, date CalendarDate) string {
+	return s.contentKeyTransientFor(ctx, calendarID, date)
 }
 
 func (s *Service) contentFor(
+	ctx context.Context,
 	now time.Time,
 	message string,
 	mediaID MediaID,
@@ -593,7 +596,7 @@ func (s *Service) contentFor(
 		return content, nil
 	}
 
-	img, err := s.mediaImage(mediaID)
+	img, err := s.mediaImage(ctx, mediaID)
 	if err != nil {
 		return nil, err
 	}
@@ -605,12 +608,12 @@ func (s *Service) contentFor(
 
 // mediaImage decodes a library media item's stored original through the
 // normalised board-canvas cache.
-func (s *Service) mediaImage(mediaID MediaID) (image.Image, error) {
+func (s *Service) mediaImage(ctx context.Context, mediaID MediaID) (image.Image, error) {
 	if s.content == nil {
 		return nil, errors.New("content store unavailable")
 	}
 
-	original, _, err := s.content.StoredPaths(mediaID)
+	original, _, err := s.content.StoredPaths(ctx, mediaID)
 	if err != nil {
 		return nil, fmt.Errorf("media item %q: %w", mediaID, err)
 	}

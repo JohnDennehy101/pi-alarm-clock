@@ -13,7 +13,8 @@ import (
 // listenAndServe starts the server on an ephemeral port and returns the
 // listener so tests can close it.
 func listenAndServe(srv *http.Server) (net.Listener, error) {
-	listener, err := net.Listen("tcp", srv.Addr)
+	var lc net.ListenConfig
+	listener, err := lc.Listen(context.Background(), "tcp", srv.Addr)
 	if err != nil {
 		return nil, err
 	}

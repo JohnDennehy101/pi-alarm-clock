@@ -499,7 +499,7 @@ func TestVideoCacheKeySeparatesCalendars(t *testing.T) {
 	south := createCalendar(t, db, "South", "2025-12-01", "2025-12-24", nil)
 
 	for _, cal := range []database.Calendar{north, south} {
-		if err := db.CalendarRepository.SetEntry(
+		if err := db.CalendarRepository.SetEntry(context.Background(),
 			cal.ID, "2025-12-07", "", "same entry",
 		); err != nil {
 			t.Fatalf("pinning entry: %v", err)
@@ -541,7 +541,7 @@ func TestBoardServiceLiveCalendarViewFollowsAddressedCalendar(t *testing.T) {
 
 	north := createCalendar(t, db, "North", "2025-12-01", "2025-12-24", nil)
 
-	if err := db.CalendarRepository.SetEntry(
+	if err := db.CalendarRepository.SetEntry(context.Background(),
 		north.ID, "2025-12-07", "", "north pole",
 	); err != nil {
 		t.Fatalf("pinning north entry: %v", err)
@@ -726,7 +726,7 @@ func TestRenderPreviewVideoRecordsNoAssignment(t *testing.T) {
 		t.Fatalf("encodes = %d, want 1", encoder.invocations())
 	}
 
-	assignments, err := db.CalendarRepository.ListAssignments(cal.ID)
+	assignments, err := db.CalendarRepository.ListAssignments(context.Background(), cal.ID)
 	if err != nil {
 		t.Fatalf("listing assignments: %v", err)
 	}
@@ -871,7 +871,7 @@ func TestStartPreviewVideoRenderEncodesInBackground(t *testing.T) {
 		t.Fatalf("status = %+v, want ready after the background encode", final)
 	}
 
-	assignments, err := db.CalendarRepository.ListAssignments(cal.ID)
+	assignments, err := db.CalendarRepository.ListAssignments(context.Background(), cal.ID)
 	if err != nil {
 		t.Fatalf("listing assignments: %v", err)
 	}

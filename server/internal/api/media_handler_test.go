@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,23 +17,23 @@ type fakeMediaRepository struct {
 	paths map[string][2]string
 }
 
-func (f *fakeMediaRepository) List() ([]media.Item, error) {
+func (f *fakeMediaRepository) List(ctx context.Context) ([]media.Item, error) {
 	return nil, nil
 }
 
-func (f *fakeMediaRepository) Insert(name string, source []byte) (media.Item, error) {
+func (f *fakeMediaRepository) Insert(ctx context.Context, name string, source []byte) (media.Item, error) {
 	return media.Item{}, nil
 }
 
-func (f *fakeMediaRepository) Delete(id string) error {
+func (f *fakeMediaRepository) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeMediaRepository) CalendarsReferencingMedia(id string) ([]string, error) {
+func (f *fakeMediaRepository) CalendarsReferencingMedia(ctx context.Context, id string) ([]string, error) {
 	return nil, nil
 }
 
-func (f *fakeMediaRepository) StoredPaths(id string) (string, string, error) {
+func (f *fakeMediaRepository) StoredPaths(ctx context.Context, id string) (string, string, error) {
 	paths, ok := f.paths[id]
 	if !ok {
 		return "", "", media.ErrNotFound
@@ -56,7 +57,7 @@ func TestMediaHandlerServesOriginal(t *testing.T) {
 
 	handler := NewMediaHandler(repo)
 
-	req := httptest.NewRequest(http.MethodGet, "/item-1.jpg", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/item-1.jpg", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -83,7 +84,7 @@ func TestMediaHandlerServesThumbnail(t *testing.T) {
 
 	handler := NewMediaHandler(repo)
 
-	req := httptest.NewRequest(http.MethodGet, "/thumbs/item-1.jpg", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/thumbs/item-1.jpg", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -99,7 +100,7 @@ func TestMediaHandlerUnknownIDAnswers404(t *testing.T) {
 	repo := &fakeMediaRepository{paths: map[string][2]string{}}
 	handler := NewMediaHandler(repo)
 
-	req := httptest.NewRequest(http.MethodGet, "/unknown.jpg", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/unknown.jpg", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -116,7 +117,7 @@ func TestMediaHandlerMissingThumbnailAnswers404(t *testing.T) {
 	}
 	handler := NewMediaHandler(repo)
 
-	req := httptest.NewRequest(http.MethodGet, "/thumbs/item-1.jpg", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/thumbs/item-1.jpg", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -129,7 +130,7 @@ func TestMediaHandlerRejectsNonGet(t *testing.T) {
 	repo := &fakeMediaRepository{}
 	handler := NewMediaHandler(repo)
 
-	req := httptest.NewRequest(http.MethodPost, "/item-1.jpg", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/item-1.jpg", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -155,7 +156,7 @@ func TestMediaHandlerHeadOmitsBody(t *testing.T) {
 	}
 	handler := NewMediaHandler(repo)
 
-	req := httptest.NewRequest(http.MethodHead, "/item-1.jpg", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodHead, "/item-1.jpg", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 

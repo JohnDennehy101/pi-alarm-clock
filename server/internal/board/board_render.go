@@ -208,9 +208,9 @@ func (b *BoardService) populateCalendarView(
 	switch view.Panel {
 	case display.PanelCalendarCountdown:
 		remaining := req.Timeline.StepRemaining(req.SessionStart, req.RenderTime, slot)
-		view.Calendar = b.calendar.CountdownView(req.CalendarID, req.RenderTime, remaining)
+		view.Calendar = b.calendar.CountdownView(ctx, req.CalendarID, req.RenderTime, remaining)
 	case display.PanelCalendarGrid:
-		view.Calendar = b.calendar.GridView(req.CalendarID, req.RenderTime)
+		view.Calendar = b.calendar.GridView(ctx, req.CalendarID, req.RenderTime)
 	case display.PanelCalendarReveal:
 		stage := min(
 			int(req.Timeline.StepElapsed(req.SessionStart, req.RenderTime, slot)/degradedVideoRefresh),

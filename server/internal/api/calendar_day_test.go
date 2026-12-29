@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -34,7 +35,7 @@ func TestCalendarDayWithFakeService(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/calendars/{id}/day", a.calendarDay)
 
-	req := httptest.NewRequest(http.MethodGet,
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
 		"/api/v1/calendars/cal-1/day?date=2025-12-14", nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
@@ -81,7 +82,7 @@ func TestCalendarDayWithFakeServiceWouldDraw(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/calendars/{id}/day", a.calendarDay)
 
-	req := httptest.NewRequest(http.MethodGet,
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
 		"/api/v1/calendars/cal-1/day?date=2025-12-14", nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
@@ -112,7 +113,7 @@ func TestCalendarDayWithFakeServiceError(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/calendars/{id}/day", a.calendarDay)
 
-	req := httptest.NewRequest(http.MethodGet,
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
 		"/api/v1/calendars/cal-1/day?date=2025-12-14", nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
@@ -143,7 +144,7 @@ func TestCalendarDayWithFakeServiceOutOfRange(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/calendars/{id}/day", a.calendarDay)
 
-	req := httptest.NewRequest(http.MethodGet,
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
 		"/api/v1/calendars/cal-1/day?date=2026-01-15", nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)

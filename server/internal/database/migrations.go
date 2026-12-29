@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"errors"
@@ -57,12 +58,12 @@ func applyMigrations(db *sql.DB) error {
 // seedDatabase runs the data-seed imports after the schema migrations.
 // Each import is a no-op once its table holds rows, so a failed import
 // leaves the tables empty and retries on the next start.
-func seedDatabase(db *sql.DB, paths migrationPaths) error {
-	if err := importBoardPresets(db, paths.boardTimeline); err != nil {
+func seedDatabase(ctx context.Context, db *sql.DB, paths migrationPaths) error {
+	if err := importBoardPresets(ctx, db, paths.boardTimeline); err != nil {
 		return err
 	}
 
-	if err := importMediaAndCalendars(db, paths); err != nil {
+	if err := importMediaAndCalendars(ctx, db, paths); err != nil {
 		return err
 	}
 

@@ -268,7 +268,7 @@ func TestChromecastBoardTimelinePresetRepoRoundTrip(t *testing.T) {
 
 	// The migrations seed the built-in presets; a user preset goes
 	// through the preset repository.
-	if err := db.BoardPresetRepository.Create("morning", "weather,bus.map"); err != nil {
+	if err := db.BoardPresetRepository.Create(context.Background(), "morning", "weather,bus.map"); err != nil {
 		t.Fatalf("creating preset: %v", err)
 	}
 
@@ -388,7 +388,7 @@ func TestChromecastCalendarIDRepoRoundTrip(t *testing.T) {
 
 	// The alarm reference is a foreign key into calendars, so the
 	// referenced calendar must exist first.
-	calendar, err := db.CalendarRepository.Create(CalendarDraft{
+	calendar, err := db.CalendarRepository.Create(context.Background(), CalendarDraft{
 		Name:      "Winter",
 		Type:      CalendarTypeStandard,
 		StartDate: "2026-12-01",
@@ -424,7 +424,7 @@ func TestChromecastCalendarIDRepoRoundTrip(t *testing.T) {
 	}
 
 	// An update repoints the reference; the update path stores it too.
-	repointed, err := db.CalendarRepository.Create(CalendarDraft{
+	repointed, err := db.CalendarRepository.Create(context.Background(), CalendarDraft{
 		Name:      "Spring",
 		Type:      CalendarTypeStandard,
 		StartDate: "2027-03-01",

@@ -5,6 +5,7 @@
 package calendar
 
 import (
+	"context"
 	"errors"
 	"image"
 	"time"
@@ -112,26 +113,26 @@ type DayResolution struct {
 // Infrastructure adapters (for example the SQLite-backed repository)
 // implement this interface.
 type Repository interface {
-	List() ([]Calendar, error)
-	Get(id CalendarID) (Calendar, error)
-	Create(draft CalendarDraft) (Calendar, error)
-	Update(id CalendarID, draft CalendarDraft) (Calendar, error)
-	Delete(id CalendarID) error
-	Pool(calendarID CalendarID) ([]MediaID, error)
-	ListEntries(calendarID CalendarID) ([]Entry, error)
-	SetEntry(calendarID CalendarID, date CalendarDate, mediaID MediaID, message string) error
-	DeleteEntry(calendarID CalendarID, date CalendarDate) error
-	ListAssignments(calendarID CalendarID) ([]Assignment, error)
-	SetAssignment(calendarID CalendarID, date CalendarDate, mediaID MediaID) error
-	DeleteAssignment(calendarID CalendarID, date CalendarDate) error
-	ReplaceAssignments(calendarID CalendarID, assignments map[CalendarDate]MediaID) error
-	DayResolution(calendarID CalendarID, date CalendarDate) (DayResolution, error)
+	List(ctx context.Context) ([]Calendar, error)
+	Get(ctx context.Context, id CalendarID) (Calendar, error)
+	Create(ctx context.Context, draft CalendarDraft) (Calendar, error)
+	Update(ctx context.Context, id CalendarID, draft CalendarDraft) (Calendar, error)
+	Delete(ctx context.Context, id CalendarID) error
+	Pool(ctx context.Context, calendarID CalendarID) ([]MediaID, error)
+	ListEntries(ctx context.Context, calendarID CalendarID) ([]Entry, error)
+	SetEntry(ctx context.Context, calendarID CalendarID, date CalendarDate, mediaID MediaID, message string) error
+	DeleteEntry(ctx context.Context, calendarID CalendarID, date CalendarDate) error
+	ListAssignments(ctx context.Context, calendarID CalendarID) ([]Assignment, error)
+	SetAssignment(ctx context.Context, calendarID CalendarID, date CalendarDate, mediaID MediaID) error
+	DeleteAssignment(ctx context.Context, calendarID CalendarID, date CalendarDate) error
+	ReplaceAssignments(ctx context.Context, calendarID CalendarID, assignments map[CalendarDate]MediaID) error
+	DayResolution(ctx context.Context, calendarID CalendarID, date CalendarDate) (DayResolution, error)
 }
 
 // ContentStore is the consumer-owned port for loading media content
 // (images) referenced by calendar entries and assignments.
 type ContentStore interface {
-	StoredPaths(id MediaID) (original, thumbnail string, err error)
+	StoredPaths(ctx context.Context, id MediaID) (original, thumbnail string, err error)
 }
 
 // DayContent is the resolved content for one calendar day: the display

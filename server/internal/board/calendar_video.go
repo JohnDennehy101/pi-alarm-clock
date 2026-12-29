@@ -234,7 +234,7 @@ func (b *BoardService) planVideoEncode(
 
 	b.resolveVideoDayContent(ctx, req.CalendarID, stepStart, req.Preview)
 
-	key, err := b.videoCacheKey(slot, clip, stepStart, req)
+	key, err := b.videoCacheKey(ctx, slot, clip, stepStart, req)
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +272,7 @@ func (b *BoardService) resolveVideoDayContent(
 	preview bool,
 ) {
 	if preview {
-		if _, err := b.calendar.DayContentTransient(calendarID, stepStart); err != nil {
+		if _, err := b.calendar.DayContentTransient(ctx, calendarID, stepStart); err != nil {
 			log.Printf("Calendar: resolving preview day content: %v", err)
 		}
 	} else if _, err := b.calendar.DayContent(ctx, calendarID, stepStart); err != nil {

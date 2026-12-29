@@ -105,7 +105,7 @@ func insertTestMedia(
 		t.Fatalf("encoding %s: %v", name, err)
 	}
 
-	item, err := db.MediaRepository.Insert(name, buf.Bytes())
+	item, err := db.MediaRepository.Insert(context.Background(), name, buf.Bytes())
 	if err != nil {
 		t.Fatalf("inserting %s: %v", name, err)
 	}
@@ -123,7 +123,7 @@ func createCalendar(
 ) database.Calendar {
 	t.Helper()
 
-	calendar, err := db.CalendarRepository.Create(database.CalendarDraft{
+	calendar, err := db.CalendarRepository.Create(context.Background(), database.CalendarDraft{
 		Name:      name,
 		Type:      database.CalendarTypeStandard,
 		StartDate: start,
@@ -165,14 +165,14 @@ func TestCalendarPinnedEntryWins(t *testing.T) {
 		[]string{other.ID},
 	)
 
-	if err := db.CalendarRepository.SetEntry(
+	if err := db.CalendarRepository.SetEntry(context.Background(),
 		calendar.ID, "2025-12-07", pinned.ID, "christmas number one",
 	); err != nil {
 		t.Fatalf("pinning entry: %v", err)
 	}
 
 	// A message-only entry (no media link) keeps its message.
-	if err := db.CalendarRepository.SetEntry(
+	if err := db.CalendarRepository.SetEntry(context.Background(),
 		calendar.ID, "2025-12-08", "", "words only",
 	); err != nil {
 		t.Fatalf("pinning message-only entry: %v", err)
@@ -240,7 +240,7 @@ func TestCalendarDrawnAssignmentRecordedOnce(t *testing.T) {
 		t.Fatal("expected content with an image on the drawn day")
 	}
 
-	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	assignments, err := db.CalendarRepository.ListAssignments(context.Background(), calendar.ID)
 	if err != nil {
 		t.Fatalf("listing assignments: %v", err)
 	}
@@ -269,7 +269,7 @@ func TestCalendarDrawnAssignmentRecordedOnce(t *testing.T) {
 		t.Fatal("re-read drew different content than the recorded assignment")
 	}
 
-	after, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	after, err := db.CalendarRepository.ListAssignments(context.Background(), calendar.ID)
 	if err != nil {
 		t.Fatalf("listing assignments after re-read: %v", err)
 	}
@@ -297,7 +297,7 @@ func TestCalendarTransientDrawRecordsNothing(t *testing.T) {
 
 	now := time.Date(2025, 12, 3, 7, 0, 0, 0, time.UTC)
 
-	transient, err := service.DayContentTransient(calpkg.CalendarID(calendar.ID), now)
+	transient, err := service.DayContentTransient(context.Background(), calpkg.CalendarID(calendar.ID), now)
 	if err != nil {
 		t.Fatalf("transient day content: %v", err)
 	}
@@ -306,7 +306,7 @@ func TestCalendarTransientDrawRecordsNothing(t *testing.T) {
 		t.Fatal("expected content with an image on the transiently drawn day")
 	}
 
-	again, err := service.DayContentTransient(calpkg.CalendarID(calendar.ID), now)
+	again, err := service.DayContentTransient(context.Background(), calpkg.CalendarID(calendar.ID), now)
 	if err != nil {
 		t.Fatalf("second transient day content: %v", err)
 	}
@@ -315,7 +315,7 @@ func TestCalendarTransientDrawRecordsNothing(t *testing.T) {
 		t.Fatal("repeated transient reads resolved different choices")
 	}
 
-	wouldDraw, err := service.WouldDraw(calpkg.CalendarID(calendar.ID), "2025-12-03")
+	wouldDraw, err := service.WouldDraw(context.Background(), calpkg.CalendarID(calendar.ID), "2025-12-03")
 	if err != nil {
 		t.Fatalf("would draw: %v", err)
 	}
@@ -324,7 +324,7 @@ func TestCalendarTransientDrawRecordsNothing(t *testing.T) {
 		t.Fatalf("would draw = %q, want a pool item", wouldDraw)
 	}
 
-	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	assignments, err := db.CalendarRepository.ListAssignments(context.Background(), calendar.ID)
 	if err != nil {
 		t.Fatalf("listing assignments: %v", err)
 	}
@@ -342,7 +342,7 @@ func TestCalendarTransientDrawRecordsNothing(t *testing.T) {
 		t.Fatal("expected content from the recording draw")
 	}
 
-	assignments, err = db.CalendarRepository.ListAssignments(calendar.ID)
+	assignments, err = db.CalendarRepository.ListAssignments(context.Background(), calendar.ID)
 	if err != nil {
 		t.Fatalf("listing assignments after the recording draw: %v", err)
 	}
@@ -373,19 +373,19 @@ func TestCalendarWouldDrawGating(t *testing.T) {
 
 	// The entry's media does not consume the pool; the assignment's
 	// media does.
-	if err := db.CalendarRepository.SetEntry(
+	if err := db.CalendarRepository.SetEntry(context.Background(),
 		calendar.ID, "2025-12-05", a.ID, "pinned",
 	); err != nil {
 		t.Fatalf("pinning entry: %v", err)
 	}
 
-	if err := db.CalendarRepository.SetAssignment(
+	if err := db.CalendarRepository.SetAssignment(context.Background(),
 		calendar.ID, "2025-12-06", b.ID,
 	); err != nil {
 		t.Fatalf("recording assignment: %v", err)
 	}
 
-	unassigned, err := service.WouldDraw(calpkg.CalendarID(calendar.ID), "2025-12-07")
+	unassigned, err := service.WouldDraw(context.Background(), calpkg.CalendarID(calendar.ID), "2025-12-07")
 	if err != nil {
 		t.Fatalf("unassigned day: %v", err)
 	}
@@ -403,7 +403,7 @@ func TestCalendarWouldDrawGating(t *testing.T) {
 		{"before the range", "2025-11-30"},
 		{"after the range", "2025-12-25"},
 	} {
-		got, err := service.WouldDraw(calpkg.CalendarID(calendar.ID), calpkg.CalendarDate(test.date))
+		got, err := service.WouldDraw(context.Background(), calpkg.CalendarID(calendar.ID), calpkg.CalendarDate(test.date))
 		if err != nil {
 			t.Fatalf("%s: %v", test.name, err)
 		}
@@ -435,7 +435,7 @@ func TestCalendarDrawsNeverRepeat(t *testing.T) {
 		}
 	}
 
-	assignments, err := db.CalendarRepository.ListAssignments(calendar.ID)
+	assignments, err := db.CalendarRepository.ListAssignments(context.Background(), calendar.ID)
 	if err != nil {
 		t.Fatalf("listing assignments: %v", err)
 	}
@@ -526,13 +526,13 @@ func TestCalendarDayContentResolvesAgainstAddressedCalendar(t *testing.T) {
 		t, db, "South", "2026-01-01", "2026-01-31", nil,
 	)
 
-	if err := db.CalendarRepository.SetEntry(
+	if err := db.CalendarRepository.SetEntry(context.Background(),
 		north.ID, "2025-12-07", "", "north pole",
 	); err != nil {
 		t.Fatalf("pinning north entry: %v", err)
 	}
 
-	if err := db.CalendarRepository.SetEntry(
+	if err := db.CalendarRepository.SetEntry(context.Background(),
 		south.ID, "2026-01-15", "", "south pole",
 	); err != nil {
 		t.Fatalf("pinning south entry: %v", err)
@@ -683,12 +683,12 @@ func abs(value int) int {
 func TestCalendarGridStyleByMonth(t *testing.T) {
 	service := calpkg.NewService(t.TempDir())
 
-	january := service.GridData("", time.Date(2026, 1, 14, 7, 0, 0, 0, time.UTC))
+	january := service.GridData(context.Background(), "", time.Date(2026, 1, 14, 7, 0, 0, 0, time.UTC))
 	if january.Style != display.CalendarGridMonth {
 		t.Errorf("january style = %v, want month", january.Style)
 	}
 
-	december := service.GridData("", time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC))
+	december := service.GridData(context.Background(), "", time.Date(2025, 12, 14, 7, 0, 0, 0, time.UTC))
 	if december.Style != display.CalendarGridDoors {
 		t.Errorf("december style = %v, want doors", december.Style)
 	}
@@ -717,7 +717,7 @@ func TestCalendarGridDoorsInsideCalendarRange(t *testing.T) {
 		t.Fatal("expected content inside the calendar's range")
 	}
 
-	if grid := service.GridData(calpkg.CalendarID(calendar.ID), november); grid.Style != display.CalendarGridDoors {
+	if grid := service.GridData(context.Background(), calpkg.CalendarID(calendar.ID), november); grid.Style != display.CalendarGridDoors {
 		t.Fatalf("november grid style = %v, want doors inside the range", grid.Style)
 	}
 }
@@ -789,7 +789,7 @@ func TestRevealPanelRendersNoContentWithoutAddressedCalendar(t *testing.T) {
 		t, db, "Winter Advent", "2025-12-01", "2025-12-24", nil,
 	)
 
-	if err := db.CalendarRepository.SetEntry(
+	if err := db.CalendarRepository.SetEntry(context.Background(),
 		calendar.ID, "2025-12-07", pinned.ID, "christmas number one",
 	); err != nil {
 		t.Fatalf("pinning entry: %v", err)
@@ -866,7 +866,7 @@ themes:
 		t.Fatalf("june style = %v, want plain outside the active range", june.Style)
 	}
 
-	grid := service.GridView("", time.Date(2025, 12, 14, 7, 0, 13, 0, time.UTC))
+	grid := service.GridView(context.Background(), "", time.Date(2025, 12, 14, 7, 0, 13, 0, time.UTC))
 	if grid.Phase <= 0 {
 		t.Fatalf("grid view phase = %v, want a wall-clock decoration phase", grid.Phase)
 	}

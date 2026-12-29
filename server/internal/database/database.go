@@ -36,7 +36,7 @@ func New(ctx context.Context, dataDir string) (*Database, error) {
 		return nil, fmt.Errorf("running migrations: %w", err)
 	}
 
-	if err := seedDatabase(db, paths); err != nil {
+	if err := seedDatabase(ctx, db, paths); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("seeding database: %w", err)
 	}

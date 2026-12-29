@@ -1,6 +1,7 @@
 package board
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -50,6 +51,7 @@ func (b *BoardService) ResolveTimelineForCast(
 // matching, and an optional intro duration rescales the resolved intro
 // steps so the intro totals it.
 func (b *BoardService) ResolvePresetTimelineForCast(
+	ctx context.Context,
 	preset, intro string,
 	introDuration *time.Duration,
 ) (*Timeline, error) {
@@ -58,7 +60,7 @@ func (b *BoardService) ResolvePresetTimelineForCast(
 	store := b.presets
 	b.mu.Unlock()
 
-	entries, err := loadPresetEntries(store, preset)
+	entries, err := loadPresetEntries(ctx, store, preset)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +75,7 @@ func (b *BoardService) ResolvePresetTimelineForCast(
 // loadPresetEntries resolves a preset reference to its composition
 // entries: the name is normalized, the row read from the store, and the
 // stored composition parsed.
-func loadPresetEntries(store BoardPresetStore, preset string) ([]viewEntry, error) {
+func loadPresetEntries(ctx context.Context, store BoardPresetStore, preset string) ([]viewEntry, error) {
 	normalizedName, err := normalizePresetName(strings.TrimSpace(preset))
 	if err != nil {
 		return nil, err
@@ -83,7 +85,7 @@ func loadPresetEntries(store BoardPresetStore, preset string) ([]viewEntry, erro
 		return nil, fmt.Errorf("board preset store is not configured")
 	}
 
-	row, err := store.Get(normalizedName)
+	row, err := store.Get(ctx, normalizedName)
 	if err != nil {
 		return nil, err
 	}

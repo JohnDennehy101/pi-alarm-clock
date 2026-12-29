@@ -1,6 +1,7 @@
 package media
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -15,11 +16,11 @@ type fakeRepository struct {
 	pathsErr  error
 }
 
-func (f *fakeRepository) List() ([]Item, error) {
+func (f *fakeRepository) List(ctx context.Context) ([]Item, error) {
 	return f.items, f.listErr
 }
 
-func (f *fakeRepository) Insert(name string, source []byte) (Item, error) {
+func (f *fakeRepository) Insert(ctx context.Context, name string, source []byte) (Item, error) {
 	if f.insertErr != nil {
 		return Item{}, f.insertErr
 	}
@@ -28,15 +29,15 @@ func (f *fakeRepository) Insert(name string, source []byte) (Item, error) {
 	return item, nil
 }
 
-func (f *fakeRepository) Delete(id string) error {
+func (f *fakeRepository) Delete(ctx context.Context, id string) error {
 	return f.deleteErr
 }
 
-func (f *fakeRepository) CalendarsReferencingMedia(id string) ([]string, error) {
+func (f *fakeRepository) CalendarsReferencingMedia(ctx context.Context, id string) ([]string, error) {
 	return nil, nil
 }
 
-func (f *fakeRepository) StoredPaths(id string) (string, string, error) {
+func (f *fakeRepository) StoredPaths(ctx context.Context, id string) (string, string, error) {
 	if f.pathsErr != nil {
 		return "", "", f.pathsErr
 	}
@@ -53,7 +54,7 @@ func TestServiceList(t *testing.T) {
 	}
 	svc := NewService(repo)
 
-	items, err := svc.List()
+	items, err := svc.List(context.Background())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -66,7 +67,7 @@ func TestServiceListError(t *testing.T) {
 	repo := &fakeRepository{listErr: errors.New("db error")}
 	svc := NewService(repo)
 
-	_, err := svc.List()
+	_, err := svc.List(context.Background())
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -76,7 +77,7 @@ func TestServiceInsert(t *testing.T) {
 	repo := &fakeRepository{}
 	svc := NewService(repo)
 
-	item, err := svc.Insert("photo.jpg", []byte("image data"))
+	item, err := svc.Insert(context.Background(), "photo.jpg", []byte("image data"))
 	if err != nil {
 		t.Fatalf("Insert: %v", err)
 	}
@@ -89,7 +90,7 @@ func TestServiceDelete(t *testing.T) {
 	repo := &fakeRepository{}
 	svc := NewService(repo)
 
-	if err := svc.Delete("id-1"); err != nil {
+	if err := svc.Delete(context.Background(), "id-1"); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 }
@@ -98,7 +99,7 @@ func TestServiceDeleteInUse(t *testing.T) {
 	repo := &fakeRepository{deleteErr: ErrInUse}
 	svc := NewService(repo)
 
-	err := svc.Delete("id-1")
+	err := svc.Delete(context.Background(), "id-1")
 	if !errors.Is(err, ErrInUse) {
 		t.Errorf("err = %v, want ErrInUse", err)
 	}
@@ -112,7 +113,7 @@ func TestServiceStoredPaths(t *testing.T) {
 	}
 	svc := NewService(repo)
 
-	orig, thumb, err := svc.StoredPaths("id-1")
+	orig, thumb, err := svc.StoredPaths(context.Background(), "id-1")
 	if err != nil {
 		t.Fatalf("StoredPaths: %v", err)
 	}
@@ -125,7 +126,7 @@ func TestServiceStoredPathsNotFound(t *testing.T) {
 	repo := &fakeRepository{paths: map[string][2]string{}}
 	svc := NewService(repo)
 
-	_, _, err := svc.StoredPaths("unknown")
+	_, _, err := svc.StoredPaths(context.Background(), "unknown")
 	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}

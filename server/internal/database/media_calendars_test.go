@@ -53,7 +53,7 @@ entries:
 	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
 	}
-	if err := seedDatabase(db, paths); err != nil {
+	if err := seedDatabase(context.Background(), db, paths); err != nil {
 		t.Fatalf("seedDatabase: %v", err)
 	}
 
@@ -165,7 +165,7 @@ entries:
 	}
 
 	// Referenced media is protected: the database refuses the delete.
-	if _, err := db.Exec(`DELETE FROM media_items WHERE id = ?`, auroraID); err == nil {
+	if _, err := db.ExecContext(context.Background(), `DELETE FROM media_items WHERE id = ?`, auroraID); err == nil {
 		t.Error("deleting referenced media item succeeded, want foreign key refusal")
 	}
 
@@ -174,11 +174,11 @@ entries:
 	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations (second run): %v", err)
 	}
-	if err := seedDatabase(db, paths); err != nil {
+	if err := seedDatabase(context.Background(), db, paths); err != nil {
 		t.Fatalf("seedDatabase (second run): %v", err)
 	}
 	var count int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM media_items`).Scan(&count); err != nil {
+	if err := db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM media_items`).Scan(&count); err != nil {
 		t.Fatalf("counting media after re-run: %v", err)
 	}
 	if count != 2 {
@@ -214,7 +214,7 @@ func TestMediaAndCalendarsMigrationDown(t *testing.T) {
 	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
 	}
-	if err := seedDatabase(db, importTestPaths(dataDir)); err != nil {
+	if err := seedDatabase(context.Background(), db, importTestPaths(dataDir)); err != nil {
 		t.Fatalf("seedDatabase: %v", err)
 	}
 
@@ -285,7 +285,7 @@ func TestMediaAndCalendarsImportDefaults(t *testing.T) {
 	}
 
 	var count int
-	if err := db.DB.QueryRow(`SELECT COUNT(*) FROM media_items`).Scan(&count); err != nil {
+	if err := db.DB.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM media_items`).Scan(&count); err != nil {
 		t.Fatalf("counting media: %v", err)
 	}
 	if count != 0 {
@@ -392,7 +392,7 @@ func decodeTestImage(t *testing.T, path string) (int, int) {
 func queryCalendar(t *testing.T, db *sql.DB) (id, name, calendarType, start, end string) {
 	t.Helper()
 
-	err := db.QueryRow(
+	err := db.QueryRowContext(context.Background(),
 		`SELECT id, name, type, start_date, end_date FROM calendars`,
 	).Scan(&id, &name, &calendarType, &start, &end)
 	if err != nil {
@@ -405,7 +405,7 @@ func queryCalendar(t *testing.T, db *sql.DB) (id, name, calendarType, start, end
 func queryMediaItems(t *testing.T, db *sql.DB) []testMediaItem {
 	t.Helper()
 
-	rows, err := db.Query(
+	rows, err := db.QueryContext(context.Background(),
 		`SELECT id, name, file_path, thumb_path, byte_size FROM media_items ORDER BY name`,
 	)
 	if err != nil {
@@ -438,7 +438,7 @@ func queryMediaItems(t *testing.T, db *sql.DB) []testMediaItem {
 func queryPool(t *testing.T, db *sql.DB, calendarID string) []string {
 	t.Helper()
 
-	rows, err := db.Query(
+	rows, err := db.QueryContext(context.Background(),
 		`SELECT media_id FROM calendar_pool WHERE calendar_id = ? ORDER BY position`,
 		calendarID,
 	)
@@ -466,7 +466,7 @@ func queryPool(t *testing.T, db *sql.DB, calendarID string) []string {
 func queryEntries(t *testing.T, db *sql.DB, calendarID string) ([]string, []sql.NullString, []string) {
 	t.Helper()
 
-	rows, err := db.Query(
+	rows, err := db.QueryContext(context.Background(),
 		`SELECT date, media_id, message FROM calendar_entries
 		  WHERE calendar_id = ? ORDER BY date`,
 		calendarID,
@@ -504,7 +504,7 @@ func queryEntries(t *testing.T, db *sql.DB, calendarID string) ([]string, []sql.
 func queryAssignments(t *testing.T, db *sql.DB, calendarID string) ([]string, []string) {
 	t.Helper()
 
-	rows, err := db.Query(
+	rows, err := db.QueryContext(context.Background(),
 		`SELECT date, media_id FROM calendar_assignments
 		  WHERE calendar_id = ? ORDER BY date`,
 		calendarID,

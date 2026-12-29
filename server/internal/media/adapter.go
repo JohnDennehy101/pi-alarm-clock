@@ -1,6 +1,7 @@
 package media
 
 import (
+	"context"
 	"errors"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
@@ -18,8 +19,8 @@ func NewRepositoryPort(repo *database.MediaRepository) Repository {
 	return &repositoryAdapter{repo: repo}
 }
 
-func (a *repositoryAdapter) List() ([]Item, error) {
-	items, err := a.repo.List()
+func (a *repositoryAdapter) List(ctx context.Context) ([]Item, error) {
+	items, err := a.repo.List(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -38,8 +39,8 @@ func (a *repositoryAdapter) List() ([]Item, error) {
 	return result, nil
 }
 
-func (a *repositoryAdapter) Insert(name string, source []byte) (Item, error) {
-	item, err := a.repo.Insert(name, source)
+func (a *repositoryAdapter) Insert(ctx context.Context, name string, source []byte) (Item, error) {
+	item, err := a.repo.Insert(ctx, name, source)
 	if err != nil {
 		return Item{}, adaptError(err)
 	}
@@ -53,16 +54,16 @@ func (a *repositoryAdapter) Insert(name string, source []byte) (Item, error) {
 	}, nil
 }
 
-func (a *repositoryAdapter) Delete(id string) error {
-	return adaptError(a.repo.Delete(id))
+func (a *repositoryAdapter) Delete(ctx context.Context, id string) error {
+	return adaptError(a.repo.Delete(ctx, id))
 }
 
-func (a *repositoryAdapter) CalendarsReferencingMedia(id string) ([]string, error) {
-	return a.repo.CalendarsReferencingMedia(id)
+func (a *repositoryAdapter) CalendarsReferencingMedia(ctx context.Context, id string) ([]string, error) {
+	return a.repo.CalendarsReferencingMedia(ctx, id)
 }
 
-func (a *repositoryAdapter) StoredPaths(id string) (original, thumbnail string, err error) {
-	original, thumbnail, err = a.repo.StoredPaths(id)
+func (a *repositoryAdapter) StoredPaths(ctx context.Context, id string) (original, thumbnail string, err error) {
+	original, thumbnail, err = a.repo.StoredPaths(ctx, id)
 	if err != nil {
 		return "", "", adaptError(err)
 	}

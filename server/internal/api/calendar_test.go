@@ -107,7 +107,7 @@ func calendarRequest(
 ) *httptest.ResponseRecorder {
 	t.Helper()
 
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req := httptest.NewRequestWithContext(context.Background(), method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 
 	rec := httptest.NewRecorder()
@@ -121,7 +121,7 @@ func calendarRequest(
 func insertCalendarTestMedia(t *testing.T, db *database.Database, name string) database.MediaItem {
 	t.Helper()
 
-	item, err := db.MediaRepository.Insert(name, encodeMediaTestJPEG(t))
+	item, err := db.MediaRepository.Insert(context.Background(), name, encodeMediaTestJPEG(t))
 	if err != nil {
 		t.Fatalf("Insert %s: %v", name, err)
 	}
@@ -545,7 +545,7 @@ func TestCalendarDeleteAPI(t *testing.T) {
 
 	item := insertCalendarTestMedia(t, db, "santa.jpg")
 
-	summer, err := db.CalendarRepository.Create(database.CalendarDraft{
+	summer, err := db.CalendarRepository.Create(context.Background(), database.CalendarDraft{
 		Name:      "Summer",
 		Type:      "standard",
 		StartDate: "2026-07-01",
@@ -567,7 +567,7 @@ func TestCalendarDeleteAPI(t *testing.T) {
 	}
 
 	// Deleting a calendar keeps its media in the library.
-	items, err := db.MediaRepository.List()
+	items, err := db.MediaRepository.List(context.Background())
 	if err != nil {
 		t.Fatalf("List media: %v", err)
 	}
@@ -623,7 +623,7 @@ func TestCalendarContentAPI(t *testing.T) {
 	itemA := insertCalendarTestMedia(t, db, "a.jpg")
 	itemB := insertCalendarTestMedia(t, db, "b.jpg")
 
-	calendarA, err := db.CalendarRepository.Create(database.CalendarDraft{
+	calendarA, err := db.CalendarRepository.Create(context.Background(), database.CalendarDraft{
 		Name:      "A",
 		Type:      "standard",
 		StartDate: "2025-12-01",
@@ -634,7 +634,7 @@ func TestCalendarContentAPI(t *testing.T) {
 		t.Fatalf("Create A: %v", err)
 	}
 
-	calendarB, err := db.CalendarRepository.Create(database.CalendarDraft{
+	calendarB, err := db.CalendarRepository.Create(context.Background(), database.CalendarDraft{
 		Name:      "B",
 		Type:      "standard",
 		StartDate: "2025-12-01",
@@ -747,7 +747,7 @@ func TestCalendarDayWouldDrawAPI(t *testing.T) {
 	itemA := insertCalendarTestMedia(t, db, "a.jpg")
 	itemB := insertCalendarTestMedia(t, db, "b.jpg")
 
-	calendar, err := db.CalendarRepository.Create(database.CalendarDraft{
+	calendar, err := db.CalendarRepository.Create(context.Background(), database.CalendarDraft{
 		Name:      "A",
 		Type:      "standard",
 		StartDate: "2025-12-01",
@@ -831,7 +831,7 @@ func TestCalendarRandomProposalsAPI(t *testing.T) {
 	itemA := insertCalendarTestMedia(t, db, "a.jpg")
 	itemB := insertCalendarTestMedia(t, db, "b.jpg")
 
-	calendar, err := db.CalendarRepository.Create(database.CalendarDraft{
+	calendar, err := db.CalendarRepository.Create(context.Background(), database.CalendarDraft{
 		Name:      "A",
 		Type:      "advent",
 		StartDate: "2025-12-01",

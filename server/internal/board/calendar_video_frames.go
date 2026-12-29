@@ -23,7 +23,7 @@ func (b *BoardService) storyboardRender(
 		renderer:  plan.renderer,
 		panel:     plan.slot.Panel,
 		stepStart: plan.stepStart,
-		grid:      b.calendar.GridData(plan.calendarID, plan.stepStart),
+		grid:      b.calendar.GridData(ctx, plan.calendarID, plan.stepStart),
 		theme:     b.calendar.ThemeFor(plan.stepStart),
 		day:       b.loadStoryboardDay(ctx, plan),
 	}
@@ -54,7 +54,7 @@ func (b *BoardService) loadStoryboardDay(
 	)
 
 	if plan.preview {
-		content, err = b.calendar.DayContentTransient(plan.calendarID, plan.stepStart)
+		content, err = b.calendar.DayContentTransient(ctx, plan.calendarID, plan.stepStart)
 	} else {
 		content, err = b.calendar.DayContent(ctx, plan.calendarID, plan.stepStart)
 	}

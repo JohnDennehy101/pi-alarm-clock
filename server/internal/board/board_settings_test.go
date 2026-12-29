@@ -28,7 +28,7 @@ func TestBoardServiceUpdateViewSettingsPersistsAndReloads(t *testing.T) {
 		t.Fatalf("UpdateViewSettings: %v", err)
 	}
 
-	settings := board.TimelineSettings()
+	settings := board.TimelineSettings(context.Background())
 	if settings.Views["weather"].DurationSeconds != 90 {
 		t.Fatalf("in-memory weather duration = %d, want 90", settings.Views["weather"].DurationSeconds)
 	}
@@ -118,7 +118,7 @@ func TestBoardServiceOrderMutations(t *testing.T) {
 		t.Fatalf("SetTimelineOrderViews: %v", err)
 	}
 
-	settings := board.TimelineSettings()
+	settings := board.TimelineSettings(context.Background())
 	want := []string{"bus.schedule", "bus.progress"}
 	for i := range want {
 		if settings.Order[i] != want[i] {
@@ -139,7 +139,7 @@ func TestBoardServiceOrderMutations(t *testing.T) {
 		t.Fatalf("SetTimelineOrder preset: %v", err)
 	}
 
-	settings = board.TimelineSettings()
+	settings = board.TimelineSettings(context.Background())
 	if settings.Order[0] != "bus.map" || settings.Order[3] != "weather" {
 		t.Fatalf("bus-focus order = %v", settings.Order)
 	}
@@ -208,15 +208,15 @@ func assertOrder(t *testing.T, got []string, want []string) {
 func TestBoardServicePresetLifecycle(t *testing.T) {
 	board, _, _ := newStoredBoardService(t)
 
-	if err := board.CreatePreset("morning", []string{"weather", "bus.map"}); err != nil {
+	if err := board.CreatePreset(context.Background(), "morning", []string{"weather", "bus.map"}); err != nil {
 		t.Fatalf("CreatePreset: %v", err)
 	}
 
-	if err := board.CreatePreset("morning", []string{"weather"}); !errors.Is(err, ErrBoardTimelinePresetExists) {
+	if err := board.CreatePreset(context.Background(), "morning", []string{"weather"}); !errors.Is(err, ErrBoardTimelinePresetExists) {
 		t.Fatalf("duplicate CreatePreset error = %v, want ErrBoardTimelinePresetExists", err)
 	}
 
-	preset, err := board.GetPreset("morning")
+	preset, err := board.GetPreset(context.Background(), "morning")
 	if err != nil {
 		t.Fatalf("GetPreset: %v", err)
 	}
@@ -227,15 +227,15 @@ func TestBoardServicePresetLifecycle(t *testing.T) {
 
 	assertOrder(t, preset.Order, []string{"weather", "bus.map"})
 
-	if err := board.DeletePreset("morning"); err != nil {
+	if err := board.DeletePreset(context.Background(), "morning"); err != nil {
 		t.Fatalf("DeletePreset: %v", err)
 	}
 
-	if _, err := board.GetPreset("morning"); !errors.Is(err, ErrBoardTimelinePresetNotFound) {
+	if _, err := board.GetPreset(context.Background(), "morning"); !errors.Is(err, ErrBoardTimelinePresetNotFound) {
 		t.Fatalf("GetPreset after delete error = %v, want ErrBoardTimelinePresetNotFound", err)
 	}
 
-	if err := board.DeletePreset("morning"); !errors.Is(err, ErrBoardTimelinePresetNotFound) {
+	if err := board.DeletePreset(context.Background(), "morning"); !errors.Is(err, ErrBoardTimelinePresetNotFound) {
 		t.Fatalf("DeletePreset again error = %v, want ErrBoardTimelinePresetNotFound", err)
 	}
 }
@@ -249,7 +249,7 @@ func TestBoardServicePresetsRoundTripThroughTable(t *testing.T) {
 		t.Fatalf("SetTimelineOrderViews: %v", err)
 	}
 
-	if err := board.CreatePreset("commute", []string{"weather:2m:30s", "bus.map:45s"}); err != nil {
+	if err := board.CreatePreset(context.Background(), "commute", []string{"weather:2m:30s", "bus.map:45s"}); err != nil {
 		t.Fatalf("CreatePreset: %v", err)
 	}
 
@@ -257,14 +257,14 @@ func TestBoardServicePresetsRoundTripThroughTable(t *testing.T) {
 		t.Fatalf("timeline file should not hold a presets section:\n%s", data)
 	}
 
-	if err := board.UpdatePreset("commute", []string{"weather", "bus.progress:30s"}); err != nil {
+	if err := board.UpdatePreset(context.Background(), "commute", []string{"weather", "bus.progress:30s"}); err != nil {
 		t.Fatalf("UpdatePreset: %v", err)
 	}
 
 	// A fresh service over the same database sees the stored presets.
 	reloaded := newBoardServiceOnStoredDB(t, db, dataDir)
 
-	preset, err := reloaded.GetPreset("commute")
+	preset, err := reloaded.GetPreset(context.Background(), "commute")
 	if err != nil {
 		t.Fatalf("reloaded GetPreset: %v", err)
 	}
@@ -275,11 +275,11 @@ func TestBoardServicePresetsRoundTripThroughTable(t *testing.T) {
 func TestBoardServiceSettingsListsStoredPresets(t *testing.T) {
 	board, _, _ := newStoredBoardService(t)
 
-	if err := board.CreatePreset("commute", []string{"calendar.countdown:2m:1m", "bus.schedule:45s"}); err != nil {
+	if err := board.CreatePreset(context.Background(), "commute", []string{"calendar.countdown:2m:1m", "bus.schedule:45s"}); err != nil {
 		t.Fatalf("CreatePreset: %v", err)
 	}
 
-	settings := board.TimelineSettings()
+	settings := board.TimelineSettings(context.Background())
 
 	commute := findPreset(settings.Presets, "commute")
 	if commute == nil {
@@ -303,15 +303,15 @@ func TestBoardServiceSettingsListsStoredPresets(t *testing.T) {
 func TestBoardServiceBuiltInPresetsProtected(t *testing.T) {
 	board, _, _ := newStoredBoardService(t)
 
-	if err := board.UpdatePreset("interleaved", []string{"weather", "bus.progress"}); !errors.Is(err, ErrBoardTimelineBuiltinPreset) {
+	if err := board.UpdatePreset(context.Background(), "interleaved", []string{"weather", "bus.progress"}); !errors.Is(err, ErrBoardTimelineBuiltinPreset) {
 		t.Fatalf("UpdatePreset(builtin) error = %v, want ErrBoardTimelineBuiltinPreset", err)
 	}
 
-	if err := board.DeletePreset("default"); !errors.Is(err, ErrBoardTimelineBuiltinPreset) {
+	if err := board.DeletePreset(context.Background(), "default"); !errors.Is(err, ErrBoardTimelineBuiltinPreset) {
 		t.Fatalf("DeletePreset(builtin) error = %v, want ErrBoardTimelineBuiltinPreset", err)
 	}
 
-	preset, err := board.GetPreset("interleaved")
+	preset, err := board.GetPreset(context.Background(), "interleaved")
 	if err != nil {
 		t.Fatalf("GetPreset(interleaved): %v", err)
 	}
@@ -424,7 +424,7 @@ func TestBoardServiceIntroMutations(t *testing.T) {
 		TimelinePath: path,
 	})
 
-	settings := board.TimelineSettings()
+	settings := board.TimelineSettings(context.Background())
 	if len(settings.Intro) != 0 {
 		t.Fatalf("default intro = %v, want empty", settings.Intro)
 	}
@@ -438,7 +438,7 @@ func TestBoardServiceIntroMutations(t *testing.T) {
 		t.Fatalf("SetTimelineIntro: %v", err)
 	}
 
-	settings = board.TimelineSettings()
+	settings = board.TimelineSettings(context.Background())
 	if len(settings.Intro) != 1 || settings.Intro[0] != "weather" {
 		t.Fatalf("intro = %v, want [weather]", settings.Intro)
 	}
@@ -483,7 +483,7 @@ func TestBoardServiceIntroMutations(t *testing.T) {
 		t.Fatalf("SetTimelineIntro(nil): %v", err)
 	}
 
-	settings = board.TimelineSettings()
+	settings = board.TimelineSettings(context.Background())
 	if len(settings.Intro) != 0 {
 		t.Fatalf("intro after clear = %v, want empty", settings.Intro)
 	}
@@ -497,7 +497,7 @@ func TestBoardServiceIntroMutations(t *testing.T) {
 		t.Fatal("SetTimelineIntro(unknown view) = nil error")
 	}
 
-	if settings := board.TimelineSettings(); len(settings.Intro) != 0 {
+	if settings := board.TimelineSettings(context.Background()); len(settings.Intro) != 0 {
 		t.Fatalf("intro after invalid update = %v, want empty", settings.Intro)
 	}
 
@@ -571,7 +571,7 @@ func TestBoardServiceSetTimelineOrderWithOverrides(t *testing.T) {
 		t.Fatalf("SetTimelineOrder: %v", err)
 	}
 
-	settings := board.TimelineSettings()
+	settings := board.TimelineSettings(context.Background())
 	if len(settings.Order) != 2 ||
 		settings.Order[0] != "weather:2m:30s" ||
 		settings.Order[1] != "bus.map:45s:15s" {
@@ -618,7 +618,7 @@ func TestBoardServiceActivePresetTracking(t *testing.T) {
 		TimelinePath: path,
 	})
 
-	if got := board.TimelineSettings().ActivePreset; got != "" {
+	if got := board.TimelineSettings(context.Background()).ActivePreset; got != "" {
 		t.Fatalf("default activePreset = %q, want empty", got)
 	}
 
@@ -626,7 +626,7 @@ func TestBoardServiceActivePresetTracking(t *testing.T) {
 		t.Fatalf("SetTimelineOrder preset: %v", err)
 	}
 
-	if got := board.TimelineSettings().ActivePreset; got != "bus-focus" {
+	if got := board.TimelineSettings(context.Background()).ActivePreset; got != "bus-focus" {
 		t.Fatalf("activePreset after applying a preset = %q, want %q", got, "bus-focus")
 	}
 
@@ -649,7 +649,7 @@ func TestBoardServiceActivePresetTracking(t *testing.T) {
 		t.Fatalf("SetTimelineOrderViews: %v", err)
 	}
 
-	if got := board.TimelineSettings().ActivePreset; got != "" {
+	if got := board.TimelineSettings(context.Background()).ActivePreset; got != "" {
 		t.Fatalf("activePreset after an explicit order = %q, want empty", got)
 	}
 
@@ -666,7 +666,7 @@ func TestBoardServiceActivePresetTracking(t *testing.T) {
 		t.Fatalf("SetTimelineOrder expression: %v", err)
 	}
 
-	if got := board.TimelineSettings().ActivePreset; got != "" {
+	if got := board.TimelineSettings(context.Background()).ActivePreset; got != "" {
 		t.Fatalf("activePreset after a non-preset expression = %q, want empty", got)
 	}
 }
@@ -697,7 +697,7 @@ func TestBoardServiceTimelineSettingsViewPreviews(t *testing.T) {
 	})
 	board.SetBaseURL("http://10.0.0.5:8080")
 
-	settings := board.TimelineSettings()
+	settings := board.TimelineSettings(context.Background())
 
 	const prefix = "http://10.0.0.5:8080/display/board.png?panel="
 
@@ -766,7 +766,7 @@ func TestBoardServiceTimelineSettingsViewPreviewsWithoutBaseURL(t *testing.T) {
 		TimelinePath: filepath.Join(t.TempDir(), "board-timeline.yml"),
 	})
 
-	settings := board.TimelineSettings()
+	settings := board.TimelineSettings(context.Background())
 
 	if len(settings.ViewPreviews) != 0 {
 		t.Fatalf("viewPreviews without a base URL = %v, want empty", settings.ViewPreviews)

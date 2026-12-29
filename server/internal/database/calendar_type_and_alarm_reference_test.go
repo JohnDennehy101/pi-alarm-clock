@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"database/sql"
 	"testing"
 )
@@ -38,7 +39,7 @@ func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 	}
 
 	// An unknown type is refused by the column's CHECK.
-	if _, err := db.Exec(`UPDATE calendars SET type = 'bogus' WHERE id = 'birthday-1'`); err == nil {
+	if _, err := db.ExecContext(context.Background(), `UPDATE calendars SET type = 'bogus' WHERE id = 'birthday-1'`); err == nil {
 		t.Error("setting an unknown calendar type succeeded, want CHECK refusal")
 	}
 
@@ -69,7 +70,7 @@ func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 	}
 
 	// A calendar an alarm references cannot be deleted.
-	if _, err := db.Exec(`DELETE FROM calendars WHERE id = 'birthday-1'`); err == nil {
+	if _, err := db.ExecContext(context.Background(), `DELETE FROM calendars WHERE id = 'birthday-1'`); err == nil {
 		t.Error("deleting a referenced calendar succeeded, want RESTRICT refusal")
 	}
 
@@ -84,7 +85,7 @@ func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 	}
 
 	var settings int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM calendar_settings`).Scan(&settings); err != nil {
+	if err := db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM calendar_settings`).Scan(&settings); err != nil {
 		t.Fatalf("counting settings rows: %v", err)
 	}
 	if settings != 0 {
@@ -99,7 +100,7 @@ func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 	}
 
 	var name string
-	if err := db.QueryRow(
+	if err := db.QueryRowContext(context.Background(),
 		`SELECT name FROM calendars WHERE id = 'advent-1'`,
 	).Scan(&name); err != nil {
 		t.Fatalf("reading Advent calendar after down: %v", err)
@@ -115,21 +116,21 @@ func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 func seedPreChangeCalendars(t *testing.T, db *sql.DB) {
 	t.Helper()
 
-	if _, err := db.Exec(
+	if _, err := db.ExecContext(context.Background(),
 		`INSERT INTO calendars (id, name, start_date, end_date)
 		 VALUES ('advent-1', 'Advent', '2025-12-01', '2025-12-24')`,
 	); err != nil {
 		t.Fatalf("seeding Advent calendar: %v", err)
 	}
 
-	if _, err := db.Exec(
+	if _, err := db.ExecContext(context.Background(),
 		`INSERT INTO calendars (id, name, start_date, end_date)
 		 VALUES ('birthday-1', 'Birthday', '2026-01-01', '2026-12-31')`,
 	); err != nil {
 		t.Fatalf("seeding Birthday calendar: %v", err)
 	}
 
-	if _, err := db.Exec(
+	if _, err := db.ExecContext(context.Background(),
 		`INSERT INTO calendar_settings (id, active_calendar_id) VALUES (0, 'advent-1')`,
 	); err != nil {
 		t.Fatalf("seeding active pointer: %v", err)
@@ -140,7 +141,7 @@ func calendarType(t *testing.T, db *sql.DB, id string) string {
 	t.Helper()
 
 	var calendarType string
-	if err := db.QueryRow(
+	if err := db.QueryRowContext(context.Background(),
 		`SELECT type FROM calendars WHERE id = ?`, id,
 	).Scan(&calendarType); err != nil {
 		t.Fatalf("reading calendar %q type: %v", id, err)
@@ -155,7 +156,7 @@ func insertAlarmWithCalendar(t *testing.T, db *sql.DB, id, calendarID string) er
 	t.Helper()
 
 	if calendarID == "" {
-		_, err := db.Exec(
+		_, err := db.ExecContext(context.Background(),
 			`INSERT INTO alarms (id, name, time, target_type, target_id, source_type,
 			                    created_at, updated_at)
 			 VALUES (?, ?, '07:00', 'speaker', 'spk-1', 'radio',
@@ -166,7 +167,7 @@ func insertAlarmWithCalendar(t *testing.T, db *sql.DB, id, calendarID string) er
 		return err
 	}
 
-	_, err := db.Exec(
+	_, err := db.ExecContext(context.Background(),
 		`INSERT INTO alarms (id, name, time, target_type, target_id, source_type,
 		                    created_at, updated_at, chromecast_calendar_id)
 		 VALUES (?, ?, '07:00', 'speaker', 'spk-1', 'radio',
@@ -181,7 +182,7 @@ func alarmCalendarID(t *testing.T, db *sql.DB, id string) string {
 	t.Helper()
 
 	var calendarID sql.NullString
-	if err := db.QueryRow(
+	if err := db.QueryRowContext(context.Background(),
 		`SELECT chromecast_calendar_id FROM alarms WHERE id = ?`, id,
 	).Scan(&calendarID); err != nil {
 		t.Fatalf("reading alarm %q calendar reference: %v", id, err)

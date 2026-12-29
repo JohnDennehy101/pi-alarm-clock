@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"context"
 	"errors"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
@@ -19,8 +20,8 @@ func NewRepositoryPort(repo *database.CalendarRepository) Repository {
 	return &repositoryAdapter{repo: repo}
 }
 
-func (a *repositoryAdapter) List() ([]Calendar, error) {
-	cals, err := a.repo.List()
+func (a *repositoryAdapter) List(ctx context.Context) ([]Calendar, error) {
+	cals, err := a.repo.List(ctx)
 	if err != nil {
 		return nil, adaptError(err)
 	}
@@ -33,8 +34,8 @@ func (a *repositoryAdapter) List() ([]Calendar, error) {
 	return result, nil
 }
 
-func (a *repositoryAdapter) Get(id CalendarID) (Calendar, error) {
-	c, err := a.repo.Get(string(id))
+func (a *repositoryAdapter) Get(ctx context.Context, id CalendarID) (Calendar, error) {
+	c, err := a.repo.Get(ctx, string(id))
 	if err != nil {
 		return Calendar{}, adaptError(err)
 	}
@@ -42,8 +43,8 @@ func (a *repositoryAdapter) Get(id CalendarID) (Calendar, error) {
 	return fromDB(c), nil
 }
 
-func (a *repositoryAdapter) Create(draft CalendarDraft) (Calendar, error) {
-	c, err := a.repo.Create(toDBDraft(draft))
+func (a *repositoryAdapter) Create(ctx context.Context, draft CalendarDraft) (Calendar, error) {
+	c, err := a.repo.Create(ctx, toDBDraft(draft))
 	if err != nil {
 		return Calendar{}, adaptError(err)
 	}
@@ -51,8 +52,8 @@ func (a *repositoryAdapter) Create(draft CalendarDraft) (Calendar, error) {
 	return fromDB(c), nil
 }
 
-func (a *repositoryAdapter) Update(id CalendarID, draft CalendarDraft) (Calendar, error) {
-	c, err := a.repo.Update(string(id), toDBDraft(draft))
+func (a *repositoryAdapter) Update(ctx context.Context, id CalendarID, draft CalendarDraft) (Calendar, error) {
+	c, err := a.repo.Update(ctx, string(id), toDBDraft(draft))
 	if err != nil {
 		return Calendar{}, adaptError(err)
 	}
@@ -60,12 +61,12 @@ func (a *repositoryAdapter) Update(id CalendarID, draft CalendarDraft) (Calendar
 	return fromDB(c), nil
 }
 
-func (a *repositoryAdapter) Delete(id CalendarID) error {
-	return adaptError(a.repo.Delete(string(id)))
+func (a *repositoryAdapter) Delete(ctx context.Context, id CalendarID) error {
+	return adaptError(a.repo.Delete(ctx, string(id)))
 }
 
-func (a *repositoryAdapter) Pool(calendarID CalendarID) ([]MediaID, error) {
-	pool, err := a.repo.Pool(string(calendarID))
+func (a *repositoryAdapter) Pool(ctx context.Context, calendarID CalendarID) ([]MediaID, error) {
+	pool, err := a.repo.Pool(ctx, string(calendarID))
 	if err != nil {
 		return nil, adaptError(err)
 	}
@@ -73,8 +74,8 @@ func (a *repositoryAdapter) Pool(calendarID CalendarID) ([]MediaID, error) {
 	return mediaIDsOf(pool), nil
 }
 
-func (a *repositoryAdapter) ListEntries(calendarID CalendarID) ([]Entry, error) {
-	entries, err := a.repo.ListEntries(string(calendarID))
+func (a *repositoryAdapter) ListEntries(ctx context.Context, calendarID CalendarID) ([]Entry, error) {
+	entries, err := a.repo.ListEntries(ctx, string(calendarID))
 	if err != nil {
 		return nil, adaptError(err)
 	}
@@ -92,16 +93,16 @@ func (a *repositoryAdapter) ListEntries(calendarID CalendarID) ([]Entry, error) 
 	return result, nil
 }
 
-func (a *repositoryAdapter) SetEntry(calendarID CalendarID, date CalendarDate, mediaID MediaID, message string) error {
-	return adaptError(a.repo.SetEntry(string(calendarID), string(date), string(mediaID), message))
+func (a *repositoryAdapter) SetEntry(ctx context.Context, calendarID CalendarID, date CalendarDate, mediaID MediaID, message string) error {
+	return adaptError(a.repo.SetEntry(ctx, string(calendarID), string(date), string(mediaID), message))
 }
 
-func (a *repositoryAdapter) DeleteEntry(calendarID CalendarID, date CalendarDate) error {
-	return adaptError(a.repo.DeleteEntry(string(calendarID), string(date)))
+func (a *repositoryAdapter) DeleteEntry(ctx context.Context, calendarID CalendarID, date CalendarDate) error {
+	return adaptError(a.repo.DeleteEntry(ctx, string(calendarID), string(date)))
 }
 
-func (a *repositoryAdapter) ListAssignments(calendarID CalendarID) ([]Assignment, error) {
-	assignments, err := a.repo.ListAssignments(string(calendarID))
+func (a *repositoryAdapter) ListAssignments(ctx context.Context, calendarID CalendarID) ([]Assignment, error) {
+	assignments, err := a.repo.ListAssignments(ctx, string(calendarID))
 	if err != nil {
 		return nil, adaptError(err)
 	}
@@ -117,20 +118,20 @@ func (a *repositoryAdapter) ListAssignments(calendarID CalendarID) ([]Assignment
 	return result, nil
 }
 
-func (a *repositoryAdapter) SetAssignment(calendarID CalendarID, date CalendarDate, mediaID MediaID) error {
-	return adaptError(a.repo.SetAssignment(string(calendarID), string(date), string(mediaID)))
+func (a *repositoryAdapter) SetAssignment(ctx context.Context, calendarID CalendarID, date CalendarDate, mediaID MediaID) error {
+	return adaptError(a.repo.SetAssignment(ctx, string(calendarID), string(date), string(mediaID)))
 }
 
-func (a *repositoryAdapter) DeleteAssignment(calendarID CalendarID, date CalendarDate) error {
-	return adaptError(a.repo.DeleteAssignment(string(calendarID), string(date)))
+func (a *repositoryAdapter) DeleteAssignment(ctx context.Context, calendarID CalendarID, date CalendarDate) error {
+	return adaptError(a.repo.DeleteAssignment(ctx, string(calendarID), string(date)))
 }
 
-func (a *repositoryAdapter) ReplaceAssignments(calendarID CalendarID, assignments map[CalendarDate]MediaID) error {
-	return adaptError(a.repo.ReplaceAssignments(string(calendarID), assignmentStringsOf(assignments)))
+func (a *repositoryAdapter) ReplaceAssignments(ctx context.Context, calendarID CalendarID, assignments map[CalendarDate]MediaID) error {
+	return adaptError(a.repo.ReplaceAssignments(ctx, string(calendarID), assignmentStringsOf(assignments)))
 }
 
-func (a *repositoryAdapter) DayResolution(calendarID CalendarID, date CalendarDate) (DayResolution, error) {
-	r, err := a.repo.DayResolution(string(calendarID), string(date))
+func (a *repositoryAdapter) DayResolution(ctx context.Context, calendarID CalendarID, date CalendarDate) (DayResolution, error) {
+	r, err := a.repo.DayResolution(ctx, string(calendarID), string(date))
 	if err != nil {
 		return DayResolution{}, adaptError(err)
 	}
@@ -166,8 +167,8 @@ func NewContentPort(repo *database.MediaRepository) ContentStore {
 	return &contentAdapter{repo: repo}
 }
 
-func (a *contentAdapter) StoredPaths(id MediaID) (original, thumbnail string, err error) {
-	return a.repo.StoredPaths(string(id))
+func (a *contentAdapter) StoredPaths(ctx context.Context, id MediaID) (original, thumbnail string, err error) {
+	return a.repo.StoredPaths(ctx, string(id))
 }
 
 // toDBDraft converts the port's calendar draft to the database

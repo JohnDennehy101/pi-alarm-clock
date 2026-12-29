@@ -71,7 +71,7 @@ func performBoardRequest(
 		reader = strings.NewReader(body)
 	}
 
-	req := httptest.NewRequest(method, path, reader)
+	req := httptest.NewRequestWithContext(context.Background(), method, path, reader)
 	req.Header.Set("Content-Type", "application/json")
 
 	rec := httptest.NewRecorder()

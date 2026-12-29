@@ -103,6 +103,7 @@ func (f *fakeBoardProvider) ResolveTimelineForCast(
 }
 
 func (f *fakeBoardProvider) ResolvePresetTimelineForCast(
+	ctx context.Context,
 	preset, intro string,
 	introDuration *time.Duration,
 ) (*board.Timeline, error) {

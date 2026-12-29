@@ -40,28 +40,28 @@ type AlarmService interface {
 // media-serving handler call. *media.Service satisfies this port in
 // production.
 type MediaLibrary interface {
-	List() ([]media.Item, error)
-	Insert(name string, source []byte) (media.Item, error)
-	Delete(id string) error
-	CalendarsReferencingMedia(id string) ([]string, error)
-	StoredPaths(id string) (original, thumbnail string, err error)
+	List(ctx context.Context) ([]media.Item, error)
+	Insert(ctx context.Context, name string, source []byte) (media.Item, error)
+	Delete(ctx context.Context, id string) error
+	CalendarsReferencingMedia(ctx context.Context, id string) ([]string, error)
+	StoredPaths(ctx context.Context, id string) (original, thumbnail string, err error)
 }
 
 // CalendarService is the portion of calendar.Service the calendar
 // handlers call. *calendar.Service satisfies this port in production.
 type CalendarService interface {
-	List() ([]calendar.Calendar, error)
-	Get(id calendar.CalendarID) (calendar.Calendar, error)
-	Create(draft calendar.CalendarDraft) (calendar.Calendar, error)
-	Update(id calendar.CalendarID, draft calendar.CalendarDraft) (calendar.Calendar, error)
-	Delete(id calendar.CalendarID) error
-	Pool(calendarID calendar.CalendarID) ([]calendar.MediaID, error)
-	SetEntry(calendarID calendar.CalendarID, date calendar.CalendarDate, mediaID calendar.MediaID, message string) error
-	DeleteEntry(calendarID calendar.CalendarID, date calendar.CalendarDate) error
-	ListAssignments(calendarID calendar.CalendarID) ([]calendar.Assignment, error)
-	ReplaceAssignments(calendarID calendar.CalendarID, assignments map[calendar.CalendarDate]calendar.MediaID) error
-	RandomAssignments(calendarID calendar.CalendarID) (map[calendar.CalendarDate]calendar.MediaID, error)
-	DayView(calendarID calendar.CalendarID, date calendar.CalendarDate) (*calendar.DayResult, error)
+	List(ctx context.Context) ([]calendar.Calendar, error)
+	Get(ctx context.Context, id calendar.CalendarID) (calendar.Calendar, error)
+	Create(ctx context.Context, draft calendar.CalendarDraft) (calendar.Calendar, error)
+	Update(ctx context.Context, id calendar.CalendarID, draft calendar.CalendarDraft) (calendar.Calendar, error)
+	Delete(ctx context.Context, id calendar.CalendarID) error
+	Pool(ctx context.Context, calendarID calendar.CalendarID) ([]calendar.MediaID, error)
+	SetEntry(ctx context.Context, calendarID calendar.CalendarID, date calendar.CalendarDate, mediaID calendar.MediaID, message string) error
+	DeleteEntry(ctx context.Context, calendarID calendar.CalendarID, date calendar.CalendarDate) error
+	ListAssignments(ctx context.Context, calendarID calendar.CalendarID) ([]calendar.Assignment, error)
+	ReplaceAssignments(ctx context.Context, calendarID calendar.CalendarID, assignments map[calendar.CalendarDate]calendar.MediaID) error
+	RandomAssignments(ctx context.Context, calendarID calendar.CalendarID) (map[calendar.CalendarDate]calendar.MediaID, error)
+	DayView(ctx context.Context, calendarID calendar.CalendarID, date calendar.CalendarDate) (*calendar.DayResult, error)
 }
 
 // KasaController is the portion of kasaapp.KasaService the kasa
@@ -127,12 +127,12 @@ type ChromecastController interface {
 // timeline and calendar video handlers call. *board.BoardService
 // satisfies this port in production.
 type BoardController interface {
-	TimelineSettings() board.BoardTimelineSettings
-	ListPresets() []board.BoardPreset
-	GetPreset(name string) (board.BoardPreset, error)
-	CreatePreset(name string, order []string) error
-	UpdatePreset(name string, order []string) error
-	DeletePreset(name string) error
+	TimelineSettings(ctx context.Context) board.BoardTimelineSettings
+	ListPresets(ctx context.Context) []board.BoardPreset
+	GetPreset(ctx context.Context, name string) (board.BoardPreset, error)
+	CreatePreset(ctx context.Context, name string, order []string) error
+	UpdatePreset(ctx context.Context, name string, order []string) error
+	DeletePreset(ctx context.Context, name string) error
 	UpdateViewSettings(name string, durationSeconds, refreshSeconds *int64) error
 	SetTimelineOrder(expr string) error
 	SetTimelineOrderViews(views []string) error

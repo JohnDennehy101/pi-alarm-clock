@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -26,11 +27,11 @@ type BoardPreset struct {
 	BuiltIn     bool
 }
 
-// BoardPresetRepository CRUDs the board_presets table. Methods are
-// synchronous because the board service's preset surface carries no
-// request context. Built-in protection lives here so every caller gets
-// the same guarantee; the create existence check is safe because the
-// board service serializes preset writes.
+// BoardPresetRepository CRUDs the board_presets table. Methods take the
+// caller's context so cancellation propagates to the SQLite calls.
+// Built-in protection lives here so every caller gets the same
+// guarantee; the create existence check is safe because the board
+// service serializes preset writes.
 type BoardPresetRepository struct {
 	db *sql.DB
 }
@@ -39,8 +40,8 @@ func NewBoardPresetRepository(db *sql.DB) *BoardPresetRepository {
 	return &BoardPresetRepository{db: db}
 }
 
-func (r *BoardPresetRepository) List() ([]BoardPreset, error) {
-	rows, err := r.db.Query(
+func (r *BoardPresetRepository) List(ctx context.Context) ([]BoardPreset, error) {
+	rows, err := r.db.QueryContext(ctx,
 		`SELECT name, composition, built_in FROM board_presets ORDER BY name`,
 	)
 	if err != nil {
@@ -67,10 +68,10 @@ func (r *BoardPresetRepository) List() ([]BoardPreset, error) {
 	return presets, nil
 }
 
-func (r *BoardPresetRepository) Get(name string) (BoardPreset, error) {
+func (r *BoardPresetRepository) Get(ctx context.Context, name string) (BoardPreset, error) {
 	var preset BoardPreset
 
-	err := r.db.QueryRow(
+	err := r.db.QueryRowContext(ctx,
 		`SELECT name, composition, built_in FROM board_presets WHERE name = ?`,
 		name,
 	).Scan(&preset.Name, &preset.Composition, &preset.BuiltIn)
@@ -84,14 +85,14 @@ func (r *BoardPresetRepository) Get(name string) (BoardPreset, error) {
 	return preset, nil
 }
 
-func (r *BoardPresetRepository) Create(name, composition string) error {
-	if _, err := r.Get(name); err == nil {
+func (r *BoardPresetRepository) Create(ctx context.Context, name, composition string) error {
+	if _, err := r.Get(ctx, name); err == nil {
 		return ErrBoardPresetExists
 	} else if !errors.Is(err, ErrBoardPresetNotFound) {
 		return err
 	}
 
-	if _, err := r.db.Exec(
+	if _, err := r.db.ExecContext(ctx,
 		`INSERT INTO board_presets (name, composition, built_in) VALUES (?, ?, 0)`,
 		name,
 		composition,
@@ -102,8 +103,8 @@ func (r *BoardPresetRepository) Create(name, composition string) error {
 	return nil
 }
 
-func (r *BoardPresetRepository) Update(name, composition string) error {
-	preset, err := r.Get(name)
+func (r *BoardPresetRepository) Update(ctx context.Context, name, composition string) error {
+	preset, err := r.Get(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -112,7 +113,7 @@ func (r *BoardPresetRepository) Update(name, composition string) error {
 		return ErrBoardPresetBuiltin
 	}
 
-	result, err := r.db.Exec(
+	result, err := r.db.ExecContext(ctx,
 		`UPDATE board_presets SET composition = ? WHERE name = ?`,
 		composition,
 		name,
@@ -133,8 +134,8 @@ func (r *BoardPresetRepository) Update(name, composition string) error {
 	return nil
 }
 
-func (r *BoardPresetRepository) Delete(name string) error {
-	preset, err := r.Get(name)
+func (r *BoardPresetRepository) Delete(ctx context.Context, name string) error {
+	preset, err := r.Get(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -143,7 +144,7 @@ func (r *BoardPresetRepository) Delete(name string) error {
 		return ErrBoardPresetBuiltin
 	}
 
-	result, err := r.db.Exec(
+	result, err := r.db.ExecContext(ctx,
 		`DELETE FROM board_presets WHERE name = ?`,
 		name,
 	)
@@ -173,8 +174,8 @@ func (r *BoardPresetRepository) Delete(name string) error {
 // NamesReferencingPreset returns the names of the alarms whose
 // board_timeline_preset reference names the preset, ordered by name.
 // It explains a delete the RESTRICT reference refused.
-func (r *BoardPresetRepository) NamesReferencingPreset(name string) ([]string, error) {
-	rows, err := r.db.Query(
+func (r *BoardPresetRepository) NamesReferencingPreset(ctx context.Context, name string) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx,
 		`SELECT name FROM alarms WHERE board_timeline_preset = ? ORDER BY name`,
 		name,
 	)

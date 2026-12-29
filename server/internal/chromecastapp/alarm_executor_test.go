@@ -48,6 +48,7 @@ func (p *recordingBoardProvider) ResolveTimelineForCast(
 }
 
 func (p *recordingBoardProvider) ResolvePresetTimelineForCast(
+	ctx context.Context,
 	preset, intro string,
 	introDuration *time.Duration,
 ) (*board.Timeline, error) {

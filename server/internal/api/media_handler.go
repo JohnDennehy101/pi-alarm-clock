@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -24,7 +25,7 @@ func NewMediaHandler(repo media.Repository) http.Handler {
 			return
 		}
 
-		filePath, err := resolveMediaPath(repo, r.URL.Path)
+		filePath, err := resolveMediaPath(r.Context(), repo, r.URL.Path)
 		if err != nil {
 			http.Error(w, "media item not found", http.StatusNotFound)
 
@@ -41,7 +42,7 @@ func NewMediaHandler(repo media.Repository) http.Handler {
 
 // resolveMediaPath maps a prefix-stripped "/media/" request path to the
 // addressed item's stored file path.
-func resolveMediaPath(repo media.Repository, path string) (string, error) {
+func resolveMediaPath(ctx context.Context, repo media.Repository, path string) (string, error) {
 	name := strings.TrimPrefix(path, "/")
 
 	id := name
@@ -53,7 +54,7 @@ func resolveMediaPath(repo media.Repository, path string) (string, error) {
 
 	id = strings.TrimSuffix(id, filepath.Ext(id))
 
-	original, thumbnail, err := repo.StoredPaths(id)
+	original, thumbnail, err := repo.StoredPaths(ctx, id)
 	if err != nil {
 		return "", err
 	}

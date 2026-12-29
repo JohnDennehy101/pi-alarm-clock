@@ -5,6 +5,7 @@
 package media
 
 import (
+	"context"
 	"errors"
 	"time"
 )
@@ -33,11 +34,11 @@ type Item struct {
 // adapters (for example the SQLite-backed repository) implement this
 // interface.
 type Repository interface {
-	List() ([]Item, error)
-	Insert(name string, source []byte) (Item, error)
-	Delete(id string) error
-	CalendarsReferencingMedia(id string) ([]string, error)
-	StoredPaths(id string) (original, thumbnail string, err error)
+	List(ctx context.Context) ([]Item, error)
+	Insert(ctx context.Context, name string, source []byte) (Item, error)
+	Delete(ctx context.Context, id string) error
+	CalendarsReferencingMedia(ctx context.Context, id string) ([]string, error)
+	StoredPaths(ctx context.Context, id string) (original, thumbnail string, err error)
 }
 
 // Service provides the media library use cases against a Repository port.
@@ -51,28 +52,28 @@ func NewService(repo Repository) *Service {
 }
 
 // List returns every library item.
-func (s *Service) List() ([]Item, error) {
-	return s.repo.List()
+func (s *Service) List(ctx context.Context) ([]Item, error) {
+	return s.repo.List(ctx)
 }
 
 // Insert stores a new library item from an uploaded image.
-func (s *Service) Insert(name string, source []byte) (Item, error) {
-	return s.repo.Insert(name, source)
+func (s *Service) Insert(ctx context.Context, name string, source []byte) (Item, error) {
+	return s.repo.Insert(ctx, name, source)
 }
 
 // Delete removes an unreferenced library item and its files.
-func (s *Service) Delete(id string) error {
-	return s.repo.Delete(id)
+func (s *Service) Delete(ctx context.Context, id string) error {
+	return s.repo.Delete(ctx, id)
 }
 
 // CalendarsReferencingMedia returns the names of calendars that reference
 // the given media item.
-func (s *Service) CalendarsReferencingMedia(id string) ([]string, error) {
-	return s.repo.CalendarsReferencingMedia(id)
+func (s *Service) CalendarsReferencingMedia(ctx context.Context, id string) ([]string, error) {
+	return s.repo.CalendarsReferencingMedia(ctx, id)
 }
 
 // StoredPaths resolves the on-disk paths for a media item's original and
 // thumbnail files.
-func (s *Service) StoredPaths(id string) (original, thumbnail string, err error) {
-	return s.repo.StoredPaths(id)
+func (s *Service) StoredPaths(ctx context.Context, id string) (original, thumbnail string, err error) {
+	return s.repo.StoredPaths(ctx, id)
 }

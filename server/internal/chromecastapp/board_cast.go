@@ -48,7 +48,7 @@ func (s *ChromecastService) CastBoard(
 	ctx context.Context,
 	params CastBoardParams,
 ) error {
-	timeline, err := s.timelineFor("", params.Order, params.Intro, nil)
+	timeline, err := s.timelineFor(ctx, "", params.Order, params.Intro, nil)
 	if err != nil {
 		return err
 	}
@@ -120,7 +120,7 @@ func (s *ChromecastService) RunBoardCast(
 		windowMinutes = chromecastDefaultDisplayDurationMinutes
 	}
 
-	timeline, err := s.timelineFor(params.Preset, params.Order, params.Intro, params.IntroDuration)
+	timeline, err := s.timelineFor(ctx, params.Preset, params.Order, params.Intro, params.IntroDuration)
 	if err != nil {
 		log.Printf(
 			"Chromecast: board preset %q, timeline %q or intro %q invalid, adapting: %v",
@@ -130,7 +130,7 @@ func (s *ChromecastService) RunBoardCast(
 			err,
 		)
 
-		if timeline, err = s.timelineFor(params.Preset, params.Order, "", nil); err != nil {
+		if timeline, err = s.timelineFor(ctx, params.Preset, params.Order, "", nil); err != nil {
 			log.Printf(
 				"Chromecast: board preset %q or timeline %q invalid, using default: %v",
 				params.Preset,
@@ -138,7 +138,7 @@ func (s *ChromecastService) RunBoardCast(
 				err,
 			)
 
-			if timeline, err = s.timelineFor("", "", "", nil); err != nil {
+			if timeline, err = s.timelineFor(ctx, "", "", "", nil); err != nil {
 				return err
 			}
 		}
@@ -176,6 +176,7 @@ func (s *ChromecastService) RunBoardCast(
 // preset reference resolves through the preset store directly; without
 // one, the order expression resolves as before.
 func (s *ChromecastService) timelineFor(
+	ctx context.Context,
 	preset, order, intro string,
 	introDuration *time.Duration,
 ) (*board.Timeline, error) {
@@ -188,7 +189,7 @@ func (s *ChromecastService) timelineFor(
 	}
 
 	if strings.TrimSpace(preset) != "" {
-		return provider.ResolvePresetTimelineForCast(preset, intro, introDuration)
+		return provider.ResolvePresetTimelineForCast(ctx, preset, intro, introDuration)
 	}
 
 	return provider.ResolveTimelineForCast(order, intro, introDuration)

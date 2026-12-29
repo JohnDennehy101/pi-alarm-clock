@@ -1,6 +1,7 @@
 package board
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -676,9 +677,9 @@ func (b *BoardService) snapshotCatalog() *TimelineCatalog {
 	return catalog
 }
 
-func (b *BoardService) TimelineSettings() BoardTimelineSettings {
+func (b *BoardService) TimelineSettings(ctx context.Context) BoardTimelineSettings {
 	settings := b.snapshotCatalog().settings()
-	settings.Presets = b.storedPresets()
+	settings.Presets = b.storedPresets(ctx)
 	settings.ViewPreviews = b.viewPreviews(settings.AvailableViews)
 
 	return settings
@@ -727,11 +728,11 @@ func previewPanelParameter(panel display.Panel) string {
 	}
 }
 
-func (b *BoardService) ListPresets() []BoardPreset {
-	return b.storedPresets()
+func (b *BoardService) ListPresets(ctx context.Context) []BoardPreset {
+	return b.storedPresets(ctx)
 }
 
-func (b *BoardService) GetPreset(name string) (BoardPreset, error) {
+func (b *BoardService) GetPreset(ctx context.Context, name string) (BoardPreset, error) {
 	normalizedName, err := normalizePresetName(name)
 	if err != nil {
 		return BoardPreset{}, err
@@ -742,7 +743,7 @@ func (b *BoardService) GetPreset(name string) (BoardPreset, error) {
 		return BoardPreset{}, err
 	}
 
-	row, err := store.Get(normalizedName)
+	row, err := store.Get(ctx, normalizedName)
 	if err != nil {
 		return BoardPreset{}, boardPresetError(err)
 	}
@@ -750,7 +751,7 @@ func (b *BoardService) GetPreset(name string) (BoardPreset, error) {
 	return presetFromRow(row)
 }
 
-func (b *BoardService) CreatePreset(name string, order []string) error {
+func (b *BoardService) CreatePreset(ctx context.Context, name string, order []string) error {
 	normalizedName, composition, err := presetWrite(name, order)
 	if err != nil {
 		return err
@@ -764,10 +765,10 @@ func (b *BoardService) CreatePreset(name string, order []string) error {
 		return err
 	}
 
-	return boardPresetError(store.Create(normalizedName, composition))
+	return boardPresetError(store.Create(ctx, normalizedName, composition))
 }
 
-func (b *BoardService) UpdatePreset(name string, order []string) error {
+func (b *BoardService) UpdatePreset(ctx context.Context, name string, order []string) error {
 	normalizedName, composition, err := presetWrite(name, order)
 	if err != nil {
 		return err
@@ -781,7 +782,7 @@ func (b *BoardService) UpdatePreset(name string, order []string) error {
 		return err
 	}
 
-	return boardPresetError(store.Update(normalizedName, composition))
+	return boardPresetError(store.Update(ctx, normalizedName, composition))
 }
 
 func (b *BoardService) currentCatalogLocked() *TimelineCatalog {
@@ -792,7 +793,7 @@ func (b *BoardService) currentCatalogLocked() *TimelineCatalog {
 	return b.catalog
 }
 
-func (b *BoardService) DeletePreset(name string) error {
+func (b *BoardService) DeletePreset(ctx context.Context, name string) error {
 	normalizedName, err := normalizePresetName(name)
 	if err != nil {
 		return err
@@ -806,7 +807,7 @@ func (b *BoardService) DeletePreset(name string) error {
 		return err
 	}
 
-	err = boardPresetError(store.Delete(normalizedName))
+	err = boardPresetError(store.Delete(ctx, normalizedName))
 	if !errors.Is(err, ErrBoardTimelinePresetInUse) {
 		return err
 	}
@@ -815,7 +816,7 @@ func (b *BoardService) DeletePreset(name string) error {
 	// block it so the caller can explain what to remove or repoint. If
 	// the reference lookup fails or finds nothing (an alarm changed
 	// between the refusal and the query), the plain in-use error stands.
-	alarms, lookupErr := store.NamesReferencingPreset(normalizedName)
+	alarms, lookupErr := store.NamesReferencingPreset(ctx, normalizedName)
 	if lookupErr != nil || len(alarms) == 0 {
 		return err
 	}
@@ -866,14 +867,14 @@ func (b *BoardService) presetStore() (BoardPresetStore, error) {
 // storedPresets lists the stored presets for API responses. A missing
 // store or a failed read yields an empty list: the settings response
 // must still render views, order, and intro.
-func (b *BoardService) storedPresets() []BoardPreset {
+func (b *BoardService) storedPresets(ctx context.Context) []BoardPreset {
 	presets := []BoardPreset{}
 
 	if b.presets == nil {
 		return presets
 	}
 
-	rows, err := b.presets.List()
+	rows, err := b.presets.List(ctx)
 	if err != nil {
 		log.Printf("Board presets: listing stored presets: %v", err)
 		return presets

@@ -17,8 +17,8 @@ func calendarPhase(now time.Time) float64 {
 }
 
 // GridView builds the calendar grid view for the addressed calendar.
-func (s *Service) GridView(calendarID CalendarID, now time.Time) *display.CalendarView {
-	grid := s.gridData(calendarID, now)
+func (s *Service) GridView(ctx context.Context, calendarID CalendarID, now time.Time) *display.CalendarView {
+	grid := s.gridData(ctx, calendarID, now)
 
 	return &display.CalendarView{
 		Grid:  grid,
@@ -29,11 +29,11 @@ func (s *Service) GridView(calendarID CalendarID, now time.Time) *display.Calend
 
 // GridData builds the calendar grid data for the addressed calendar.
 // Exported for the board video pipeline.
-func (s *Service) GridData(calendarID CalendarID, now time.Time) *display.CalendarGrid {
-	return s.gridData(calendarID, now)
+func (s *Service) GridData(ctx context.Context, calendarID CalendarID, now time.Time) *display.CalendarGrid {
+	return s.gridData(ctx, calendarID, now)
 }
 
-func (s *Service) gridData(calendarID CalendarID, now time.Time) *display.CalendarGrid {
+func (s *Service) gridData(ctx context.Context, calendarID CalendarID, now time.Time) *display.CalendarGrid {
 	grid := &display.CalendarGrid{
 		Year:  now.Year(),
 		Month: now.Month(),
@@ -45,9 +45,9 @@ func (s *Service) gridData(calendarID CalendarID, now time.Time) *display.Calend
 		grid.Style = resolved.GridStyle
 	}
 
-	if s.adventActive(calendarID, now) && grid.Style != display.CalendarGridMonth {
+	if s.adventActive(ctx, calendarID, now) && grid.Style != display.CalendarGridMonth {
 		grid.Style = display.CalendarGridDoors
-	} else if !s.adventActive(calendarID, now) && grid.Style == display.CalendarGridDoors {
+	} else if !s.adventActive(ctx, calendarID, now) && grid.Style == display.CalendarGridDoors {
 		grid.Style = display.CalendarGridMonth
 	}
 
@@ -56,11 +56,12 @@ func (s *Service) gridData(calendarID CalendarID, now time.Time) *display.Calend
 
 // CountdownView builds the calendar countdown view.
 func (s *Service) CountdownView(
+	ctx context.Context,
 	calendarID CalendarID,
 	now time.Time,
 	remaining time.Duration,
 ) *display.CalendarView {
-	grid := s.gridData(calendarID, now)
+	grid := s.gridData(ctx, calendarID, now)
 
 	return &display.CalendarView{
 		Countdown: &display.CalendarCountdown{
@@ -79,7 +80,7 @@ func (s *Service) RevealView(
 	now time.Time,
 	stage int,
 ) *display.CalendarView {
-	grid := s.gridData(calendarID, now)
+	grid := s.gridData(ctx, calendarID, now)
 
 	reveal := &display.CalendarReveal{
 		Grid:  *grid,

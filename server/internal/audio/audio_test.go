@@ -1,6 +1,7 @@
 package audio
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -164,7 +165,7 @@ func TestHandlerServesEmbeddedFiles(t *testing.T) {
 	// The nature/ directory should contain at least one .mp3 file.
 	// We can't know the exact filenames, so we check the handler responds.
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/nonexistent.mp3", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/nonexistent.mp3", nil)
 	handler.ServeHTTP(rec, req)
 
 	// A missing file should 404, proving the handler is wired up.

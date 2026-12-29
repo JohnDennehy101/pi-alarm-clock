@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
@@ -39,9 +40,9 @@ type viewName string
 // no-op once the table holds rows, so a failed import (an unreadable or
 // malformed timeline file) leaves the table empty and retries on the
 // next start instead of persisting a half-migrated state.
-func importBoardPresets(db *sql.DB, timelinePath string) error {
+func importBoardPresets(ctx context.Context, db *sql.DB, timelinePath string) error {
 	var count int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM board_presets`).Scan(&count); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM board_presets`).Scan(&count); err != nil {
 		return fmt.Errorf("counting board presets: %w", err)
 	}
 
@@ -54,25 +55,25 @@ func importBoardPresets(db *sql.DB, timelinePath string) error {
 		return err
 	}
 
-	return storeBoardPresets(db, filePresets)
+	return storeBoardPresets(ctx, db, filePresets)
 }
 
-func storeBoardPresets(db *sql.DB, filePresets []filePreset) error {
-	tx, err := db.Begin()
+func storeBoardPresets(ctx context.Context, db *sql.DB, filePresets []filePreset) error {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("beginning board preset import: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if err := seedBuiltinBoardPresets(tx); err != nil {
+	if err := seedBuiltinBoardPresets(ctx, tx); err != nil {
 		return err
 	}
 
-	if err := upsertFileBoardPresets(tx, filePresets); err != nil {
+	if err := upsertFileBoardPresets(ctx, tx, filePresets); err != nil {
 		return err
 	}
 
-	if err := backfillAlarmPresetRefs(tx); err != nil {
+	if err := backfillAlarmPresetRefs(ctx, tx); err != nil {
 		return err
 	}
 
@@ -85,7 +86,7 @@ func storeBoardPresets(db *sql.DB, filePresets []filePreset) error {
 
 // seedBuiltinBoardPresets inserts the built-in presets in sorted name
 // order; the file presets upsert over any same-named built-in after.
-func seedBuiltinBoardPresets(tx *sql.Tx) error {
+func seedBuiltinBoardPresets(ctx context.Context, tx *sql.Tx) error {
 	names := make([]string, 0, len(builtinBoardPresets))
 	for name := range builtinBoardPresets {
 		names = append(names, name)
@@ -93,7 +94,7 @@ func seedBuiltinBoardPresets(tx *sql.Tx) error {
 	sort.Strings(names)
 
 	for _, name := range names {
-		if _, err := tx.Exec(
+		if _, err := tx.ExecContext(ctx,
 			`INSERT OR IGNORE INTO board_presets (name, composition, built_in)
 			 VALUES (?, ?, 1)`,
 			name,
@@ -109,9 +110,9 @@ func seedBuiltinBoardPresets(tx *sql.Tx) error {
 // upsertFileBoardPresets imports the timeline file's presets: a file
 // preset replaces a same-named built-in's composition; the built-in
 // flag stays with the name.
-func upsertFileBoardPresets(tx *sql.Tx, filePresets []filePreset) error {
+func upsertFileBoardPresets(ctx context.Context, tx *sql.Tx, filePresets []filePreset) error {
 	for _, preset := range filePresets {
-		if _, err := tx.Exec(
+		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO board_presets (name, composition, built_in)
 			 VALUES (?, ?, ?)
 			 ON CONFLICT(name) DO UPDATE SET composition = excluded.composition`,
@@ -129,8 +130,8 @@ func upsertFileBoardPresets(tx *sql.Tx, filePresets []filePreset) error {
 // backfillAlarmPresetRefs moves stored expressions that exactly match a
 // preset name to the reference column: they resolved to that preset
 // before this migration, so the move preserves cast behavior.
-func backfillAlarmPresetRefs(tx *sql.Tx) error {
-	if _, err := tx.Exec(
+func backfillAlarmPresetRefs(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx,
 		`UPDATE alarms
 		    SET board_timeline_preset = board_timeline,
 		        board_timeline = ''
