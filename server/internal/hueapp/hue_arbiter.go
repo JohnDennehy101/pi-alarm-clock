@@ -34,31 +34,10 @@ func (a *lightArbiter) acquire(
 	lightIDs []string,
 ) (func(), error) {
 	for {
-		a.mu.Lock()
-
-		conflict := false
-		for _, id := range lightIDs {
-			if _, held := a.owners[id]; held {
-				conflict = true
-				break
-			}
-		}
-
-		if !conflict {
-			a.nextID++
-			token := a.nextID
-
-			for _, id := range lightIDs {
-				a.owners[id] = token
-			}
-
-			a.mu.Unlock()
-
+		token, changed, acquired := a.tryAcquire(lightIDs)
+		if acquired {
 			return func() { a.release(lightIDs, token) }, nil
 		}
-
-		changed := a.changed
-		a.mu.Unlock()
 
 		select {
 		case <-ctx.Done():
@@ -66,6 +45,33 @@ func (a *lightArbiter) acquire(
 		case <-changed:
 		}
 	}
+}
+
+// tryAcquire makes one locked attempt at taking every listed light.
+// When any light is held it answers the current changed channel so the
+// caller can wait for the next release; when all are free it records
+// the new token as the owner of every light and answers it. The
+// changed channel is only meaningful when acquired is false.
+func (a *lightArbiter) tryAcquire(
+	lightIDs []string,
+) (token uint64, changed chan struct{}, acquired bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	for _, id := range lightIDs {
+		if _, held := a.owners[id]; held {
+			return 0, a.changed, false
+		}
+	}
+
+	a.nextID++
+	token = a.nextID
+
+	for _, id := range lightIDs {
+		a.owners[id] = token
+	}
+
+	return token, nil, true
 }
 
 // release frees the lights this acquisition holds. Lights now held by a
