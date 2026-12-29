@@ -31,6 +31,9 @@ type timelineFile struct {
 }
 
 func LoadTimelineCatalog(path string) (*TimelineCatalog, error) {
+	// #nosec G304 -- path is the operator-configured data directory
+	// joined with the fixed name "board-timeline.yml" at startup; no
+	// request input reaches it.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
