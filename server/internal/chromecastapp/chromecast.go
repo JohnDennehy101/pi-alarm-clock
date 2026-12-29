@@ -1050,16 +1050,24 @@ func (s *ChromecastService) device(
 
 func (s *ChromecastService) Restore(ctx context.Context) error {
 	persisted := s.readPersistedSelection()
-
 	if persisted == nil {
 		_, err := s.Discover(ctx)
-		if err != nil {
-			return err
-		}
-
-		return nil
+		return err
 	}
 
+	device := s.seedRestoredDevice(persisted)
+
+	if err := s.verifyConnection(ctx, device); err == nil {
+		return s.markRestoredConnected(ctx, device)
+	}
+
+	return s.restoreUnverified(ctx, device)
+}
+
+// seedRestoredDevice rebuilds the persisted selection as a Device and
+// seeds it as the only known device, so verification and connection
+// can address it before rediscovery.
+func (s *ChromecastService) seedRestoredDevice(persisted *persistedCastSelection) chromecast.Device {
 	device := chromecast.Device{
 		ID:   persisted.DeviceID,
 		Name: persisted.Name,
@@ -1071,21 +1079,31 @@ func (s *ChromecastService) Restore(ctx context.Context) error {
 	s.devices = []chromecast.Device{device}
 	s.mu.Unlock()
 
-	if err := s.verifyConnection(ctx, device); err == nil {
-		s.mu.Lock()
-		s.selectedDeviceID = device.ID
-		s.connected = true
-		s.available = true
-		s.lastError = ""
-		s.mu.Unlock()
+	return device
+}
 
-		if _, listErr := s.Discover(ctx); listErr != nil {
-			log.Printf("Chromecast: refreshing device list failed: %v", listErr)
-		}
+// markRestoredConnected records the verified device as the connected
+// selection and refreshes the device list, logging a refresh failure
+// without failing the restore.
+func (s *ChromecastService) markRestoredConnected(ctx context.Context, device chromecast.Device) error {
+	s.mu.Lock()
+	s.selectedDeviceID = device.ID
+	s.connected = true
+	s.available = true
+	s.lastError = ""
+	s.mu.Unlock()
 
-		return nil
+	if _, listErr := s.Discover(ctx); listErr != nil {
+		log.Printf("Chromecast: refreshing device list failed: %v", listErr)
 	}
 
+	return nil
+}
+
+// restoreUnverified refreshes the device list after a failed
+// verification, then connects to the persisted device by ID so the
+// dial resolves through the freshly discovered address.
+func (s *ChromecastService) restoreUnverified(ctx context.Context, device chromecast.Device) error {
 	if _, err := s.Discover(ctx); err != nil {
 		return err
 	}
