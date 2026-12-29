@@ -19,70 +19,104 @@ func NextOccurrence(
 		return time.Time{}, false
 	}
 
-	parts := strings.Split(a.Time, ":")
-	if len(parts) != 2 {
-		return time.Time{}, false
-	}
-
-	hour, err := strconv.Atoi(parts[0])
-	if err != nil {
-		return time.Time{}, false
-	}
-
-	minute, err := strconv.Atoi(parts[1])
-	if err != nil {
-		return time.Time{}, false
-	}
-
-	if hour < 0 || hour > 23 || minute < 0 || minute > 59 {
+	hour, minute, ok := parseClockTime(a.Time)
+	if !ok {
 		return time.Time{}, false
 	}
 
 	now = now.In(location)
 
 	if a.Date != nil {
-		date := a.Date
-
-		occurrence := time.Date(
-			date.Year(),
-			date.Month(),
-			date.Day(),
-			hour,
-			minute,
-			0,
-			0,
-			location,
-		)
-
-		if occurrence.Before(now) {
-			return time.Time{}, false
-		}
-
-		return occurrence, true
+		return nextDateOccurrence(*a.Date, hour, minute, now, location)
 	}
 
+	return nextWeeklyOccurrence(a.Days, hour, minute, now, location)
+}
+
+// parseClockTime parses an alarm's "HH:MM" time-of-day, answering
+// false when it is malformed or outside a 24-hour clock face.
+func parseClockTime(value string) (int, int, bool) {
+	parts := strings.Split(value, ":")
+	if len(parts) != 2 {
+		return 0, 0, false
+	}
+
+	hour, err := strconv.Atoi(parts[0])
+	if err != nil {
+		return 0, 0, false
+	}
+
+	minute, err := strconv.Atoi(parts[1])
+	if err != nil {
+		return 0, 0, false
+	}
+
+	if !validClockTime(hour, minute) {
+		return 0, 0, false
+	}
+
+	return hour, minute, true
+}
+
+// validClockTime reports whether hour and minute fall inside a
+// 24-hour clock face.
+func validClockTime(hour, minute int) bool {
+	return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59
+}
+
+// occurrenceAt builds the moment an alarm fires on a given date at
+// the parsed clock time.
+func occurrenceAt(
+	date time.Time,
+	hour, minute int,
+	location *time.Location,
+) time.Time {
+	return time.Date(
+		date.Year(),
+		date.Month(),
+		date.Day(),
+		hour,
+		minute,
+		0,
+		0,
+		location,
+	)
+}
+
+// nextDateOccurrence answers a one-shot alarm's occurrence on its
+// date, or false when that moment has already passed.
+func nextDateOccurrence(
+	date time.Time,
+	hour, minute int,
+	now time.Time,
+	location *time.Location,
+) (time.Time, bool) {
+	occurrence := occurrenceAt(date, hour, minute, location)
+	if occurrence.Before(now) {
+		return time.Time{}, false
+	}
+
+	return occurrence, true
+}
+
+// nextWeeklyOccurrence scans the coming week for the first matching
+// weekday whose occurrence has not yet passed.
+func nextWeeklyOccurrence(
+	days []alarm.Weekday,
+	hour, minute int,
+	now time.Time,
+	location *time.Location,
+) (time.Time, bool) {
 	weekdays := make(map[string]bool)
 
-	for _, day := range a.Days {
+	for _, day := range days {
 		weekdays[strings.ToLower(string(day))] = true
 	}
 
 	for offset := 0; offset <= 7; offset++ {
-		date := now.AddDate(0, 0, offset)
-
-		occurrence := time.Date(
-			date.Year(),
-			date.Month(),
-			date.Day(),
-			hour,
-			minute,
-			0,
-			0,
-			location,
-		)
+		occurrence := occurrenceAt(now.AddDate(0, 0, offset), hour, minute, location)
 
 		weekday := strings.ToLower(occurrence.Weekday().String())
-
 		if !weekdays[weekday] {
 			continue
 		}
