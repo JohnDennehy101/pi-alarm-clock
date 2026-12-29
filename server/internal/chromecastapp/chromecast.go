@@ -905,57 +905,90 @@ func (s *ChromecastService) connectBoardRetry(
 	var err error
 
 	for attempt := 1; attempt <= loadRetries; attempt++ {
-		client, connectErr := s.connectBoard(ctx, deviceID)
-		if connectErr != nil {
-			err = connectErr
-
-			// A device slow to wake from standby can fail the first
-			// dial and be up seconds later; retry rather than losing
-			// the board session to a transient connect failure.
-			if attempt < loadRetries {
-				log.Printf(
-					"Chromecast: board connect failed (attempt %d/%d): %v",
-					attempt,
-					loadRetries,
-					connectErr,
-				)
-
-				select {
-				case <-ctx.Done():
-					return nil, ctx.Err()
-
-				case <-time.After(loadRetryDelay):
-				}
-			}
-
-			continue
-		}
-
-		err = client.LoadImage(ctx, castURL(imageURL))
-		if err == nil {
+		client, attemptErr := s.connectBoardLoad(ctx, deviceID, imageURL)
+		if attemptErr == nil {
 			return client, nil
 		}
 
-		client.Close()
+		err = attemptErr
 
-		if attempt < loadRetries {
-			log.Printf(
-				"Chromecast: board load failed (attempt %d/%d): %v",
-				attempt,
-				loadRetries,
-				err,
-			)
-
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-
-			case <-time.After(loadRetryDelay):
+		if stop, stopErr := s.handleFailedAttempt(ctx, attempt, client, attemptErr); stop {
+			if stopErr != nil {
+				return nil, stopErr
 			}
+
+			break
 		}
 	}
 
 	return nil, err
+}
+
+// connectBoardLoad makes one connect-and-load attempt: dial the device,
+// then load the opening frame. A nil client with an error means the dial
+// failed; a non-nil client with an error means the dial succeeded but the
+// load failed, and the caller must close the client.
+func (s *ChromecastService) connectBoardLoad(
+	ctx context.Context,
+	deviceID string,
+	imageURL string,
+) (boardSessionClient, error) {
+	client, err := s.connectBoard(ctx, deviceID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := client.LoadImage(ctx, castURL(imageURL)); err != nil {
+		return client, err
+	}
+
+	return client, nil
+}
+
+// handleFailedAttempt tidies up one failed attempt — closing a half-open
+// client, logging the failure, and waiting out the retry backoff — and
+// reports whether to stop retrying, with the error to return when the
+// stop comes from context cancellation.
+func (s *ChromecastService) handleFailedAttempt(
+	ctx context.Context,
+	attempt int,
+	client boardSessionClient,
+	attemptErr error,
+) (bool, error) {
+	if client != nil {
+		client.Close()
+	}
+
+	if attempt == loadRetries {
+		return true, nil
+	}
+
+	if client != nil {
+		log.Printf(
+			"Chromecast: board load failed (attempt %d/%d): %v",
+			attempt,
+			loadRetries,
+			attemptErr,
+		)
+	} else {
+		// A device slow to wake from standby can fail the first
+		// dial and be up seconds later; retry rather than losing
+		// the board session to a transient connect failure.
+		log.Printf(
+			"Chromecast: board connect failed (attempt %d/%d): %v",
+			attempt,
+			loadRetries,
+			attemptErr,
+		)
+	}
+
+	select {
+	case <-ctx.Done():
+		return true, ctx.Err()
+
+	case <-time.After(loadRetryDelay):
+		return false, nil
+	}
 }
 
 func (s *ChromecastService) StopBoard(
