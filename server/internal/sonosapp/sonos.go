@@ -505,31 +505,46 @@ func (s *SonosService) SetGroupVolume(
 	}
 
 	for _, member := range group.Members {
-		speaker, err := sonos.FindSpeaker(speakers, member.SpeakerID)
-		if err != nil {
-			return fmt.Errorf(
-				"finding group member %q: %w",
-				member.Name,
-				err,
-			)
+		if err := setMemberVolume(ctx, speakers, member, volume); err != nil {
+			return err
 		}
+	}
 
-		client, err := sonos.NewClient(ctx, speaker.IP)
-		if err != nil {
-			return fmt.Errorf(
-				"connecting to group member %q: %w",
-				member.Name,
-				err,
-			)
-		}
+	return nil
+}
 
-		if err := client.SetVolume(ctx, volume); err != nil {
-			return fmt.Errorf(
-				"setting volume for group member %q: %w",
-				member.Name,
-				err,
-			)
-		}
+// setMemberVolume connects to one group member and sets its volume,
+// wrapping each failure with the member's name.
+func setMemberVolume(
+	ctx context.Context,
+	speakers []sonos.Speaker,
+	member sonos.GroupMember,
+	volume int,
+) error {
+	speaker, err := sonos.FindSpeaker(speakers, member.SpeakerID)
+	if err != nil {
+		return fmt.Errorf(
+			"finding group member %q: %w",
+			member.Name,
+			err,
+		)
+	}
+
+	client, err := sonos.NewClient(ctx, speaker.IP)
+	if err != nil {
+		return fmt.Errorf(
+			"connecting to group member %q: %w",
+			member.Name,
+			err,
+		)
+	}
+
+	if err := client.SetVolume(ctx, volume); err != nil {
+		return fmt.Errorf(
+			"setting volume for group member %q: %w",
+			member.Name,
+			err,
+		)
 	}
 
 	return nil
