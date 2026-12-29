@@ -42,17 +42,17 @@ func DiscoverDevices(ctx context.Context) ([]Device, error) {
 		return nil, fmt.Errorf("discovering Chromecast devices: %w", err)
 	}
 
+	return collectDevices(entries)
+}
+
+// collectDevices drains the discovered mDNS entries into the sorted
+// device list, deduplicating by ID and skipping incomplete entries.
+func collectDevices(entries <-chan dns.CastEntry) ([]Device, error) {
 	devicesByID := make(map[string]Device)
 
 	for entry := range entries {
-		device := Device{
-			ID:   entry.GetUUID(),
-			Name: entry.GetName(),
-			IP:   entry.GetAddr(),
-			Port: entry.GetPort(),
-		}
-
-		if device.ID == "" || device.IP == "" || device.Port == 0 {
+		device := deviceFromEntry(entry)
+		if !usableDevice(device) {
 			continue
 		}
 
@@ -68,6 +68,29 @@ func DiscoverDevices(ctx context.Context) ([]Device, error) {
 		return nil, fmt.Errorf("no Chromecast devices found")
 	}
 
+	sortDevices(devices)
+
+	return devices, nil
+}
+
+// deviceFromEntry maps one mDNS entry to a Device.
+func deviceFromEntry(entry dns.CastEntry) Device {
+	return Device{
+		ID:   entry.GetUUID(),
+		Name: entry.GetName(),
+		IP:   entry.GetAddr(),
+		Port: entry.GetPort(),
+	}
+}
+
+// usableDevice reports whether a discovered device carries everything
+// a connection needs: an ID, an address, and a port.
+func usableDevice(device Device) bool {
+	return device.ID != "" && device.IP != "" && device.Port != 0
+}
+
+// sortDevices orders devices by lower-case name, breaking ties by ID.
+func sortDevices(devices []Device) {
 	sort.Slice(devices, func(i, j int) bool {
 		nameI := strings.ToLower(devices[i].Name)
 		nameJ := strings.ToLower(devices[j].Name)
@@ -78,8 +101,6 @@ func DiscoverDevices(ctx context.Context) ([]Device, error) {
 
 		return nameI < nameJ
 	})
-
-	return devices, nil
 }
 
 func FindDevice(devices []Device, deviceID string) (Device, error) {
