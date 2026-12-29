@@ -308,34 +308,76 @@ func importCalendarEntries(
 		return nil
 	}
 
+	for _, date := range sortedEntryDates(file) {
+		entry, err := calendarEntryImport(date, file.Entries[date], mediaByFile)
+		if err != nil {
+			return err
+		}
+
+		if err := insertCalendarEntry(tx, calendarID, entry); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// sortedEntryDates lists the YAML entry dates in sorted order.
+func sortedEntryDates(file *calendarImportFile) []string {
 	dates := make([]string, 0, len(file.Entries))
 	for date := range file.Entries {
 		dates = append(dates, date)
 	}
 	sort.Strings(dates)
 
-	for _, date := range dates {
-		normalized, err := normalizeImportDate("calendar entry", date)
-		if err != nil {
-			return err
-		}
+	return dates
+}
 
-		entry := file.Entries[date]
+// calendarEntryImport builds the row for one YAML entry: its normalized
+// date, its message, and the media link its image resolves to.
+func calendarEntryImport(date string, entry calendarImportEntry, mediaByFile map[string]string) (CalendarEntry, error) {
+	normalized, err := normalizeImportDate("calendar entry", date)
+	if err != nil {
+		return CalendarEntry{}, err
+	}
 
-		var mediaID any
-		if entry.Image != "" {
-			if id, ok := mediaByFile[entry.Image]; ok {
-				mediaID = id
-			}
-		}
+	mediaID, hasMedia := entryMediaLink(entry.Image, mediaByFile)
 
-		if _, err := tx.Exec(
-			`INSERT INTO calendar_entries (calendar_id, date, media_id, message)
-			 VALUES (?, ?, ?, ?)`,
-			calendarID, normalized, mediaID, entry.Message,
-		); err != nil {
-			return fmt.Errorf("importing entry %s: %w", normalized, err)
-		}
+	return CalendarEntry{
+		Date:     normalized,
+		MediaID:  mediaID,
+		HasMedia: hasMedia,
+		Message:  entry.Message,
+	}, nil
+}
+
+// entryMediaLink resolves an entry image's media link: the registered id
+// and true, or empty and false when the entry names no image or the
+// import did not register it.
+func entryMediaLink(image string, mediaByFile map[string]string) (string, bool) {
+	if image == "" {
+		return "", false
+	}
+
+	id, ok := mediaByFile[image]
+
+	return id, ok
+}
+
+// insertCalendarEntry inserts one imported entry row, storing no media
+// link when the entry has none.
+func insertCalendarEntry(tx *sql.Tx, calendarID string, entry CalendarEntry) error {
+	var mediaID any
+	if entry.HasMedia {
+		mediaID = entry.MediaID
+	}
+
+	if _, err := tx.Exec(
+		`INSERT INTO calendar_entries (calendar_id, date, media_id, message)
+		 VALUES (?, ?, ?, ?)`,
+		calendarID, entry.Date, mediaID, entry.Message,
+	); err != nil {
+		return fmt.Errorf("importing entry %s: %w", entry.Date, err)
 	}
 
 	return nil
