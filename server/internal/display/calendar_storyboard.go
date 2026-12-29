@@ -197,7 +197,7 @@ func (r *BoardRenderer) drawCalendarDoorsOpen(
 	x, y, w, h := calendarDoorRect(today)
 	progress := easeOutProgress(view.Progress)
 
-	drawCoverImage(dc, reveal.Image, x, y, w, h)
+	drawCoverImage(dc, reveal.Image, drawRect{x, y, w, h})
 
 	edge := x + w*(1-progress)
 

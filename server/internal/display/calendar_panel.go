@@ -150,7 +150,23 @@ func (v *CalendarView) theme() *CalendarTheme {
 	return v.Theme
 }
 
-func drawCoverImage(dc *gg.Context, img image.Image, x, y, w, h float64) {
+// drawRect is an image draw's target rectangle: position and size.
+type drawRect struct {
+	x, y, w, h float64
+}
+
+// empty reports whether the rect has no positive width or height.
+func (r drawRect) empty() bool {
+	return r.w <= 0 || r.h <= 0
+}
+
+// drawableSource reports whether the source dimensions and target rect
+// are all positive, so the draw can proceed.
+func drawableSource(srcW, srcH float64, rect drawRect) bool {
+	return srcW > 0 && srcH > 0 && !rect.empty()
+}
+
+func drawCoverImage(dc *gg.Context, img image.Image, rect drawRect) {
 	if img == nil {
 		return
 	}
@@ -159,20 +175,20 @@ func drawCoverImage(dc *gg.Context, img image.Image, x, y, w, h float64) {
 	srcW := float64(bounds.Dx())
 	srcH := float64(bounds.Dy())
 
-	if srcW <= 0 || srcH <= 0 || w <= 0 || h <= 0 {
+	if !drawableSource(srcW, srcH, rect) {
 		return
 	}
 
-	scale := w / srcW
-	if h/srcH > scale {
-		scale = h / srcH
+	scale := rect.w / srcW
+	if rect.h/srcH > scale {
+		scale = rect.h / srcH
 	}
 
-	dstW := int(w + 0.5)
-	dstH := int(h + 0.5)
+	dstW := int(rect.w + 0.5)
+	dstH := int(rect.h + 0.5)
 
-	visibleW := w / scale
-	visibleH := h / scale
+	visibleW := rect.w / scale
+	visibleH := rect.h / scale
 
 	srcRect := image.Rect(
 		bounds.Min.X+int((srcW-visibleW)/2),
@@ -189,14 +205,14 @@ func drawCoverImage(dc *gg.Context, img image.Image, x, y, w, h float64) {
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, srcRect, xdraw.Over, nil)
 
 	dc.Push()
-	dc.Translate(x, y)
+	dc.Translate(rect.x, rect.y)
 	dc.DrawImage(dst, 0, 0)
 	dc.Pop()
 }
 
 // drawContainImage scales img to fit entirely inside the rect, centred.
 // The area around it keeps whatever was drawn behind (letterboxing).
-func drawContainImage(dc *gg.Context, img image.Image, x, y, w, h float64) {
+func drawContainImage(dc *gg.Context, img image.Image, rect drawRect) {
 	if img == nil {
 		return
 	}
@@ -205,13 +221,13 @@ func drawContainImage(dc *gg.Context, img image.Image, x, y, w, h float64) {
 	srcW := float64(bounds.Dx())
 	srcH := float64(bounds.Dy())
 
-	if srcW <= 0 || srcH <= 0 || w <= 0 || h <= 0 {
+	if !drawableSource(srcW, srcH, rect) {
 		return
 	}
 
-	scale := w / srcW
-	if h/srcH < scale {
-		scale = h / srcH
+	scale := rect.w / srcW
+	if rect.h/srcH < scale {
+		scale = rect.h / srcH
 	}
 
 	dstW := int(srcW*scale + 0.5)
@@ -221,7 +237,7 @@ func drawContainImage(dc *gg.Context, img image.Image, x, y, w, h float64) {
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, bounds, xdraw.Over, nil)
 
 	dc.Push()
-	dc.Translate(x+(w-float64(dstW))/2, y+(h-float64(dstH))/2)
+	dc.Translate(rect.x+(rect.w-float64(dstW))/2, rect.y+(rect.h-float64(dstH))/2)
 	dc.DrawImage(dst, 0, 0)
 	dc.Pop()
 }
@@ -237,14 +253,7 @@ func (r *BoardRenderer) drawCalendarBackdrop(dc *gg.Context, theme *CalendarThem
 		return
 	}
 
-	drawCoverImage(
-		dc,
-		theme.Background,
-		0,
-		0,
-		BoardWidth,
-		BoardHeight,
-	)
+	drawCoverImage(dc, theme.Background, drawRect{w: BoardWidth, h: BoardHeight})
 }
 
 func (r *BoardRenderer) drawCalendar(
@@ -522,10 +531,11 @@ func (r *BoardRenderer) drawCalendarReveal(
 			drawContainImage(
 				dc,
 				fadeImage(reveal.Image, 0.6),
-				0,
-				calendarRegionTop,
-				BoardWidth,
-				calendarRegionBottom-calendarRegionTop,
+				drawRect{
+					y: calendarRegionTop,
+					w: BoardWidth,
+					h: calendarRegionBottom - calendarRegionTop,
+				},
 			)
 		}
 	default:
@@ -589,10 +599,12 @@ func (r *BoardRenderer) drawCalendarContentFrame(
 	drawContainImage(
 		dc,
 		content.Image,
-		calendarRegionLeft,
-		calendarRegionTop,
-		calendarRegionRight-calendarRegionLeft,
-		calendarRegionBottom-calendarRegionTop,
+		drawRect{
+			x: calendarRegionLeft,
+			y: calendarRegionTop,
+			w: calendarRegionRight - calendarRegionLeft,
+			h: calendarRegionBottom - calendarRegionTop,
+		},
 	)
 
 	dc.DrawRectangle(
@@ -634,7 +646,7 @@ func (r *BoardRenderer) drawCalendarContentView(
 		return
 	}
 
-	drawCoverImage(dc, content.Image, 0, 0, BoardWidth, BoardHeight)
+	drawCoverImage(dc, content.Image, drawRect{w: BoardWidth, h: BoardHeight})
 }
 
 func daysInMonth(year int, month time.Month) int {
