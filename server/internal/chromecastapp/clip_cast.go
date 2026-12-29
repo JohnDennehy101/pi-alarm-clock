@@ -2,7 +2,7 @@ package chromecastapp
 
 import (
 	"context"
-	"fmt"
+	"errors"
 )
 
 // clipCast is the cast-side behaviour behind the calendar clip cast: it
@@ -50,7 +50,7 @@ func (c serviceClipCast) CastClip(
 
 	deviceID := s.pairedClipDevice()
 	if deviceID == "" {
-		return "", fmt.Errorf("no Chromecast device is paired")
+		return "", errors.New("no Chromecast device is paired")
 	}
 
 	client, err := s.connectBoard(ctx, deviceID)

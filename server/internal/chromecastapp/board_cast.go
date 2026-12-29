@@ -2,7 +2,7 @@ package chromecastapp
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"log"
 	"strconv"
 	"strings"
@@ -185,7 +185,7 @@ func (s *ChromecastService) timelineFor(
 	s.mu.Unlock()
 
 	if provider == nil {
-		return nil, fmt.Errorf("board provider is not configured")
+		return nil, errors.New("board provider is not configured")
 	}
 
 	if strings.TrimSpace(preset) != "" {
@@ -227,7 +227,7 @@ func (s *ChromecastService) refreshBoardCast(
 	session boardCastSession,
 ) error {
 	if session.timeline == nil {
-		return fmt.Errorf("board timeline is not configured")
+		return errors.New("board timeline is not configured")
 	}
 
 	deadline := session.start.Add(time.Duration(session.windowMinutes) * time.Minute)
@@ -468,7 +468,7 @@ func (s *ChromecastService) boardURL(
 	renderTime time.Time,
 ) (string, error) {
 	if session.timeline == nil {
-		return "", fmt.Errorf("board timeline is not configured")
+		return "", errors.New("board timeline is not configured")
 	}
 
 	stopNumber := session.stopNumber
@@ -481,7 +481,7 @@ func (s *ChromecastService) boardURL(
 	s.mu.Unlock()
 
 	if provider == nil {
-		return "", fmt.Errorf("board provider is not configured")
+		return "", errors.New("board provider is not configured")
 	}
 
 	return provider.BoardURLForTimeline(ctx, board.BoardRenderRequest{

@@ -18,7 +18,7 @@ func readStops(cursor cacheCursor, location *time.Location) (*Timetable, error) 
 		return nil, err
 	}
 
-	for i := uint32(0); i < count; i++ {
+	for range count {
 		stopNumber, err := readString(cursor)
 		if err != nil {
 			return nil, err

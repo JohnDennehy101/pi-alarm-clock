@@ -2,7 +2,6 @@ package display
 
 import (
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"time"
 )
@@ -15,7 +14,7 @@ func Handler(renderer *BoardRenderer, boardsRoot string) http.Handler {
 	}
 
 	if boardsRoot != "" {
-		fileServer := http.FileServer(http.Dir(filepath.Join(boardsRoot)))
+		fileServer := http.FileServer(http.Dir(boardsRoot))
 		mux.Handle(
 			"/display/boards/",
 			noStoreHeaders(http.StripPrefix("/display/boards/", fileServer)),

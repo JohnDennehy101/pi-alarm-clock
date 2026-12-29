@@ -57,7 +57,7 @@ func TestCalendarRandomSweepCoversRangeWithoutRepeats(t *testing.T) {
 func TestCalendarRandomSweepLeavesDatesUnassignedWhenPoolExhausted(t *testing.T) {
 	service, db := contentCalendarService(t)
 
-	var pool []string
+	pool := make([]string, 0, 3)
 	for _, name := range []string{"a.jpg", "b.jpg", "c.jpg"} {
 		item := insertTestMedia(t, db, name, 320, 240)
 		pool = append(pool, item.ID)

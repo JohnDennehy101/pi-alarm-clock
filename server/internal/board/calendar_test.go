@@ -27,8 +27,8 @@ func writeTestJPEG(t *testing.T, path string, w, h int) {
 
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			img.Set(x, y, color.RGBA{R: uint8(x % 255), G: uint8(y % 255), B: 90, A: 255})
 		}
 	}
@@ -151,8 +151,8 @@ func insertTestMedia(
 
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			img.Set(x, y, color.RGBA{R: uint8(x % 255), G: uint8(y % 255), B: 90, A: 255})
 		}
 	}
@@ -449,7 +449,7 @@ func TestCalendarWouldDrawGating(t *testing.T) {
 func TestCalendarDrawsNeverRepeat(t *testing.T) {
 	service, db := contentCalendarService(t)
 
-	var pool []string
+	pool := make([]string, 0, 3)
 	for _, name := range []string{"a.jpg", "b.jpg", "c.jpg"} {
 		item := insertTestMedia(t, db, name, 320, 240)
 		pool = append(pool, item.ID)

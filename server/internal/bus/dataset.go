@@ -3,6 +3,7 @@ package bus
 import (
 	"archive/zip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -178,7 +179,7 @@ func validateDataset(filename DatasetPath) error {
 	}
 
 	if !files.hasCalendar {
-		return fmt.Errorf("missing calendar.txt and calendar_dates.txt")
+		return errors.New("missing calendar.txt and calendar_dates.txt")
 	}
 
 	return nil

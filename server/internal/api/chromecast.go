@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -141,7 +142,7 @@ func parseBoardSessionStart(value string) (time.Time, error) {
 		return parsed, nil
 	}
 
-	return time.Time{}, fmt.Errorf(
+	return time.Time{}, errors.New(
 		"sessionStart must be HH:MM, YYYY-MM-DD HH:MM or an RFC3339 timestamp",
 	)
 }

@@ -2,6 +2,7 @@ package hueapp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -140,7 +141,7 @@ func (s *HueService) SetBrightness(ctx context.Context, brightness int) error {
 	s.mu.RUnlock()
 
 	if client == nil {
-		return fmt.Errorf("no Hue bridge connected")
+		return errors.New("no Hue bridge connected")
 	}
 
 	return client.SetBrightness(ctx, brightness)
@@ -152,7 +153,7 @@ func (s *HueService) GetLights(ctx context.Context) (map[string]openhue.LightGet
 	s.mu.RUnlock()
 
 	if client == nil {
-		return nil, fmt.Errorf("no Hue bridge connected")
+		return nil, errors.New("no Hue bridge connected")
 	}
 
 	return client.GetLights(ctx)
@@ -164,7 +165,7 @@ func (s *HueService) TurnOn(ctx context.Context) error {
 	s.mu.RUnlock()
 
 	if client == nil {
-		return fmt.Errorf("no Hue bridge connected")
+		return errors.New("no Hue bridge connected")
 	}
 
 	return client.TurnOn(ctx)
@@ -176,7 +177,7 @@ func (s *HueService) TurnOff(ctx context.Context) error {
 	s.mu.RUnlock()
 
 	if client == nil {
-		return fmt.Errorf("no Hue bridge connected")
+		return errors.New("no Hue bridge connected")
 	}
 
 	return client.TurnOff(ctx)
@@ -229,15 +230,15 @@ func (s *HueService) RunWakeUpLighting(
 // alarm omits one.
 func validateWakeUpSettings(settings alarm.HueSettings) (int, error) {
 	if len(settings.LightIDs) == 0 {
-		return 0, fmt.Errorf("no Hue lights selected")
+		return 0, errors.New("no Hue lights selected")
 	}
 
 	if settings.StartBrightness < 0 || settings.StartBrightness > 100 {
-		return 0, fmt.Errorf("starting brightness must be between 0 and 100")
+		return 0, errors.New("starting brightness must be between 0 and 100")
 	}
 
 	if settings.Brightness < 1 || settings.Brightness > 100 {
-		return 0, fmt.Errorf("target brightness must be between 1 and 100")
+		return 0, errors.New("target brightness must be between 1 and 100")
 	}
 
 	targetColourTemperature := settings.ColourTemperature
@@ -333,7 +334,7 @@ func (s *HueService) rampWakeUpLighting(
 	targetColourTemperature int,
 ) error {
 	if settings.BrightnessDuration < 1 {
-		return fmt.Errorf("brightness duration must be at least 1 minute")
+		return errors.New("brightness duration must be at least 1 minute")
 	}
 
 	const steps = 10
@@ -465,7 +466,7 @@ func (s *HueService) SetLightsPower(
 	s.mu.RUnlock()
 
 	if !available || client == nil {
-		return fmt.Errorf("hue is not connected")
+		return errors.New("hue is not connected")
 	}
 
 	for _, lightID := range lightIDs {
@@ -483,7 +484,7 @@ func (s *HueService) SetLightsBrightness(
 	brightness int,
 ) error {
 	if brightness < 0 || brightness > 100 {
-		return fmt.Errorf("brightness must be between 0 and 100")
+		return errors.New("brightness must be between 0 and 100")
 	}
 
 	s.mu.RLock()
@@ -492,7 +493,7 @@ func (s *HueService) SetLightsBrightness(
 	s.mu.RUnlock()
 
 	if !available || client == nil {
-		return fmt.Errorf("hue is not connected")
+		return errors.New("hue is not connected")
 	}
 
 	for _, lightID := range lightIDs {
@@ -519,7 +520,7 @@ func (s *HueService) SetLightsColourTemperature(
 	s.mu.RUnlock()
 
 	if !available || client == nil {
-		return fmt.Errorf("hue is not connected")
+		return errors.New("hue is not connected")
 	}
 
 	for _, lightID := range lightIDs {

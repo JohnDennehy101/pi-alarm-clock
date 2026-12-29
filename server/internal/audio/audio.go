@@ -2,6 +2,7 @@ package audio
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net"
@@ -44,7 +45,7 @@ func GetLocalIP() (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("no private IPv4 address found")
+	return "", errors.New("no private IPv4 address found")
 }
 
 func isInterfaceValid(iface net.Interface) bool {

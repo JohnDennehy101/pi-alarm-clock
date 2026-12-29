@@ -55,7 +55,7 @@ func (r *BoardRenderer) drawBusProgress(
 
 	dc.SetFontFace(r.face(40))
 	dc.SetColor(color.RGBA{R: 154, G: 164, B: 178, A: 255})
-	dc.DrawString(fmt.Sprintf("to %s", progress.Destination), 250, 390)
+	dc.DrawString("to "+progress.Destination, 250, 390)
 
 	r.drawProgressTrack(dc, progress, markerColor)
 
@@ -141,7 +141,7 @@ func (r *BoardRenderer) drawProgressStopBadge(dc *gg.Context, x float64, stopNum
 	dc.SetFontFace(r.face(24))
 	dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
 	dc.DrawStringAnchored(
-		fmt.Sprintf("Stop %s", stopNumber),
+		"Stop "+stopNumber,
 		x,
 		progressTrackY-41,
 		1,
@@ -253,11 +253,11 @@ func (r *BoardRenderer) drawDelayChip(
 // user's stop: the stops remaining, the next stop, or at the stop.
 func progressRemainingLabel(progress *BusProgress) string {
 	if progress.StopsRemaining == 1 {
-		return fmt.Sprintf("next stop is Stop %s", progress.StopNumber)
+		return "next stop is Stop " + progress.StopNumber
 	}
 
 	if progress.StopsRemaining == 0 {
-		return fmt.Sprintf("at Stop %s", progress.StopNumber)
+		return "at Stop " + progress.StopNumber
 	}
 
 	return fmt.Sprintf(

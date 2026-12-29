@@ -3,6 +3,7 @@ package sonos
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -93,7 +94,7 @@ func DiscoverSpeakers(ctx context.Context) ([]Speaker, error) {
 	}
 
 	if len(speakers) == 0 {
-		return nil, fmt.Errorf("no Sonos speakers found")
+		return nil, errors.New("no Sonos speakers found")
 	}
 
 	sort.Slice(speakers, func(i, j int) bool {
@@ -232,7 +233,7 @@ func initServiceClient[T any](
 
 	if len(clients) == 0 {
 		var zero T
-		return zero, fmt.Errorf("speaker does not expose service")
+		return zero, errors.New("speaker does not expose service")
 	}
 
 	return clients[0], nil
@@ -275,7 +276,7 @@ func (c *Client) PlayURI(
 	metadata string,
 ) error {
 	if uri == "" {
-		return fmt.Errorf("audio URI cannot be empty")
+		return errors.New("audio URI cannot be empty")
 	}
 
 	if err := c.avTransport.SetAVTransportURICtx(
@@ -303,7 +304,7 @@ func (c *Client) SetVolume(
 	volume int,
 ) error {
 	if volume < 0 || volume > 100 {
-		return fmt.Errorf("volume must be between 0 and 100")
+		return errors.New("volume must be between 0 and 100")
 	}
 
 	return c.rendering.SetVolumeCtx(
@@ -379,7 +380,7 @@ func getSonosRoomName(ctx context.Context, ip string) (string, error) {
 	)
 
 	if roomName == "" {
-		return "", fmt.Errorf("empty zone name returned")
+		return "", errors.New("empty zone name returned")
 	}
 
 	return roomName, nil

@@ -122,7 +122,7 @@ func nextWeeklyOccurrence(
 		weekdays[strings.ToLower(string(day))] = true
 	}
 
-	for offset := 0; offset <= 7; offset++ {
+	for offset := range 8 {
 		occurrence := occurrenceAt(now.AddDate(0, 0, offset), clock, location)
 
 		weekday := strings.ToLower(occurrence.Weekday().String())

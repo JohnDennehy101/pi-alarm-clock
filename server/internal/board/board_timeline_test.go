@@ -554,7 +554,7 @@ func TestBoardServiceResolveTimeline(t *testing.T) {
 		t.Fatalf("ResolveTimeline preset: %v", err)
 	}
 
-	var panels []display.Panel
+	panels := make([]display.Panel, 0, len(timeline.Steps))
 	for _, step := range timeline.Steps {
 		panels = append(panels, step.Panel)
 	}

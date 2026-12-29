@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"strconv"
 	"time"
 
 	"github.com/fogleman/gg"
@@ -309,7 +310,7 @@ func (r *BoardRenderer) drawCalendarCountdown(
 	dc.SetFontFace(r.face(210))
 	dc.SetColor(theme.Accent)
 	dc.DrawStringAnchored(
-		fmt.Sprintf("%d", seconds),
+		strconv.Itoa(seconds),
 		BoardWidth/2,
 		(calendarRegionTop+calendarRegionBottom)/2-56,
 		0.5,
@@ -436,7 +437,7 @@ func (r *BoardRenderer) drawCalendarDoorCell(dc *gg.Context, theme *CalendarThem
 	}
 
 	dc.DrawStringAnchored(
-		fmt.Sprintf("%d", cell.day),
+		strconv.Itoa(cell.day),
 		cell.x+cell.w/2,
 		cell.y+cell.h/2,
 		0.5,
@@ -502,7 +503,7 @@ func (r *BoardRenderer) drawCalendarMonth(
 		dc.SetFontFace(r.face(38))
 		dc.SetColor(textColor)
 		dc.DrawStringAnchored(
-			fmt.Sprintf("%d", day),
+			strconv.Itoa(day),
 			x+rowH*0.6,
 			y+(rowH-10)/2,
 			0.5,

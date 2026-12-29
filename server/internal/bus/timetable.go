@@ -3,6 +3,7 @@ package bus
 import (
 	"archive/zip"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -40,7 +41,7 @@ func NewTimetable(
 	focusStopNumbers ...StopNumber,
 ) (*Timetable, error) {
 	if location == nil {
-		return nil, fmt.Errorf("timezone is required")
+		return nil, errors.New("timezone is required")
 	}
 
 	reader, err := zip.OpenReader(zipPath)

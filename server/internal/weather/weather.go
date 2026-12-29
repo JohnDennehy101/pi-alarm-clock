@@ -94,7 +94,7 @@ func NewWeatherServiceWithClient(
 func validateCoordinates(latitude, longitude float64) error {
 	if !isValidCoordinate(latitude, -90, 90) ||
 		!isValidCoordinate(longitude, -180, 180) {
-		return fmt.Errorf("weather: invalid coordinates")
+		return errors.New("weather: invalid coordinates")
 	}
 
 	return nil
@@ -250,7 +250,7 @@ func parseCurrent(data currentResponse, location *time.Location) (Current, error
 
 func parseHourly(data hourlyResponse, location *time.Location) ([]Conditions, error) {
 	if len(data.Time) == 0 {
-		return nil, fmt.Errorf("weather response contained no hourly data")
+		return nil, errors.New("weather response contained no hourly data")
 	}
 
 	hourly := make([]Conditions, 0, len(data.Time))

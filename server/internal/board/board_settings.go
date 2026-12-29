@@ -202,7 +202,7 @@ func (c *TimelineCatalog) setViewSettings(
 	refresh *time.Duration,
 ) error {
 	if duration == nil && refresh == nil {
-		return fmt.Errorf("durationSeconds or refreshSeconds is required")
+		return errors.New("durationSeconds or refreshSeconds is required")
 	}
 
 	panel, step, err := c.lookupViewStep(name)
@@ -346,7 +346,7 @@ func (c *TimelineCatalog) setIntro(entries []viewEntry) error {
 func (c *TimelineCatalog) orderFromExpression(expr string) ([]viewEntry, error) {
 	trimmed := strings.TrimSpace(expr)
 	if trimmed == "" {
-		return nil, fmt.Errorf("order is required")
+		return nil, errors.New("order is required")
 	}
 
 	return c.orderEntries(trimmed)
@@ -629,7 +629,7 @@ func appendEntriesSection(
 
 func (b *BoardService) persistCatalog(catalog *TimelineCatalog) error {
 	if b.timelinePath == "" {
-		return fmt.Errorf("board timeline file path is not configured")
+		return errors.New("board timeline file path is not configured")
 	}
 
 	data, err := serializeCatalog(catalog)
@@ -858,7 +858,7 @@ func presetWrite(name string, order []string) (string, string, error) {
 
 func (b *BoardService) presetStore() (BoardPresetStore, error) {
 	if b.presets == nil {
-		return nil, fmt.Errorf("board preset store is not configured")
+		return nil, errors.New("board preset store is not configured")
 	}
 
 	return b.presets, nil

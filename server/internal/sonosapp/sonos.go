@@ -87,7 +87,7 @@ func (s *SonosService) connectedClient() (sonosClient, error) {
 	s.mu.Unlock()
 
 	if client == nil {
-		return nil, fmt.Errorf("no Sonos speaker connected")
+		return nil, errors.New("no Sonos speaker connected")
 	}
 
 	return client, nil
@@ -427,7 +427,7 @@ func (s *SonosService) groupDetails(
 	speakers := s.Speakers()
 
 	if len(speakers) == 0 {
-		return nil, sonos.Group{}, fmt.Errorf(
+		return nil, sonos.Group{}, errors.New(
 			"no speakers discovered; discover speakers first",
 		)
 	}
@@ -493,7 +493,7 @@ func (s *SonosService) SetGroupVolume(
 	volume int,
 ) error {
 	if volume < 0 || volume > 100 {
-		return fmt.Errorf("volume must be between 0 and 100")
+		return errors.New("volume must be between 0 and 100")
 	}
 
 	speakers, group, err := s.groupDetails(ctx, groupID)
@@ -635,20 +635,20 @@ func validateGradualVolume(
 	params alarmapp.GradualVolumeParams,
 ) (time.Duration, error) {
 	if params.StartVolume < 0 || params.StartVolume > 100 {
-		return 0, fmt.Errorf("start volume must be between 0 and 100")
+		return 0, errors.New("start volume must be between 0 and 100")
 	}
 
 	if params.TargetVolume < 0 || params.TargetVolume > 100 {
-		return 0, fmt.Errorf("volume must be between 0 and 100")
+		return 0, errors.New("volume must be between 0 and 100")
 	}
 
 	if params.Duration <= 0 {
-		return 0, fmt.Errorf("volume duration must be greater than zero")
+		return 0, errors.New("volume duration must be greater than zero")
 	}
 
 	stepDelay := params.Duration / gradualVolumeSteps
 	if stepDelay <= 0 {
-		return 0, fmt.Errorf("volume duration is too short")
+		return 0, errors.New("volume duration is too short")
 	}
 
 	return stepDelay, nil

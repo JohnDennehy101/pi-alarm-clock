@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -223,7 +224,7 @@ func parseEntryList(expr string) ([]viewEntry, error) {
 	}
 
 	if len(entries) == 0 {
-		return nil, fmt.Errorf("view list is empty")
+		return nil, errors.New("view list is empty")
 	}
 
 	return entries, nil

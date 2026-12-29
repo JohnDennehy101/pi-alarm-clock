@@ -39,7 +39,7 @@ func readDepartureSpans(cursor cacheCursor) (map[string]stopSpan, error) {
 
 	spans := make(map[string]stopSpan, count)
 
-	for i := uint32(0); i < count; i++ {
+	for range count {
 		stopID, err := readString(cursor)
 		if err != nil {
 			return nil, err

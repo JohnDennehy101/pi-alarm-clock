@@ -126,7 +126,6 @@ func (c *Client) PlayRadioStation(ctx context.Context, name string) error {
 func (c *Client) GetRadioStations(
 	ctx context.Context,
 ) ([]RadioStation, error) {
-
 	result, _, _, _, err := c.contentDir.BrowseCtx(
 		ctx,
 		"FV:2",
@@ -149,7 +148,6 @@ func (c *Client) GetRadioStations(
 	var stations []RadioStation
 
 	for _, item := range didl.Items {
-
 		if len(item.Resources) == 0 {
 			continue
 		}

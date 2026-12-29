@@ -1,6 +1,7 @@
 package audio
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"path"
@@ -31,7 +32,7 @@ func (a *AudioManager) GetAudioURL(filename string) (string, error) {
 	filename = path.Base(filename)
 
 	if filename == "." || filename == "/" {
-		return "", fmt.Errorf("invalid audio filename")
+		return "", errors.New("invalid audio filename")
 	}
 
 	return a.baseURL + "/" + url.PathEscape(filename), nil

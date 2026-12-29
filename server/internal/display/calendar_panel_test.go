@@ -42,8 +42,8 @@ func TestCalendarPanelsRender(t *testing.T) {
 	}
 
 	solid := image.NewRGBA(image.Rect(0, 0, 1280, 720))
-	for y := 0; y < 720; y++ {
-		for x := 0; x < 1280; x++ {
+	for y := range 720 {
+		for x := range 1280 {
 			solid.Set(x, y, color.RGBA{R: 40, G: 120, B: 90, A: 255})
 		}
 	}

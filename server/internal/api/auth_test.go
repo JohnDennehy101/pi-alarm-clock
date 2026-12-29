@@ -114,7 +114,7 @@ func TestPairingLockoutAfterMaxFailures(t *testing.T) {
 
 	// The first maxPairFailures-1 wrong attempts answer 401; the
 	// maxPairFailures-th wrong attempt trips the lockout and answers 429.
-	for i := 0; i < maxPairFailures-1; i++ {
+	for i := range maxPairFailures - 1 {
 		rec := sendPairRequest(t, handler, "192.168.1.10:12345", `{"pin":"000000","deviceName":"phone"}`)
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("attempt %d: status = %d, want 401", i+1, rec.Code)
@@ -182,7 +182,7 @@ func TestPairingSuccessClearsFailures(t *testing.T) {
 	handler := http.HandlerFunc(NewPairingHandler("123456", store).Pair)
 
 	// Accumulate some failures, then succeed — the failure count resets.
-	for i := 0; i < maxPairFailures-1; i++ {
+	for range maxPairFailures - 1 {
 		sendPairRequest(t, handler, "192.168.1.10:12345", `{"pin":"000000","deviceName":"phone"}`)
 	}
 

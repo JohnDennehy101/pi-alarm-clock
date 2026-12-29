@@ -3,6 +3,7 @@ package sonos
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -57,7 +58,7 @@ func DiscoverGroups(
 	speakers []Speaker,
 ) ([]Group, error) {
 	if len(speakers) == 0 {
-		return nil, fmt.Errorf("no discovered speakers available")
+		return nil, errors.New("no discovered speakers available")
 	}
 
 	// Any reachable Sonos speaker can provide the group topology.
@@ -149,7 +150,7 @@ func getZoneGroupState(
 	}
 
 	if soapResponse.Body.Response.ZoneGroupState == "" {
-		return "", fmt.Errorf("empty group topology returned")
+		return "", errors.New("empty group topology returned")
 	}
 
 	return soapResponse.Body.Response.ZoneGroupState, nil

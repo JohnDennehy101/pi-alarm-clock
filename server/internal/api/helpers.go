@@ -102,7 +102,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
 
 	var extra any
 	if err := decoder.Decode(&extra); err != io.EOF {
-		return fmt.Errorf("request must contain a single JSON value")
+		return errors.New("request must contain a single JSON value")
 	}
 
 	return nil

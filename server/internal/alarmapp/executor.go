@@ -2,6 +2,7 @@ package alarmapp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"runtime/debug"
@@ -46,7 +47,7 @@ func (e *Executor) StartLighting(
 	}
 
 	if e.hue == nil {
-		return fmt.Errorf("hue is enabled but Hue service is not configured")
+		return errors.New("hue is enabled but Hue service is not configured")
 	}
 
 	go func() {
@@ -76,7 +77,7 @@ func (e *Executor) StartPlugControl(
 	}
 
 	if e.kasa == nil {
-		return fmt.Errorf("kasa is enabled but Kasa service is not configured")
+		return errors.New("kasa is enabled but Kasa service is not configured")
 	}
 
 	go func() {
@@ -105,9 +106,7 @@ func (e *Executor) StartBoardDisplay(
 	}
 
 	if e.chromecast == nil {
-		return fmt.Errorf(
-			"chromecast is enabled but Chromecast service is not configured",
-		)
+		return errors.New("chromecast is enabled but Chromecast service is not configured")
 	}
 
 	go func() {
@@ -146,7 +145,7 @@ func (e *Executor) StartAudio(
 	}
 
 	if e.sonos == nil {
-		return fmt.Errorf("sonos service is not configured")
+		return errors.New("sonos service is not configured")
 	}
 
 	if err := e.setInitialVolume(ctx, a); err != nil {

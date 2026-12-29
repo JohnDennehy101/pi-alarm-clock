@@ -600,7 +600,7 @@ func replaceAssignmentRows(
 			`INSERT INTO calendar_assignments (calendar_id, date, media_id) VALUES (?, ?, ?)`,
 			calendarID, date, assignments[date],
 		); err != nil {
-			return calendarWriteError(err, fmt.Sprintf("setting calendar assignment %s", date))
+			return calendarWriteError(err, "setting calendar assignment "+date)
 		}
 	}
 

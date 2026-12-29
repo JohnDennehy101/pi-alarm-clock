@@ -2,6 +2,7 @@ package hue
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -35,7 +36,7 @@ type ColourPoint struct {
 // here so future stricter ID validation happens in one place.
 func requireLightID(lightID string) error {
 	if strings.TrimSpace(lightID) == "" {
-		return fmt.Errorf("hue light ID is required")
+		return errors.New("hue light ID is required")
 	}
 	return nil
 }
@@ -78,7 +79,7 @@ func (c *Client) sleepForRetry() {
 
 func NewClient(ctx context.Context, apiKey string) (*Client, error) {
 	if apiKey == "" {
-		return nil, fmt.Errorf("hue API key is required")
+		return nil, errors.New("hue API key is required")
 	}
 
 	discovery, err := openhue.NewBridgeDiscovery(
@@ -172,7 +173,7 @@ func (c *Client) SetLightBrightness(
 	}
 
 	if brightness < 0 || brightness > 100 {
-		return fmt.Errorf("brightness must be between 0 and 100")
+		return errors.New("brightness must be between 0 and 100")
 	}
 
 	if brightness == 0 {
@@ -219,7 +220,7 @@ func (c *Client) forEachLight(
 
 func (c *Client) SetBrightness(ctx context.Context, brightness int) error {
 	if brightness < 1 || brightness > 100 {
-		return fmt.Errorf("brightness must be between 1 and 100")
+		return errors.New("brightness must be between 1 and 100")
 	}
 
 	return c.forEachLight(ctx, func(ctx context.Context, lightID string) error {
@@ -249,7 +250,7 @@ func (c *Client) SetLightColourTemperature(
 	}
 
 	if temperature < 2000 || temperature > 6500 {
-		return fmt.Errorf("colour temperature must be between 2000 and 6500 Kelvin")
+		return errors.New("colour temperature must be between 2000 and 6500 Kelvin")
 	}
 
 	mirek := 1000000 / temperature
@@ -282,7 +283,7 @@ func (c *Client) SetLightColourXY(
 	}
 
 	if brightness < 0 || brightness > 100 {
-		return fmt.Errorf("brightness must be between 0 and 100")
+		return errors.New("brightness must be between 0 and 100")
 	}
 
 	put := openhue.LightPut{

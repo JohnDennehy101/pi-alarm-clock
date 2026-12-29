@@ -14,7 +14,7 @@ func SumHash(value string) uint64 {
 func sumHash(value string) uint64 {
 	var sum uint64
 
-	for i := 0; i < len(value); i++ {
+	for i := range len(value) {
 		sum = sum*31 + uint64(value[i])
 	}
 

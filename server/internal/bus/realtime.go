@@ -3,6 +3,7 @@ package bus
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -320,7 +321,7 @@ func (w protoWalker) walk(data []byte) error {
 	for len(data) > 0 {
 		tag, n := binary.Uvarint(data)
 		if n <= 0 {
-			return fmt.Errorf("invalid protobuf tag")
+			return errors.New("invalid protobuf tag")
 		}
 		data = data[n:]
 
@@ -372,7 +373,7 @@ var (
 func (w protoWalker) varint(data []byte, tag uint64) ([]byte, error) {
 	varint, n := binary.Uvarint(data)
 	if n <= 0 {
-		return nil, fmt.Errorf("invalid protobuf varint")
+		return nil, errors.New("invalid protobuf varint")
 	}
 
 	if err := w.visit(protoField{number: int(tag >> 3), varint: varint}); err != nil {
@@ -399,12 +400,12 @@ func (w protoWalker) fixed(data []byte, tag uint64, kind fixedField) ([]byte, er
 func (w protoWalker) lengthDelimited(data []byte, tag uint64) ([]byte, error) {
 	length, n := binary.Uvarint(data)
 	if n <= 0 {
-		return nil, fmt.Errorf("invalid protobuf length")
+		return nil, errors.New("invalid protobuf length")
 	}
 	data = data[n:]
 
 	if uint64(len(data)) < length {
-		return nil, fmt.Errorf("truncated protobuf field")
+		return nil, errors.New("truncated protobuf field")
 	}
 
 	if err := w.visit(protoField{number: int(tag >> 3), value: data[:length]}); err != nil {

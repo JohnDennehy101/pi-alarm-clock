@@ -408,7 +408,7 @@ func placeMapBusBadge(
 ) mapRect {
 	var chosenRect mapRect
 
-	for attempt := 0; attempt < badgeMaxAttempts; attempt++ {
+	for attempt := range badgeMaxAttempts {
 		candidate := badgeRectAt(x, y, badgeWidth, badgeOffset(attempt))
 		chosenRect = candidate
 

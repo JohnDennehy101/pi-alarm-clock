@@ -58,7 +58,7 @@ func (s *Service) Get(
 	id string,
 ) (*alarm.Alarm, error) {
 	if strings.TrimSpace(id) == "" {
-		return nil, fmt.Errorf("alarm ID is required")
+		return nil, errors.New("alarm ID is required")
 	}
 
 	return s.repository.Get(ctx, id)
@@ -77,11 +77,11 @@ func (s *Service) Update(
 	a *alarm.Alarm,
 ) error {
 	if a == nil {
-		return fmt.Errorf("alarm is required")
+		return errors.New("alarm is required")
 	}
 
 	if strings.TrimSpace(a.ID) == "" {
-		return fmt.Errorf("alarm ID is required")
+		return errors.New("alarm ID is required")
 	}
 
 	if err := validateAlarm(a); err != nil {
@@ -105,7 +105,7 @@ func (s *Service) Delete(
 	id string,
 ) error {
 	if strings.TrimSpace(id) == "" {
-		return fmt.Errorf("alarm ID is required")
+		return errors.New("alarm ID is required")
 	}
 
 	return s.repository.Delete(ctx, id)
@@ -145,7 +145,7 @@ func ValidateSonos(settings alarm.SonosSettings) error {
 
 func validateAlarm(a *alarm.Alarm) error {
 	if a == nil {
-		return fmt.Errorf("alarm is required")
+		return errors.New("alarm is required")
 	}
 
 	// The list order determines which error surfaces when several
@@ -171,7 +171,7 @@ func validateAlarm(a *alarm.Alarm) error {
 
 func validateAlarmName(a *alarm.Alarm) error {
 	if strings.TrimSpace(a.Name) == "" {
-		return fmt.Errorf("alarm name is required")
+		return errors.New("alarm name is required")
 	}
 
 	return nil
@@ -179,7 +179,7 @@ func validateAlarmName(a *alarm.Alarm) error {
 
 func validateAlarmTime(a *alarm.Alarm) error {
 	if !alarmTimePattern.MatchString(a.Time) {
-		return fmt.Errorf("alarm time must use HH:MM format")
+		return errors.New("alarm time must use HH:MM format")
 	}
 
 	return nil
@@ -205,15 +205,15 @@ func validateSonos(settings alarm.SonosSettings) error {
 
 func validateSonosVolume(settings alarm.SonosSettings) error {
 	if settings.Volume < 0 || settings.Volume > 100 {
-		return fmt.Errorf("alarm volume must be between 0 and 100")
+		return errors.New("alarm volume must be between 0 and 100")
 	}
 
 	if settings.StartVolume < 0 || settings.StartVolume > 100 {
-		return fmt.Errorf("alarm start volume must be between 0 and 100")
+		return errors.New("alarm start volume must be between 0 and 100")
 	}
 
 	if settings.GradualVolume && settings.StartVolume > settings.Volume {
-		return fmt.Errorf("alarm start volume must not exceed the target volume")
+		return errors.New("alarm start volume must not exceed the target volume")
 	}
 
 	return nil
@@ -240,11 +240,11 @@ func validateSonosGradualVolume(settings alarm.SonosSettings) error {
 	}
 
 	if settings.VolumeDuration < 1 {
-		return fmt.Errorf("volume duration must be at least 1 minute")
+		return errors.New("volume duration must be at least 1 minute")
 	}
 
 	if settings.VolumeDuration > 120 {
-		return fmt.Errorf("volume duration cannot exceed 120 minutes")
+		return errors.New("volume duration cannot exceed 120 minutes")
 	}
 
 	return nil
@@ -254,10 +254,10 @@ func validateTarget(target alarm.SonosTarget) error {
 	switch target.Type {
 	case alarm.TargetSpeaker, alarm.TargetGroup:
 		if strings.TrimSpace(target.ID) == "" {
-			return fmt.Errorf("sonos target ID is required")
+			return errors.New("sonos target ID is required")
 		}
 	default:
-		return fmt.Errorf("invalid Sonos target type")
+		return errors.New("invalid Sonos target type")
 	}
 
 	return nil
@@ -267,14 +267,14 @@ func validateSource(source alarm.AudioSource) error {
 	switch source.Type {
 	case alarm.SourceRadio:
 		if strings.TrimSpace(source.URI) == "" {
-			return fmt.Errorf("radio source URI is required")
+			return errors.New("radio source URI is required")
 		}
 	case alarm.SourceAudio:
 		if strings.TrimSpace(source.URI) == "" {
-			return fmt.Errorf("audio source URI is required")
+			return errors.New("audio source URI is required")
 		}
 	default:
-		return fmt.Errorf("invalid audio source type")
+		return errors.New("invalid audio source type")
 	}
 
 	return nil
@@ -282,11 +282,11 @@ func validateSource(source alarm.AudioSource) error {
 
 func validateSchedule(a *alarm.Alarm) error {
 	if a.Date != nil && len(a.Days) > 0 {
-		return fmt.Errorf("alarm cannot have both a date and recurring days")
+		return errors.New("alarm cannot have both a date and recurring days")
 	}
 
 	if a.Date == nil && len(a.Days) == 0 {
-		return fmt.Errorf("alarm must have a date or at least one recurring day")
+		return errors.New("alarm must have a date or at least one recurring day")
 	}
 
 	validDays := map[alarm.Weekday]bool{
@@ -346,11 +346,11 @@ func validateHueBrightness(settings alarm.HueSettings) error {
 
 func validateHueBrightnessLevels(settings alarm.HueSettings) error {
 	if settings.StartBrightness < 0 || settings.StartBrightness > 100 {
-		return fmt.Errorf("hue start brightness must be between 0 and 100")
+		return errors.New("hue start brightness must be between 0 and 100")
 	}
 
 	if settings.Brightness < 1 || settings.Brightness > 100 {
-		return fmt.Errorf("hue brightness must be between 1 and 100")
+		return errors.New("hue brightness must be between 1 and 100")
 	}
 
 	return nil
@@ -365,7 +365,7 @@ func validateHueTiming(settings alarm.HueSettings) error {
 	}
 
 	if settings.GradualBrightness && settings.BrightnessDuration < 1 {
-		return fmt.Errorf("hue brightness duration must be at least 1 minute")
+		return errors.New("hue brightness duration must be at least 1 minute")
 	}
 
 	return nil
@@ -377,7 +377,7 @@ func validateHueColourTemp(settings alarm.HueSettings) error {
 	}
 
 	if settings.ColourTemperature < 2000 || settings.ColourTemperature > 6500 {
-		return fmt.Errorf("hue colour temperature must be between 2000 and 6500 Kelvin")
+		return errors.New("hue colour temperature must be between 2000 and 6500 Kelvin")
 	}
 
 	return nil
@@ -440,7 +440,7 @@ func validateChromecastTiming(settings alarm.ChromecastSettings) error {
 
 func validateChromecastDevice(settings alarm.ChromecastSettings) error {
 	if strings.TrimSpace(settings.DeviceID) == "" {
-		return fmt.Errorf("chromecast device is required")
+		return errors.New("chromecast device is required")
 	}
 
 	return nil
@@ -495,7 +495,7 @@ func validateChromecastText(settings alarm.ChromecastSettings) error {
 
 	if strings.TrimSpace(settings.BoardTimeline) != "" &&
 		strings.TrimSpace(settings.BoardTimelinePreset) != "" {
-		return fmt.Errorf(
+		return errors.New(
 			"chromecast board timeline preset and custom board timeline cannot both be set",
 		)
 	}

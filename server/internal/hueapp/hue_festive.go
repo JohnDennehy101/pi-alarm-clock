@@ -2,6 +2,7 @@ package hueapp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -107,7 +108,7 @@ func (s *HueService) RunFestiveLighting(
 	params FestiveLightingParams,
 ) error {
 	if len(params.LightIDs) == 0 {
-		return fmt.Errorf("no Hue lights selected")
+		return errors.New("no Hue lights selected")
 	}
 
 	brightness := festiveBrightness(params.Brightness)
@@ -319,7 +320,7 @@ func (s *HueService) connectedClient() (hueBridge, error) {
 	s.mu.RUnlock()
 
 	if !available || client == nil {
-		return nil, fmt.Errorf("hue is not connected")
+		return nil, errors.New("hue is not connected")
 	}
 
 	return client, nil

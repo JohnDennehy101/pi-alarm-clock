@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -326,7 +327,7 @@ func (c *TimelineCatalog) preset(name string) ([]viewEntry, error) {
 
 func decodeViewList(node *yaml.Node) ([]viewEntry, error) {
 	if node.Kind != yaml.SequenceNode {
-		return nil, fmt.Errorf("expected a list of view entries")
+		return nil, errors.New("expected a list of view entries")
 	}
 
 	entries := make([]viewEntry, 0, len(node.Content))
@@ -341,7 +342,7 @@ func decodeViewList(node *yaml.Node) ([]viewEntry, error) {
 	}
 
 	if len(entries) == 0 {
-		return nil, fmt.Errorf("view list is empty")
+		return nil, errors.New("view list is empty")
 	}
 
 	return entries, nil
@@ -351,19 +352,19 @@ func decodeViewEntryNode(item *yaml.Node) ([]viewEntry, error) {
 	switch item.Kind {
 	case yaml.ScalarNode:
 		if item.Tag == "!!null" {
-			return nil, fmt.Errorf("expected a view name")
+			return nil, errors.New("expected a view name")
 		}
 
 		name := strings.TrimSpace(item.Value)
 		if name == "" {
-			return nil, fmt.Errorf("expected a view name")
+			return nil, errors.New("expected a view name")
 		}
 
 		return []viewEntry{{Name: ViewName(name)}}, nil
 	case yaml.MappingNode:
 		return decodeViewEntryMapping(item)
 	default:
-		return nil, fmt.Errorf("expected a view name, a view with duration/refresh settings, or a group: view entry")
+		return nil, errors.New("expected a view name, a view with duration/refresh settings, or a group: view entry")
 	}
 }
 
@@ -374,7 +375,7 @@ func decodeViewEntryMapping(item *yaml.Node) ([]viewEntry, error) {
 
 	name := strings.TrimSpace(item.Content[0].Value)
 	if name == "" {
-		return nil, fmt.Errorf("view name is empty")
+		return nil, errors.New("view name is empty")
 	}
 
 	value := item.Content[1]
@@ -539,7 +540,7 @@ func validateViewsRootNode(views *yaml.Node) error {
 	}
 
 	if views.Kind != yaml.MappingNode {
-		return fmt.Errorf("views must be a mapping of view settings")
+		return errors.New("views must be a mapping of view settings")
 	}
 
 	return nil

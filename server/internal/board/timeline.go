@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -254,7 +255,7 @@ func (tl *Timeline) loopStepElapsed(loopStep int, elapsed time.Duration) time.Du
 // floored at 0 and capped at the step's duration.
 func elapsedWithinSteps(steps []TimelineStep, index int, elapsed time.Duration) time.Duration {
 	var stepStart time.Duration
-	for i := 0; i < index; i++ {
+	for i := range index {
 		stepStart += steps[i].Duration
 	}
 
@@ -322,7 +323,11 @@ func nextBoundaryInSteps(
 			return stepStart + step.Duration
 		}
 
-		nextTick := (remaining/step.Refresh + 1) * step.Refresh
+		// Round remaining up to the next refresh tick. The quotient is
+		// a dimensionless tick count, so the multiply is done in int64
+		// rather than as a duration times a duration.
+		ticks := int64(remaining/step.Refresh) + 1
+		nextTick := time.Duration(ticks * int64(step.Refresh))
 		if nextTick < step.Duration {
 			return stepStart + nextTick
 		}
@@ -337,7 +342,7 @@ const timelineMaxVideoDuration = 5 * time.Minute
 
 func (tl *Timeline) validate() error {
 	if len(tl.Steps) == 0 {
-		return fmt.Errorf("board timeline is empty")
+		return errors.New("board timeline is empty")
 	}
 
 	for _, steps := range [][]TimelineStep{tl.Intro, tl.Steps} {

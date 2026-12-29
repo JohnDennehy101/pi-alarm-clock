@@ -1,8 +1,8 @@
 package display
 
 import (
-	"fmt"
 	"image/color"
+	"strconv"
 	"time"
 
 	"github.com/fogleman/gg"
@@ -103,7 +103,7 @@ func (r *BoardRenderer) drawCalendarFinalCount(
 	dc.SetFontFace(r.face(340))
 	dc.SetColor(theme.Accent)
 	dc.DrawStringAnchored(
-		fmt.Sprintf("%d", numeral),
+		strconv.Itoa(numeral),
 		BoardWidth/2,
 		numeralY,
 		0.5,
@@ -168,7 +168,7 @@ func (r *BoardRenderer) drawCalendarDoorsFocus(
 	dc.SetFontFace(r.face(44))
 	dc.SetColor(theme.Accent)
 	dc.DrawStringAnchored(
-		fmt.Sprintf("%d", today),
+		strconv.Itoa(today),
 		x+w/2,
 		y+h/2,
 		0.5,

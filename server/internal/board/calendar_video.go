@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -229,7 +230,7 @@ func (b *BoardService) planVideoEncode(
 	}
 
 	if b.calendar == nil {
-		return nil, fmt.Errorf("calendar service is not configured")
+		return nil, errors.New("calendar service is not configured")
 	}
 
 	b.resolveVideoDayContent(ctx, req.CalendarID, stepStart, req.Preview)

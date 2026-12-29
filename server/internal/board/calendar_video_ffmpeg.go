@@ -3,6 +3,7 @@ package board
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -40,7 +41,7 @@ func (ffmpegStoryboardEncoder) Encode(
 	target string,
 ) error {
 	if !clip.playable() {
-		return fmt.Errorf("storyboard clip is empty")
+		return errors.New("storyboard clip is empty")
 	}
 
 	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {

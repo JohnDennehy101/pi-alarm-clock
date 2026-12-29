@@ -310,6 +310,7 @@ func TestAlarmRepoUpdateBumpsUpdatedAt(t *testing.T) {
 	}
 
 	originalUpdatedAt := a.UpdatedAt
+	originalCreatedAt := a.CreatedAt
 
 	// Ensure a measurable gap before updating.
 	time.Sleep(10 * time.Millisecond)
@@ -325,7 +326,7 @@ func TestAlarmRepoUpdateBumpsUpdatedAt(t *testing.T) {
 	}
 
 	// CreatedAt is unchanged by the update.
-	if !a.CreatedAt.Equal(a.CreatedAt) {
+	if !a.CreatedAt.Equal(originalCreatedAt) {
 		t.Error("CreatedAt changed on update")
 	}
 }

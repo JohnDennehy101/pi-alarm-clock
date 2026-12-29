@@ -97,7 +97,7 @@ func CountdownStoryboardClip(duration time.Duration) (*StoryboardClip, error) {
 
 	clip := &StoryboardClip{FPS: 1, Frames: make([]FrameSpec, 0, seconds)}
 
-	for second := 0; second < seconds; second++ {
+	for second := range seconds {
 		clip.Frames = append(clip.Frames, FrameSpec{
 			Scene:   display.CalendarSceneCountdownTick,
 			Seconds: seconds - second,

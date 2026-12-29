@@ -2,7 +2,7 @@ package board
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"log"
 	"math"
 	"time"
@@ -17,7 +17,7 @@ func (b *BoardService) approachingTrips(
 	windowMinutes int,
 ) ([]bus.MapTrip, error) {
 	if b.timetable == nil || stopNumber == "" {
-		return nil, fmt.Errorf("bus timetable is not configured")
+		return nil, errors.New("bus timetable is not configured")
 	}
 
 	return b.timetable.MapTrips(
@@ -67,7 +67,7 @@ func (b *BoardService) loadBusMap(
 	renderTime time.Time,
 ) (*display.MapBoard, error) {
 	if b.timetable == nil || stopNumber == "" {
-		return nil, fmt.Errorf("bus timetable is not configured")
+		return nil, errors.New("bus timetable is not configured")
 	}
 
 	position, err := b.timetable.StopPosition(bus.StopNumber(stopNumber))

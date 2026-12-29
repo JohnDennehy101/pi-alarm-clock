@@ -21,12 +21,39 @@ linters:
   default: standard
   enable:
     - bodyclose
+    - containedctx
+    - contextcheck
+    - copyloopvar
+    - cyclop
     - dupl
+    - durationcheck
+    - errorlint
     - funlen
+    - gochecknoinits
+    - gocritic
     - gocyclo
     - gosec
+    - intrange
+    - maintidx
+    - makezero
+    - misspell
+    - nestif
+    - nilerr
+    - nilnil
     - noctx
+    - perfsprint
+    - prealloc
+    - reassign
+    - revive
+    - sqlclosecheck
+    - thelper
+    - unparam
+    - usestdlibvars
+    - whitespace
   settings:
+    cyclop:
+      # Aligned with gocyclo's min-complexity.
+      max-complexity: 15
     dupl:
       threshold: 150
     funlen:
@@ -34,3 +61,15 @@ linters:
       statements: 50
     gocyclo:
       min-complexity: 15
+    maintidx:
+      # Aligned with gocyclo's min-complexity.
+      under: 15
+    revive:
+      # Only the rules matching the complexity and arity concerns this
+      # project cares about; revive's default rule set (exported
+      # comments, line length, naming) is deliberately not enabled.
+      rules:
+        - name: argument-limit
+          arguments: [5]
+        - name: cognitive-complexity
+          arguments: [15]

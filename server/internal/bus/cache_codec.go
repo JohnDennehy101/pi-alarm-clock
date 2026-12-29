@@ -104,7 +104,7 @@ func readStringSlice(cursor cacheCursor) ([]string, error) {
 	}
 
 	values := make([]string, 0, count)
-	for i := uint32(0); i < count; i++ {
+	for range count {
 		value, err := readString(cursor)
 		if err != nil {
 			return nil, err
@@ -126,7 +126,7 @@ func readCounted[T any](cursor cacheCursor, readOne func(cacheCursor) (T, error)
 
 	items := make([]T, 0, count)
 
-	for i := uint32(0); i < count; i++ {
+	for range count {
 		item, err := readOne(cursor)
 		if err != nil {
 			return nil, err

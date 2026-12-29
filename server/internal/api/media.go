@@ -161,9 +161,8 @@ func (a *API) deleteMedia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		writeError(w, http.StatusConflict, fmt.Sprintf(
-			"delete refused: media item is referenced by %s", strings.Join(names, ", "),
-		))
+		writeError(w, http.StatusConflict,
+			"delete refused: media item is referenced by "+strings.Join(names, ", "))
 	case errors.Is(err, media.ErrNotFound):
 		writeError(w, http.StatusNotFound, "media item not found")
 	default:

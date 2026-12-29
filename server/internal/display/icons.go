@@ -127,7 +127,7 @@ func drawSun(dc *gg.Context, cx, cy, size float64) {
 
 	radius := size * 0.2
 
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		angle := float64(i) * (2 * math.Pi / 8)
 		x1 := cx + 0.34*size*math.Cos(angle)
 		y1 := cy + 0.34*size*math.Sin(angle)
@@ -209,7 +209,7 @@ func drawSnowFlakes(dc *gg.Context, cx, cy, size float64) {
 		fy := cy + centre[1]*size
 		radius := size * 0.075
 
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			angle := float64(i) * (math.Pi / 3)
 			x1 := fx - radius*math.Cos(angle)
 			y1 := fy - radius*math.Sin(angle)

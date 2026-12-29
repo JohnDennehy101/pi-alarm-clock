@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -82,7 +83,7 @@ func loadPresetEntries(ctx context.Context, store BoardPresetStore, preset strin
 	}
 
 	if store == nil {
-		return nil, fmt.Errorf("board preset store is not configured")
+		return nil, errors.New("board preset store is not configured")
 	}
 
 	row, err := store.Get(ctx, normalizedName)

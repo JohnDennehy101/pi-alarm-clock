@@ -3,6 +3,7 @@ package chromecast
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -65,7 +66,7 @@ func collectDevices(entries <-chan dns.CastEntry) ([]Device, error) {
 	}
 
 	if len(devices) == 0 {
-		return nil, fmt.Errorf("no Chromecast devices found")
+		return nil, errors.New("no Chromecast devices found")
 	}
 
 	sortDevices(devices)

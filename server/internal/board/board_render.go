@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -61,7 +62,7 @@ func (b *BoardService) BoardURLForTimeline(
 	}
 
 	if renderTime.Before(sessionStart) {
-		return "", fmt.Errorf("render time is before board session start")
+		return "", errors.New("render time is before board session start")
 	}
 
 	view, err := b.buildBoardView(ctx, BoardRenderRequest{
@@ -106,11 +107,11 @@ func (b *BoardService) loadRenderState(timeline *Timeline) (boardRenderState, er
 	b.mu.Unlock()
 
 	if state.renderer == nil {
-		return boardRenderState{}, fmt.Errorf("board renderer is not configured")
+		return boardRenderState{}, errors.New("board renderer is not configured")
 	}
 
 	if state.baseURL == "" {
-		return boardRenderState{}, fmt.Errorf("board URL is not configured")
+		return boardRenderState{}, errors.New("board URL is not configured")
 	}
 
 	return state, nil
@@ -129,7 +130,7 @@ func (b *BoardService) loadTimelineState(timeline *Timeline) (boardRenderState, 
 	b.mu.Unlock()
 
 	if state.timeline == nil {
-		return boardRenderState{}, fmt.Errorf("board timeline is not configured")
+		return boardRenderState{}, errors.New("board timeline is not configured")
 	}
 
 	return state, nil

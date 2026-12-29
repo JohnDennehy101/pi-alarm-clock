@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -270,7 +271,7 @@ func presetEntryComposition(item *yaml.Node) ([]string, error) {
 		return presetEntryFromMapping(viewName(name), item.Content[1])
 
 	default:
-		return nil, fmt.Errorf(
+		return nil, errors.New(
 			"expected a view name, a view with duration/refresh settings, or a group: view entry",
 		)
 	}
