@@ -492,8 +492,8 @@ func TestVideoCacheKeySeparatesCalendars(t *testing.T) {
 
 	// Two calendars pin the same entry on the same date: even though the
 	// resolved content is identical, the clips must never share a key.
-	north := createCalendar(t, db, "North", "2025-12-01", "2025-12-24", nil)
-	south := createCalendar(t, db, "South", "2025-12-01", "2025-12-24", nil)
+	north := createCalendar(t, db, calendarSpec{name: "North", start: "2025-12-01", end: "2025-12-24", pool: nil})
+	south := createCalendar(t, db, calendarSpec{name: "South", start: "2025-12-01", end: "2025-12-24", pool: nil})
 
 	for _, cal := range []database.Calendar{north, south} {
 		if err := db.CalendarRepository.SetEntry(context.Background(),
@@ -536,7 +536,7 @@ func TestVideoCacheKeySeparatesCalendars(t *testing.T) {
 func TestBoardServiceLiveCalendarViewFollowsAddressedCalendar(t *testing.T) {
 	board, db, _, _ := contentVideoBoardService(t)
 
-	north := createCalendar(t, db, "North", "2025-12-01", "2025-12-24", nil)
+	north := createCalendar(t, db, calendarSpec{name: "North", start: "2025-12-01", end: "2025-12-24", pool: nil})
 
 	if err := db.CalendarRepository.SetEntry(context.Background(),
 		north.ID, "2025-12-07", "", "north pole",

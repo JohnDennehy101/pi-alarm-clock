@@ -60,10 +60,7 @@ func contentVideoBoardService(
 
 	item := insertTestMedia(t, db, "a.jpg", 320, 240)
 
-	calendar := createCalendar(
-		t, db, "Winter Advent", "2026-12-01", "2026-12-24",
-		[]string{item.ID},
-	)
+	calendar := createCalendar(t, db, calendarSpec{name: "Winter Advent", start: "2026-12-01", end: "2026-12-24", pool: []string{item.ID}})
 
 	board := NewBoardService(
 		t.TempDir(),

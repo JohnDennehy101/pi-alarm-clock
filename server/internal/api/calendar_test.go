@@ -170,21 +170,26 @@ func calendarListGET(t *testing.T, handler http.Handler) calendarListResponse {
 	return listing
 }
 
-// calendarJSONRequest sends one request, asserts the expected status,
-// and decodes the response body into out when out is non-nil. It
-// answers the recorder so callers can inspect the raw body.
-func calendarJSONRequest(
-	t *testing.T,
-	handler http.Handler,
+// calendarAPI bundles the test and its handler so the request helpers
+// read as methods with few arguments.
+type calendarAPI struct {
+	t       *testing.T
+	handler http.Handler
+}
+
+// jsonRequest sends one request, asserts the expected status, and
+// decodes the response body into out when out is non-nil. It answers
+// the recorder so callers can inspect the raw body.
+func (a calendarAPI) jsonRequest(
 	method, path, body string,
 	wantStatus int,
 	out any,
 ) *httptest.ResponseRecorder {
-	t.Helper()
+	a.t.Helper()
 
-	rec := calendarRequest(t, handler, method, path, body)
+	rec := calendarRequest(a.t, a.handler, method, path, body)
 	if rec.Code != wantStatus {
-		t.Fatalf("%s %s = %d, want %d: %s", method, path, rec.Code, wantStatus, rec.Body)
+		a.t.Fatalf("%s %s = %d, want %d: %s", method, path, rec.Code, wantStatus, rec.Body)
 	}
 
 	if out == nil {
@@ -192,7 +197,7 @@ func calendarJSONRequest(
 	}
 
 	if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
-		t.Fatalf("%s %s parse: %v", method, path, err)
+		a.t.Fatalf("%s %s parse: %v", method, path, err)
 	}
 
 	return rec
@@ -229,24 +234,19 @@ func calendarListItemByName(t *testing.T, listing calendarListResponse, name str
 
 // assertCalendarItemFields checks a list item's name, type, range, and
 // pool count against the expected values.
-func assertCalendarItemFields(
-	t *testing.T,
-	item calendarItem,
-	wantName, wantType, wantStart, wantEnd string,
-	wantPoolItems int,
-) {
+func assertCalendarItemFields(t *testing.T, item, want calendarItem) {
 	t.Helper()
 
-	if item.Name != wantName || item.StartDate != wantStart || item.EndDate != wantEnd {
-		t.Errorf("calendar = %+v, want name %q, range %s..%s", item, wantName, wantStart, wantEnd)
+	if item.Name != want.Name || item.StartDate != want.StartDate || item.EndDate != want.EndDate {
+		t.Errorf("calendar = %+v, want name %q, range %s..%s", item, want.Name, want.StartDate, want.EndDate)
 	}
 
-	if item.Type != wantType {
-		t.Errorf("calendar type = %q, want %q", item.Type, wantType)
+	if item.Type != want.Type {
+		t.Errorf("calendar type = %q, want %q", item.Type, want.Type)
 	}
 
-	if item.Summary.PoolItems != wantPoolItems {
-		t.Errorf("calendar summary = %+v, want %d pool items", item.Summary, wantPoolItems)
+	if item.Summary.PoolItems != want.Summary.PoolItems {
+		t.Errorf("calendar summary = %+v, want %d pool items", item.Summary, want.Summary.PoolItems)
 	}
 }
 
@@ -311,28 +311,36 @@ func TestCalendarListAPI(t *testing.T) {
 
 func TestCalendarCRUDAPI(t *testing.T) {
 	handler, db, _ := newCalendarTestAPI(t)
+	api := calendarAPI{t: t, handler: handler}
 
 	item := insertCalendarTestMedia(t, db, "santa.jpg")
 
 	var created calendarItem
-	calendarJSONRequest(t, handler, http.MethodPost, "/api/v1/calendars", fmt.Sprintf(
+	api.jsonRequest(http.MethodPost, "/api/v1/calendars", fmt.Sprintf(
 		`{"name":"Summer","type":"standard","startDate":"2026-07-01","endDate":"2026-07-14","pool":[%q]}`, item.ID,
 	), http.StatusCreated, &created)
 
 	if created.ID == "" {
 		t.Fatalf("created calendar = %+v", created)
 	}
-	assertCalendarItemFields(t, created, "Summer", database.CalendarTypeStandard, "2026-07-01", "2026-07-14", 1)
+	assertCalendarItemFields(t, created, calendarItem{
+		Name: "Summer", Type: database.CalendarTypeStandard,
+		StartDate: "2026-07-01", EndDate: "2026-07-14",
+		Summary: calendarSummary{PoolItems: 1},
+	})
 
 	var updated calendarItem
-	calendarJSONRequest(t, handler, http.MethodPut, "/api/v1/calendars/"+created.ID, `{
+	api.jsonRequest(http.MethodPut, "/api/v1/calendars/"+created.ID, `{
 		"name":"Summer Vacation",
 		"type":"standard",
 		"startDate":"2026-08-01",
 		"endDate":"2026-08-15",
 		"pool":[]
 	}`, http.StatusOK, &updated)
-	assertCalendarItemFields(t, updated, "Summer Vacation", database.CalendarTypeStandard, "2026-08-01", "2026-08-15", 0)
+	assertCalendarItemFields(t, updated, calendarItem{
+		Name: "Summer Vacation", Type: database.CalendarTypeStandard,
+		StartDate: "2026-08-01", EndDate: "2026-08-15",
+	})
 
 	listing := calendarListGET(t, handler)
 	if len(listing.Items) != 2 {
@@ -554,9 +562,10 @@ func TestCalendarValidationAPI(t *testing.T) {
 // removed active flag.
 func TestCalendarTypeAndAlarmAssociationsAPI(t *testing.T) {
 	handler, db, _ := newCalendarTestAPI(t)
+	api := calendarAPI{t: t, handler: handler}
 
 	var created calendarItem
-	rec := calendarJSONRequest(t, handler, http.MethodPost, "/api/v1/calendars",
+	rec := api.jsonRequest(http.MethodPost, "/api/v1/calendars",
 		`{"name":"Winter","type":"advent","startDate":"2026-12-01","endDate":"2026-12-24"}`,
 		http.StatusCreated, &created)
 
@@ -582,7 +591,7 @@ func TestCalendarTypeAndAlarmAssociationsAPI(t *testing.T) {
 	assertReferencingAlarm(t, winter.Alarms, a.ID, a.Name)
 
 	var detail calendarDetailResponse
-	rec = calendarJSONRequest(t, handler, http.MethodGet, "/api/v1/calendars/"+created.ID, "",
+	rec = api.jsonRequest(http.MethodGet, "/api/v1/calendars/"+created.ID, "",
 		http.StatusOK, &detail)
 
 	assertNoActiveFlag(t, rec.Body.String())
@@ -605,6 +614,7 @@ func assertNoActiveFlag(t *testing.T, body string) {
 
 func TestCalendarDeleteAPI(t *testing.T) {
 	handler, db, _ := newCalendarTestAPI(t)
+	api := calendarAPI{t: t, handler: handler}
 
 	listing := calendarListGET(t, handler)
 	if len(listing.Items) != 1 {
@@ -623,7 +633,7 @@ func TestCalendarDeleteAPI(t *testing.T) {
 		Pool:      []string{item.ID},
 	})
 
-	calendarJSONRequest(t, handler, http.MethodDelete, "/api/v1/calendars/"+summer.ID, "",
+	api.jsonRequest(http.MethodDelete, "/api/v1/calendars/"+summer.ID, "",
 		http.StatusNoContent, nil)
 
 	listing = calendarListGET(t, handler)
@@ -640,11 +650,11 @@ func TestCalendarDeleteAPI(t *testing.T) {
 		t.Fatalf("media after calendar delete = %+v, want the item kept", items)
 	}
 
-	calendarJSONRequest(t, handler, http.MethodDelete, "/api/v1/calendars/no-such-id", "",
+	api.jsonRequest(http.MethodDelete, "/api/v1/calendars/no-such-id", "",
 		http.StatusNotFound, nil)
 
 	// Activation is gone from the router: the activate path answers 404.
-	calendarJSONRequest(t, handler, http.MethodPost, "/api/v1/calendars/"+adventID+"/activate", "",
+	api.jsonRequest(http.MethodPost, "/api/v1/calendars/"+adventID+"/activate", "",
 		http.StatusNotFound, nil)
 
 	// A calendar an alarm references refuses the delete: the answer is
@@ -654,7 +664,7 @@ func TestCalendarDeleteAPI(t *testing.T) {
 		t.Fatalf("create alarm: %v", err)
 	}
 
-	rec := calendarJSONRequest(t, handler, http.MethodDelete, "/api/v1/calendars/"+adventID, "",
+	rec := api.jsonRequest(http.MethodDelete, "/api/v1/calendars/"+adventID, "",
 		http.StatusConflict, nil)
 	if !strings.Contains(rec.Body.String(), "morning board") {
 		t.Errorf("delete refusal does not name the alarm: %s", rec.Body)
@@ -668,6 +678,7 @@ func TestCalendarDeleteAPI(t *testing.T) {
 
 func TestCalendarEntriesAPI(t *testing.T) {
 	handler, db, _ := newCalendarTestAPI(t)
+	api := calendarAPI{t: t, handler: handler}
 
 	itemA := insertCalendarTestMedia(t, db, "a.jpg")
 	itemB := insertCalendarTestMedia(t, db, "b.jpg")
@@ -688,7 +699,7 @@ func TestCalendarEntriesAPI(t *testing.T) {
 	})
 
 	var entry calendarEntryView
-	calendarJSONRequest(t, handler, http.MethodPost,
+	api.jsonRequest(http.MethodPost,
 		"/api/v1/calendars/"+calendarA.ID+"/entries/2025-12-24",
 		fmt.Sprintf(`{"mediaId":%q,"message":"midwinter"}`, itemA.ID),
 		http.StatusOK, &entry)
@@ -720,7 +731,7 @@ func TestCalendarEntriesAPI(t *testing.T) {
 	}
 
 	// Deleting the entry unpins the date, and a second delete 404s.
-	calendarJSONRequest(t, handler, http.MethodDelete,
+	api.jsonRequest(http.MethodDelete,
 		"/api/v1/calendars/"+calendarA.ID+"/entries/2025-12-24", "",
 		http.StatusNoContent, nil)
 
@@ -729,13 +740,14 @@ func TestCalendarEntriesAPI(t *testing.T) {
 		t.Errorf("day entry = %+v, want none after delete", day.Entry)
 	}
 
-	calendarJSONRequest(t, handler, http.MethodDelete,
+	api.jsonRequest(http.MethodDelete,
 		"/api/v1/calendars/"+calendarA.ID+"/entries/2025-12-24", "",
 		http.StatusNotFound, nil)
 }
 
 func TestCalendarAssignmentsAPI(t *testing.T) {
 	handler, db, _ := newCalendarTestAPI(t)
+	api := calendarAPI{t: t, handler: handler}
 
 	itemA := insertCalendarTestMedia(t, db, "a.jpg")
 	itemB := insertCalendarTestMedia(t, db, "b.jpg")
@@ -757,17 +769,17 @@ func TestCalendarAssignmentsAPI(t *testing.T) {
 
 	// Pin and remove an entry so the day later falls back to the
 	// assignment.
-	calendarJSONRequest(t, handler, http.MethodPost,
+	api.jsonRequest(http.MethodPost,
 		"/api/v1/calendars/"+calendarA.ID+"/entries/2025-12-24",
 		fmt.Sprintf(`{"mediaId":%q,"message":"midwinter"}`, itemA.ID),
 		http.StatusOK, nil)
-	calendarJSONRequest(t, handler, http.MethodDelete,
+	api.jsonRequest(http.MethodDelete,
 		"/api/v1/calendars/"+calendarA.ID+"/entries/2025-12-24", "",
 		http.StatusNoContent, nil)
 
 	// The assignment swap replaces the addressed calendar's set.
 	var swapped calendarAssignmentsResponse
-	calendarJSONRequest(t, handler, http.MethodPut,
+	api.jsonRequest(http.MethodPut,
 		"/api/v1/calendars/"+calendarA.ID+"/assignments",
 		fmt.Sprintf(`{"assignments":{"2025-12-24":%q}}`, itemA.ID),
 		http.StatusOK, &swapped)
@@ -801,6 +813,7 @@ func TestCalendarAssignmentsAPI(t *testing.T) {
 // recorded assignment, and an out-of-range date carry no would-draw.
 func TestCalendarDayWouldDrawAPI(t *testing.T) {
 	handler, db, _ := newCalendarTestAPI(t)
+	api := calendarAPI{t: t, handler: handler}
 
 	itemA := insertCalendarTestMedia(t, db, "a.jpg")
 	itemB := insertCalendarTestMedia(t, db, "b.jpg")
@@ -826,7 +839,7 @@ func TestCalendarDayWouldDrawAPI(t *testing.T) {
 	}
 
 	// A pinned entry replaces the would-draw.
-	calendarJSONRequest(t, handler, http.MethodPost,
+	api.jsonRequest(http.MethodPost,
 		"/api/v1/calendars/"+cal.ID+"/entries/2025-12-11",
 		fmt.Sprintf(`{"mediaId":%q,"message":"midwinter"}`, itemA.ID),
 		http.StatusOK, nil)
@@ -838,7 +851,7 @@ func TestCalendarDayWouldDrawAPI(t *testing.T) {
 	assertNoWouldDraw(t, day, "under a pinned entry")
 
 	// A recorded assignment replaces the would-draw.
-	calendarJSONRequest(t, handler, http.MethodPut,
+	api.jsonRequest(http.MethodPut,
 		"/api/v1/calendars/"+cal.ID+"/assignments",
 		fmt.Sprintf(`{"assignments":{"2025-12-12":%q}}`, itemB.ID),
 		http.StatusOK, nil)
@@ -862,6 +875,7 @@ func TestCalendarDayWouldDrawAPI(t *testing.T) {
 // and an unknown calendar answers 404.
 func TestCalendarRandomProposalsAPI(t *testing.T) {
 	handler, db, _ := newCalendarTestAPI(t)
+	api := calendarAPI{t: t, handler: handler}
 
 	itemA := insertCalendarTestMedia(t, db, "a.jpg")
 	itemB := insertCalendarTestMedia(t, db, "b.jpg")
@@ -875,7 +889,7 @@ func TestCalendarRandomProposalsAPI(t *testing.T) {
 	})
 
 	var proposal calendarAssignmentsResponse
-	calendarJSONRequest(t, handler, http.MethodPost,
+	api.jsonRequest(http.MethodPost,
 		"/api/v1/calendars/"+cal.ID+"/assignments/random", "",
 		http.StatusOK, &proposal)
 
@@ -891,12 +905,12 @@ func TestCalendarRandomProposalsAPI(t *testing.T) {
 	}
 
 	// A recorded assignment survives the proposal untouched.
-	calendarJSONRequest(t, handler, http.MethodPut,
+	api.jsonRequest(http.MethodPut,
 		"/api/v1/calendars/"+cal.ID+"/assignments",
 		fmt.Sprintf(`{"assignments":{"2025-12-01":%q}}`, itemB.ID),
 		http.StatusOK, nil)
 
-	calendarJSONRequest(t, handler, http.MethodPost,
+	api.jsonRequest(http.MethodPost,
 		"/api/v1/calendars/"+cal.ID+"/assignments/random", "",
 		http.StatusOK, nil)
 
@@ -905,7 +919,7 @@ func TestCalendarRandomProposalsAPI(t *testing.T) {
 		t.Fatalf("assignments = %+v, want the one recorded entry unchanged", listed.Assignments)
 	}
 
-	calendarJSONRequest(t, handler, http.MethodPost,
+	api.jsonRequest(http.MethodPost,
 		"/api/v1/calendars/does-not-exist/assignments/random", "",
 		http.StatusNotFound, nil)
 }

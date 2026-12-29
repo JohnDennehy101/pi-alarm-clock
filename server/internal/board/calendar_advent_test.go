@@ -20,9 +20,7 @@ func TestCalendarRandomSweepCoversRangeWithoutRepeats(t *testing.T) {
 		pool = append(pool, item.ID)
 	}
 
-	cal := createCalendar(
-		t, db, "Winter Advent", "2025-12-01", "2025-12-24", pool,
-	)
+	cal := createCalendar(t, db, calendarSpec{name: "Winter Advent", start: "2025-12-01", end: "2025-12-24", pool: pool})
 
 	proposal, err := service.RandomAssignments(context.Background(), calendar.CalendarID(cal.ID))
 	if err != nil {
@@ -63,9 +61,7 @@ func TestCalendarRandomSweepLeavesDatesUnassignedWhenPoolExhausted(t *testing.T)
 		pool = append(pool, item.ID)
 	}
 
-	cal := createCalendar(
-		t, db, "Short Advent", "2025-12-01", "2025-12-05", pool,
-	)
+	cal := createCalendar(t, db, calendarSpec{name: "Short Advent", start: "2025-12-01", end: "2025-12-05", pool: pool})
 
 	proposal, err := service.RandomAssignments(context.Background(), calendar.CalendarID(cal.ID))
 	if err != nil {
@@ -113,9 +109,7 @@ func TestCalendarRandomSweepDiffersBetweenCalls(t *testing.T) {
 		pool = append(pool, item.ID)
 	}
 
-	cal := createCalendar(
-		t, db, "Winter Advent", "2025-12-01", "2025-12-24", pool,
-	)
+	cal := createCalendar(t, db, calendarSpec{name: "Winter Advent", start: "2025-12-01", end: "2025-12-24", pool: pool})
 
 	first, err := service.RandomAssignments(context.Background(), calendar.CalendarID(cal.ID))
 	if err != nil {

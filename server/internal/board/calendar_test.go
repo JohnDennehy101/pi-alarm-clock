@@ -169,25 +169,28 @@ func insertTestMedia(
 	return item
 }
 
-// createCalendar creates a calendar with the given pool; content
+// calendarSpec describes a calendar a test wants created; the type is
+// always standard.
+type calendarSpec struct {
+	name       string
+	start, end string
+	pool       []string
+}
+
+// createCalendar creates a calendar with the given spec; content
 // resolution addresses it by ID, so nothing activates it.
-func createCalendar(
-	t *testing.T,
-	db *database.Database,
-	name, start, end string,
-	pool []string,
-) database.Calendar {
+func createCalendar(t *testing.T, db *database.Database, spec calendarSpec) database.Calendar {
 	t.Helper()
 
 	calendar, err := db.CalendarRepository.Create(context.Background(), database.CalendarDraft{
-		Name:      name,
+		Name:      spec.name,
 		Type:      database.CalendarTypeStandard,
-		StartDate: start,
-		EndDate:   end,
-		Pool:      pool,
+		StartDate: spec.start,
+		EndDate:   spec.end,
+		Pool:      spec.pool,
 	})
 	if err != nil {
-		t.Fatalf("creating calendar %q: %v", name, err)
+		t.Fatalf("creating calendar %q: %v", spec.name, err)
 	}
 
 	return calendar
@@ -216,10 +219,7 @@ func TestCalendarPinnedEntryWins(t *testing.T) {
 	pinned := insertTestMedia(t, db, "pinned.jpg", 320, 240)
 	other := insertTestMedia(t, db, "other.jpg", 320, 240)
 
-	calendar := createCalendar(
-		t, db, "Winter Advent", "2025-12-01", "2025-12-24",
-		[]string{other.ID},
-	)
+	calendar := createCalendar(t, db, calendarSpec{name: "Winter Advent", start: "2025-12-01", end: "2025-12-24", pool: []string{other.ID}})
 
 	if err := db.CalendarRepository.SetEntry(context.Background(),
 		calendar.ID, "2025-12-07", pinned.ID, "christmas number one",
@@ -280,10 +280,7 @@ func TestCalendarDrawnAssignmentRecordedOnce(t *testing.T) {
 	a := insertTestMedia(t, db, "a.jpg", 320, 240)
 	b := insertTestMedia(t, db, "b.jpg", 320, 240)
 
-	calendar := createCalendar(
-		t, db, "Winter Advent", "2025-12-01", "2025-12-24",
-		[]string{a.ID, b.ID},
-	)
+	calendar := createCalendar(t, db, calendarSpec{name: "Winter Advent", start: "2025-12-01", end: "2025-12-24", pool: []string{a.ID, b.ID}})
 
 	now := time.Date(2025, 12, 3, 7, 0, 0, 0, time.UTC)
 
@@ -346,10 +343,7 @@ func TestCalendarTransientDrawRecordsNothing(t *testing.T) {
 	a := insertTestMedia(t, db, "a.jpg", 320, 240)
 	b := insertTestMedia(t, db, "b.jpg", 320, 240)
 
-	calendar := createCalendar(
-		t, db, "Winter Advent", "2025-12-01", "2025-12-24",
-		[]string{a.ID, b.ID},
-	)
+	calendar := createCalendar(t, db, calendarSpec{name: "Winter Advent", start: "2025-12-01", end: "2025-12-24", pool: []string{a.ID, b.ID}})
 
 	now := time.Date(2025, 12, 3, 7, 0, 0, 0, time.UTC)
 
@@ -398,10 +392,7 @@ func TestCalendarWouldDrawGating(t *testing.T) {
 	b := insertTestMedia(t, db, "b.jpg", 320, 240)
 	c := insertTestMedia(t, db, "c.jpg", 320, 240)
 
-	calendar := createCalendar(
-		t, db, "Winter Advent", "2025-12-01", "2025-12-24",
-		[]string{a.ID, b.ID, c.ID},
-	)
+	calendar := createCalendar(t, db, calendarSpec{name: "Winter Advent", start: "2025-12-01", end: "2025-12-24", pool: []string{a.ID, b.ID, c.ID}})
 
 	// The entry's media does not consume the pool; the assignment's
 	// media does.
@@ -455,7 +446,7 @@ func TestCalendarDrawsNeverRepeat(t *testing.T) {
 		pool = append(pool, item.ID)
 	}
 
-	calendar := createCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", pool)
+	calendar := createCalendar(t, db, calendarSpec{name: "Winter Advent", start: "2025-12-01", end: "2025-12-24", pool: pool})
 
 	drawn := map[string]bool{}
 
@@ -491,7 +482,7 @@ func TestCalendarPoolExhaustedResolvesWithoutContent(t *testing.T) {
 
 	only := insertTestMedia(t, db, "only.jpg", 320, 240)
 
-	calendar := createCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{only.ID})
+	calendar := createCalendar(t, db, calendarSpec{name: "Winter Advent", start: "2025-12-01", end: "2025-12-24", pool: []string{only.ID}})
 
 	first, err := service.DayContent(
 		context.Background(),
@@ -525,7 +516,7 @@ func TestCalendarOutsideRangeResolvesWithoutContent(t *testing.T) {
 
 	only := insertTestMedia(t, db, "a.jpg", 320, 240)
 
-	calendar := createCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{only.ID})
+	calendar := createCalendar(t, db, calendarSpec{name: "Winter Advent", start: "2025-12-01", end: "2025-12-24", pool: []string{only.ID}})
 
 	tests := []time.Time{
 		time.Date(2025, 7, 4, 7, 0, 0, 0, time.UTC),
@@ -551,12 +542,8 @@ func TestCalendarOutsideRangeResolvesWithoutContent(t *testing.T) {
 func TestCalendarDayContentResolvesAgainstAddressedCalendar(t *testing.T) {
 	service, db := contentCalendarService(t)
 
-	north := createCalendar(
-		t, db, "North", "2025-12-01", "2025-12-24", nil,
-	)
-	south := createCalendar(
-		t, db, "South", "2026-01-01", "2026-01-31", nil,
-	)
+	north := createCalendar(t, db, calendarSpec{name: "North", start: "2025-12-01", end: "2025-12-24", pool: nil})
+	south := createCalendar(t, db, calendarSpec{name: "South", start: "2026-01-01", end: "2026-01-31", pool: nil})
 
 	if err := db.CalendarRepository.SetEntry(context.Background(),
 		north.ID, "2025-12-07", "", "north pole",
@@ -627,7 +614,7 @@ func TestCalendarNormalisesImages(t *testing.T) {
 
 	item := insertTestMedia(t, db, "wide.jpg", 640, 360)
 
-	calendar := createCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{item.ID})
+	calendar := createCalendar(t, db, calendarSpec{name: "Winter Advent", start: "2025-12-01", end: "2025-12-24", pool: []string{item.ID}})
 
 	now := time.Date(2025, 12, 9, 7, 0, 0, 0, time.UTC)
 
@@ -659,7 +646,7 @@ func TestCalendarNormalisationLetterboxesPortraitImages(t *testing.T) {
 
 	item := insertTestMedia(t, db, "portrait.jpg", 300, 400)
 
-	calendar := createCalendar(t, db, "Winter Advent", "2025-12-01", "2025-12-24", []string{item.ID})
+	calendar := createCalendar(t, db, calendarSpec{name: "Winter Advent", start: "2025-12-01", end: "2025-12-24", pool: []string{item.ID}})
 
 	now := time.Date(2025, 12, 9, 7, 0, 0, 0, time.UTC)
 
@@ -687,19 +674,21 @@ func TestCalendarNormalisationLetterboxesPortraitImages(t *testing.T) {
 	// 300x400 contained into 1280x720 scales to 540x720: side bars of 370px.
 	// JPEG is lossy, so allow a small tolerance around the board background.
 	r32, g32, b32, _ := img.At(5, 5).RGBA()
-	if r, g, b := int(r32>>8), int(g32>>8), int(b32>>8); !nearColour(r, g, b, 13, 15, 20, 24) {
+	if r, g, b := int(r32>>8), int(g32>>8), int(b32>>8); !nearColour([3]int{r, g, b}, [3]int{13, 15, 20}, 24) {
 		t.Fatalf("letterbox bar = %d,%d,%d, want the board background", r, g, b)
 	}
 
 	cr32, cg32, cb32, _ := img.At(display.BoardWidth/2, display.BoardHeight/2).RGBA()
 	cr, cg, cb := int(cr32>>8), int(cg32>>8), int(cb32>>8)
-	if nearColour(cr, cg, cb, 13, 15, 20, 24) {
+	if nearColour([3]int{cr, cg, cb}, [3]int{13, 15, 20}, 24) {
 		t.Fatal("image centre is letterbox background; the photo did not survive normalisation")
 	}
 }
 
-func nearColour(r, g, b, wantR, wantG, wantB, tolerance int) bool {
-	return abs(r-wantR) <= tolerance && abs(g-wantG) <= tolerance && abs(b-wantB) <= tolerance
+func nearColour(got, want [3]int, tolerance int) bool {
+	return abs(got[0]-want[0]) <= tolerance &&
+		abs(got[1]-want[1]) <= tolerance &&
+		abs(got[2]-want[2]) <= tolerance
 }
 
 func abs(value int) int {
@@ -733,10 +722,7 @@ func TestCalendarGridDoorsInsideCalendarRange(t *testing.T) {
 
 	item := insertTestMedia(t, db, "hot chocolate.jpeg", 400, 300)
 
-	calendar := createCalendar(
-		t, db, "Winter", "2026-11-20", "2026-12-27",
-		[]string{item.ID},
-	)
+	calendar := createCalendar(t, db, calendarSpec{name: "Winter", start: "2026-11-20", end: "2026-12-27", pool: []string{item.ID}})
 
 	november := time.Date(2026, 11, 30, 7, 0, 0, 0, time.UTC)
 
@@ -817,9 +803,7 @@ func TestRevealPanelRendersNoContentWithoutAddressedCalendar(t *testing.T) {
 
 	pinned := insertTestMedia(t, db, "pinned.jpg", 320, 240)
 
-	calendar := createCalendar(
-		t, db, "Winter Advent", "2025-12-01", "2025-12-24", nil,
-	)
+	calendar := createCalendar(t, db, calendarSpec{name: "Winter Advent", start: "2025-12-01", end: "2025-12-24", pool: nil})
 
 	if err := db.CalendarRepository.SetEntry(context.Background(),
 		calendar.ID, "2025-12-07", pinned.ID, "christmas number one",

@@ -95,37 +95,40 @@ func assertSteps(t *testing.T, timeline *Timeline, want []TimelineStep) {
 	}
 }
 
+// catalogResolveCase is one order expression with its expected step
+// panels and optional per-view refresh and duration expectations.
+type catalogResolveCase struct {
+	order           string
+	wantPanels      []display.Panel
+	wantProgressRej time.Duration
+	wantMapDuration time.Duration
+}
+
 // assertCatalogResolve resolves one order expression and checks the
 // resulting step panels plus the optional per-view refresh and duration
 // expectations.
-func assertCatalogResolve(
-	t *testing.T,
-	catalog *TimelineCatalog,
-	order string,
-	wantPanels []display.Panel,
-	wantProgressRefresh, wantMapDuration time.Duration,
-) {
+func assertCatalogResolve(t *testing.T, catalog *TimelineCatalog, test catalogResolveCase) {
 	t.Helper()
 
-	timeline, err := catalog.Resolve(order)
+	timeline, err := catalog.Resolve(test.order)
 	if err != nil {
-		t.Fatalf("Resolve(%q): %v", order, err)
+		t.Fatalf("Resolve(%q): %v", test.order, err)
 	}
 
-	assertStepPanels(t, timeline, order, wantPanels...)
+	assertStepPanels(t, timeline, test.order, test.wantPanels...)
 
-	if wantProgressRefresh > 0 {
+	if test.wantProgressRej > 0 {
 		for _, step := range timeline.Steps {
-			if step.Panel == display.PanelBusProgress && step.Refresh != wantProgressRefresh {
-				t.Errorf("progress refresh = %s, want %s", step.Refresh, wantProgressRefresh)
+			if step.Panel == display.PanelBusProgress && step.Refresh != test.wantProgressRej {
+				t.Errorf("progress refresh = %s, want %s", step.Refresh, test.wantProgressRej)
 			}
 		}
 	}
 
-	if wantMapDuration > 0 {
+	if test.wantMapDuration > 0 {
 		for _, step := range timeline.Steps {
-			if step.Panel == display.PanelBusMap && step.Duration != wantMapDuration {
-				t.Errorf("map duration = %s, want %s", step.Duration, wantMapDuration)
+			if step.Panel == display.PanelBusMap && step.Duration != test.wantMapDuration {
+				t.Errorf("map duration = %s, want %s", step.Duration, test.wantMapDuration)
 			}
 		}
 	}
@@ -324,12 +327,7 @@ presets:
 		t.Fatalf("LoadTimelineCatalog: %v", err)
 	}
 
-	tests := []struct {
-		order           string
-		wantPanels      []display.Panel
-		wantProgressRej time.Duration
-		wantMapDuration time.Duration
-	}{
+	tests := []catalogResolveCase{
 		{
 			order:           "",
 			wantPanels:      []display.Panel{display.PanelWeather, display.PanelBusProgress, display.PanelWeather, display.PanelBusMap},
@@ -351,7 +349,7 @@ presets:
 	}
 
 	for _, test := range tests {
-		assertCatalogResolve(t, catalog, test.order, test.wantPanels, test.wantProgressRej, test.wantMapDuration)
+		assertCatalogResolve(t, catalog, test)
 	}
 }
 

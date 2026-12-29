@@ -155,11 +155,11 @@ func assertReferencingAlarms(t *testing.T, calendar Calendar, want ...string) {
 }
 
 // setEntryOK pins one entry, failing the test on error.
-func setEntryOK(t *testing.T, repo *CalendarRepository, calendarID, date, mediaID, message string) {
+func setEntryOK(t *testing.T, repo *CalendarRepository, calendarID string, entry CalendarEntry) {
 	t.Helper()
 
-	if err := repo.SetEntry(context.Background(), calendarID, date, mediaID, message); err != nil {
-		t.Fatalf("SetEntry %s: %v", date, err)
+	if err := repo.SetEntry(context.Background(), calendarID, entry.Date, entry.MediaID, entry.Message); err != nil {
+		t.Fatalf("SetEntry %s: %v", entry.Date, err)
 	}
 }
 
@@ -484,7 +484,7 @@ func TestCalendarRepositoryEntries(t *testing.T) {
 	repo := db.CalendarRepository
 
 	// Entries round-trip through the table; re-pinning replaces the row.
-	setEntryOK(t, repo, calendarID, "2026-12-25", first.ID, "Wisemen")
+	setEntryOK(t, repo, calendarID, CalendarEntry{Date: "2026-12-25", MediaID: first.ID, Message: "Wisemen"})
 
 	entries := listEntriesOK(t, repo, calendarID)
 	if len(entries) != 1 ||
@@ -494,7 +494,7 @@ func TestCalendarRepositoryEntries(t *testing.T) {
 		t.Fatalf("entries = %+v, want one pinned entry", entries)
 	}
 
-	setEntryOK(t, repo, calendarID, "2026-12-25", "", "Updated")
+	setEntryOK(t, repo, calendarID, CalendarEntry{Date: "2026-12-25", Message: "Updated"})
 
 	entries = listEntriesOK(t, repo, calendarID)
 	if len(entries) != 1 || entries[0].HasMedia || entries[0].Message != "Updated" {
@@ -554,7 +554,7 @@ func TestCalendarRepositoryDayResolution(t *testing.T) {
 
 	setAssignmentOK(t, repo, calendarID, "2026-12-01", first.ID)
 	setAssignmentOK(t, repo, calendarID, "2026-12-02", second.ID)
-	setEntryOK(t, repo, calendarID, "2026-12-25", second.ID, "Wisemen")
+	setEntryOK(t, repo, calendarID, CalendarEntry{Date: "2026-12-25", MediaID: second.ID, Message: "Wisemen"})
 
 	// Day resolution reports the pinned entry, the existing
 	// assignment, the pool, and the drawn-media used set.
