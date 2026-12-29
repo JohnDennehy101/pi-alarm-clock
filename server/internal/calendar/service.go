@@ -822,30 +822,20 @@ func (s *Service) resolve() (*resolvedCalendar, error) {
 	defer s.mu.Unlock()
 
 	info, err := os.Stat(s.configPath)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
 
-	switch {
-	case err == nil:
-		if s.config != nil && s.resolved != nil && !info.ModTime().After(s.modTime) {
+	if err == nil {
+		if s.cacheFresh(info) {
 			return s.resolved, nil
 		}
 
-		data, err := os.ReadFile(s.configPath)
-		if err != nil {
+		if err := s.loadConfig(info); err != nil {
 			return nil, err
 		}
-
-		var f file
-		if err := yaml.Unmarshal(data, &f); err != nil {
-			return nil, fmt.Errorf("parsing calendar config: %w", err)
-		}
-
-		s.config = &f
-		s.modTime = info.ModTime()
-	case os.IsNotExist(err):
-		s.config = nil
-		s.modTime = time.Time{}
-	default:
-		return nil, err
+	} else {
+		s.clearConfig()
 	}
 
 	resolved, err := buildResolvedCalendar(s.config)
@@ -856,6 +846,38 @@ func (s *Service) resolve() (*resolvedCalendar, error) {
 	s.resolved = resolved
 
 	return resolved, nil
+}
+
+// cacheFresh reports whether the resolved calendar still matches the
+// config file on disk: a config was loaded, a resolution exists, and
+// the file has not changed since.
+func (s *Service) cacheFresh(info os.FileInfo) bool {
+	return s.config != nil && s.resolved != nil && !info.ModTime().After(s.modTime)
+}
+
+// loadConfig reads and parses the config file, replacing the cached
+// config and its modification time.
+func (s *Service) loadConfig(info os.FileInfo) error {
+	data, err := os.ReadFile(s.configPath)
+	if err != nil {
+		return err
+	}
+
+	var f file
+	if err := yaml.Unmarshal(data, &f); err != nil {
+		return fmt.Errorf("parsing calendar config: %w", err)
+	}
+
+	s.config = &f
+	s.modTime = info.ModTime()
+
+	return nil
+}
+
+// clearConfig drops the cached config when the file is absent.
+func (s *Service) clearConfig() {
+	s.config = nil
+	s.modTime = time.Time{}
 }
 
 func buildResolvedCalendar(f *file) (*resolvedCalendar, error) {
