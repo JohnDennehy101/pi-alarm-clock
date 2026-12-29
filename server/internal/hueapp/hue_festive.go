@@ -9,6 +9,7 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/hue"
+	"github.com/openhue/openhue-go"
 )
 
 // Festive lighting: while the advent ceremony plays on the board, the
@@ -193,37 +194,52 @@ func (s *HueService) snapshotLights(
 	snaps := make([]festiveLightSnapshot, 0, len(lightIDs))
 
 	for _, id := range lightIDs {
-		snap := festiveLightSnapshot{id: id, brightness: 100}
-
-		light, ok := lights[id]
+		snap, ok := snapshotLight(lights, id)
 		if !ok {
 			log.Printf("Hue festive lighting: light %s not found on the bridge", id)
 
 			continue
 		}
 
-		if light.On.On {
-			snap.on = true
-		}
-
-		if light.Dimming != nil && light.Dimming.Brightness != nil {
-			snap.brightness = float64(*light.Dimming.Brightness)
-		}
-
-		if light.Color != nil && light.Color.Xy != nil {
-			xy := [2]float64{float64(light.Color.Xy.X), float64(light.Color.Xy.Y)}
-			snap.xy = &xy
-		}
-
-		if light.ColorTemperature != nil && light.ColorTemperature.Mirek != nil {
-			mirek := *light.ColorTemperature.Mirek
-			snap.mirek = &mirek
-		}
-
 		snaps = append(snaps, snap)
 	}
 
 	return snaps, nil
+}
+
+// snapshotLight captures one light's current state for the ceremony
+// restore, defaulting brightness to 100 when the bridge reports none.
+// It answers false when the light is not on the bridge.
+func snapshotLight(
+	lights map[string]openhue.LightGet,
+	id string,
+) (festiveLightSnapshot, bool) {
+	light, ok := lights[id]
+	if !ok {
+		return festiveLightSnapshot{}, false
+	}
+
+	snap := festiveLightSnapshot{id: id, brightness: 100}
+
+	if light.On.On {
+		snap.on = true
+	}
+
+	if light.Dimming != nil && light.Dimming.Brightness != nil {
+		snap.brightness = float64(*light.Dimming.Brightness)
+	}
+
+	if light.Color != nil && light.Color.Xy != nil {
+		xy := [2]float64{float64(light.Color.Xy.X), float64(light.Color.Xy.Y)}
+		snap.xy = &xy
+	}
+
+	if light.ColorTemperature != nil && light.ColorTemperature.Mirek != nil {
+		mirek := *light.ColorTemperature.Mirek
+		snap.mirek = &mirek
+	}
+
+	return snap, true
 }
 
 // restoreLights puts every snapshotted light back, on a fresh context so
