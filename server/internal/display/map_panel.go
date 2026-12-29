@@ -262,23 +262,29 @@ func (r *BoardRenderer) drawMapRoutes(
 
 		drawn[trip.ShapeID] = true
 
-		dc.SetColor(color.RGBA{R: 70, G: 78, B: 95, A: 200})
-		dc.SetLineWidth(4)
+		drawMapRoute(dc, trip, projection)
+	}
+}
 
-		first := true
-		for _, point := range trip.Polyline {
-			x, y := projection.project(point)
-			if first {
-				dc.MoveTo(x, y)
-				first = false
-				continue
-			}
+// drawMapRoute strokes one trip's polyline; the caller skips trips
+// already drawn or with fewer than two points.
+func drawMapRoute(dc *gg.Context, trip MapTrip, projection *mapProjection) {
+	dc.SetColor(color.RGBA{R: 70, G: 78, B: 95, A: 200})
+	dc.SetLineWidth(4)
 
-			dc.LineTo(x, y)
+	first := true
+	for _, point := range trip.Polyline {
+		x, y := projection.project(point)
+		if first {
+			dc.MoveTo(x, y)
+			first = false
+			continue
 		}
 
-		dc.Stroke()
+		dc.LineTo(x, y)
 	}
+
+	dc.Stroke()
 }
 
 func (r *BoardRenderer) drawMapStops(
