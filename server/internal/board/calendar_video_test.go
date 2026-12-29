@@ -453,14 +453,11 @@ func TestStoryboardFramesAdvanceClock(t *testing.T) {
 
 	slot := BoardSlot{Panel: display.PanelCalendarCountdown, Step: 0, Kind: StepKindVideo}
 
-	render, err := board.storyboardRender(context.Background(), &videoEncodePlan{
+	render := board.storyboardRender(context.Background(), &videoEncodePlan{
 		renderer:  state.renderer,
 		stepStart: start,
 		slot:      slot,
 	})
-	if err != nil {
-		t.Fatalf("storyboard render: %v", err)
-	}
 
 	// Same countdown numeral one minute apart: with the plain theme the
 	// only thing that can differ is the board clock ticking forward.
@@ -695,10 +692,7 @@ func TestPrewarmIgnoresStaleClipTmp(t *testing.T) {
 func previewTimeline(t *testing.T, board *BoardService) *Timeline {
 	t.Helper()
 
-	settings, err := board.viewSettingsForPanel(display.PanelCalendarReveal)
-	if err != nil {
-		t.Fatalf("view settings: %v", err)
-	}
+	settings := board.viewSettingsForPanel(display.PanelCalendarReveal)
 
 	return &Timeline{Steps: []TimelineStep{settings}}
 }

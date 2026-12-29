@@ -58,10 +58,7 @@ func (b *BoardService) RenderPreviewVideo(
 	panel display.Panel,
 	at time.Time,
 ) (string, error) {
-	settings, err := b.viewSettingsForPanel(panel)
-	if err != nil {
-		return "", err
-	}
+	settings := b.viewSettingsForPanel(panel)
 
 	timeline := &Timeline{Steps: []TimelineStep{settings}}
 
@@ -101,10 +98,7 @@ func (b *BoardService) StartPreviewVideoRender(
 	panel display.Panel,
 	at time.Time,
 ) (VideoClipStatus, error) {
-	settings, err := b.viewSettingsForPanel(panel)
-	if err != nil {
-		return VideoClipStatus{}, err
-	}
+	settings := b.viewSettingsForPanel(panel)
 
 	timeline := &Timeline{Steps: []TimelineStep{settings}}
 
@@ -200,10 +194,7 @@ func (b *BoardService) VideoPreviewStatus(
 	panel display.Panel,
 	at time.Time,
 ) (VideoClipStatus, error) {
-	settings, err := b.viewSettingsForPanel(panel)
-	if err != nil {
-		return VideoClipStatus{}, err
-	}
+	settings := b.viewSettingsForPanel(panel)
 
 	timeline := &Timeline{Steps: []TimelineStep{settings}}
 
@@ -292,17 +283,17 @@ func fileExists(path string) bool {
 
 // viewSettingsForPanel returns the catalog's current step settings for a
 // panel, or its defaults when no catalog is loaded.
-func (b *BoardService) viewSettingsForPanel(panel display.Panel) (TimelineStep, error) {
+func (b *BoardService) viewSettingsForPanel(panel display.Panel) TimelineStep {
 	catalog := b.snapshotCatalog()
 
 	if _, step, err := catalog.lookupViewStep(ViewName(panel.String())); err == nil {
 		step.Panel = panel
 
-		return step, nil
+		return step
 	}
 
 	step := defaultViewSettings(panel)
 	step.Panel = panel
 
-	return step, nil
+	return step
 }

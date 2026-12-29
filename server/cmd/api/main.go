@@ -175,11 +175,13 @@ func serve(ctx context.Context, app *application) error {
 		return err
 	}
 
-	return shutdownServers(apiServer, mediaServer)
+	return shutdownServers(ctx, apiServer, mediaServer)
 }
 
-func shutdownServers(servers ...*http.Server) error {
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func shutdownServers(ctx context.Context, servers ...*http.Server) error {
+	// The parent ctx is already cancelled on the shutdown path, so the
+	// grace period derives from its values but not its cancellation.
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 
 	for _, server := range servers {

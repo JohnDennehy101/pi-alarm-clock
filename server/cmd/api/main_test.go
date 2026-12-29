@@ -77,7 +77,7 @@ func TestShutdownServersGraceful(t *testing.T) {
 	defer func() { _ = listener.Close() }()
 
 	// Shutdown should complete without error.
-	if err := shutdownServers(srv); err != nil {
+	if err := shutdownServers(context.Background(), srv); err != nil {
 		t.Errorf("shutdownServers: %v", err)
 	}
 }
@@ -98,7 +98,7 @@ func TestShutdownServersMultiple(t *testing.T) {
 	}
 	defer func() { _ = l2.Close() }()
 
-	if err := shutdownServers(srv1, srv2); err != nil {
+	if err := shutdownServers(context.Background(), srv1, srv2); err != nil {
 		t.Errorf("shutdownServers: %v", err)
 	}
 }
@@ -110,8 +110,7 @@ func TestShutdownServersAlreadyClosed(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 
-	_ = ctx // shutdownServers uses its own context
-	if err := shutdownServers(srv); err != nil {
+	if err := shutdownServers(ctx, srv); err != nil {
 		// Shutting down a non-started server may return ErrServerClosed
 		// wrapped or nil depending on Go version; both are acceptable.
 		t.Logf("shutdown of non-started server returned: %v", err)

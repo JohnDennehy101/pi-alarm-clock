@@ -87,8 +87,8 @@ func (s *ChromecastService) CastBoard(
 	}
 
 	// #nosec G118 -- the board cast deliberately detaches from the
-	// request context so the display window survives the API call
-	// returning.
+	// request context's cancellation so the display window survives
+	// the API call returning.
 	go func() {
 		// A panic inside the cast client must never take down the API
 		// server; log and let the display end instead.
@@ -96,7 +96,7 @@ func (s *ChromecastService) CastBoard(
 
 		defer func() { _ = client.Close() }()
 
-		if err := s.refreshBoardCast(context.Background(), client, session); err != nil {
+		if err := s.refreshBoardCast(context.WithoutCancel(ctx), client, session); err != nil {
 			log.Printf("Chromecast: board cast refresh failed: %v", err)
 		}
 	}()

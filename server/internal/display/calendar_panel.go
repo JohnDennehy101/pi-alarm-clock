@@ -257,7 +257,6 @@ func (r *BoardRenderer) drawCalendarBackdrop(dc *gg.Context, theme *CalendarThem
 
 func (r *BoardRenderer) drawCalendar(
 	dc *gg.Context,
-	now time.Time,
 	view *CalendarView,
 ) {
 	if view == nil {
@@ -268,7 +267,7 @@ func (r *BoardRenderer) drawCalendar(
 	r.drawCalendarBackdrop(dc, theme)
 
 	if view.Scene != CalendarSceneCountdownTick {
-		r.drawCalendarScene(dc, now, view)
+		r.drawCalendarScene(dc, view)
 	} else {
 		switch {
 		case view.Countdown != nil:

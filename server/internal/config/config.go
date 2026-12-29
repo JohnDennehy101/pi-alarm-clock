@@ -58,7 +58,7 @@ func Load() (*Config, error) {
 // loadPorts reads HTTP_PORT and MEDIA_PORT, rejecting a media port that
 // collides with the HTTP port.
 func (c *Config) loadPorts() error {
-	port, err := getEnvAsInt("HTTP_PORT", 8080, 1, 65535)
+	port, err := getEnvAsInt("HTTP_PORT", 8080, 65535)
 	if err != nil {
 		return err
 	}
@@ -141,13 +141,13 @@ func serverHostnameEnv() string {
 // deprecated pre-rename spelling — so existing deployments keep working.
 func mediaPortEnv() (int, error) {
 	if os.Getenv("MEDIA_PORT") != "" {
-		return getEnvAsInt("MEDIA_PORT", 8081, 1, 65535)
+		return getEnvAsInt("MEDIA_PORT", 8081, 65535)
 	}
 
-	return getEnvAsInt("AUDIO_PORT", 8081, 1, 65535)
+	return getEnvAsInt("AUDIO_PORT", 8081, 65535)
 }
 
-func getEnvAsInt(key string, defaultVal, min, max int) (int, error) {
+func getEnvAsInt(key string, defaultVal, max int) (int, error) {
 	value := os.Getenv(key)
 	if value == "" {
 		return defaultVal, nil
@@ -158,8 +158,8 @@ func getEnvAsInt(key string, defaultVal, min, max int) (int, error) {
 		return 0, fmt.Errorf("invalid %s: %q (must be an integer)", key, value)
 	}
 
-	if parsed < min {
-		return 0, fmt.Errorf("invalid %s: %d (must be >= %d)", key, parsed, min)
+	if parsed < 1 {
+		return 0, fmt.Errorf("invalid %s: %d (must be >= 1)", key, parsed)
 	}
 
 	if parsed > max {

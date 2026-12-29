@@ -3,7 +3,6 @@ package display
 import (
 	"image/color"
 	"strconv"
-	"time"
 
 	"github.com/fogleman/gg"
 )
@@ -53,7 +52,6 @@ func calendarDoorRect(day int) (x, y, w, h float64) {
 
 func (r *BoardRenderer) drawCalendarScene(
 	dc *gg.Context,
-	now time.Time,
 	view *CalendarView,
 ) {
 	theme := view.theme()

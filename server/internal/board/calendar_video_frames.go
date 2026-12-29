@@ -18,7 +18,7 @@ import (
 func (b *BoardService) storyboardRender(
 	ctx context.Context,
 	plan *videoEncodePlan,
-) (func(FrameSpec) ([]byte, error), error) {
+) func(FrameSpec) ([]byte, error) {
 	frames := &storyboardFrames{
 		renderer:  plan.renderer,
 		panel:     plan.slot.Panel,
@@ -30,7 +30,7 @@ func (b *BoardService) storyboardRender(
 
 	return func(spec FrameSpec) ([]byte, error) {
 		return frames.render(ctx, spec)
-	}, nil
+	}
 }
 
 // storyboardDay is the day content a storyboard's frames show: the

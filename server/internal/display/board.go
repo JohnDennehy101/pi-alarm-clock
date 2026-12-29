@@ -258,7 +258,7 @@ func (r *BoardRenderer) RenderBoard(
 	case PanelBusProgress:
 		r.drawBusProgress(dc, now, view.Progress)
 	case PanelCalendarCountdown, PanelCalendarGrid, PanelCalendarReveal, PanelCalendarContent:
-		r.drawCalendar(dc, now, view.Calendar)
+		r.drawCalendar(dc, view.Calendar)
 	default:
 		r.drawWeatherBoard(ctx, dc, now)
 	}
@@ -283,11 +283,11 @@ func (r *BoardRenderer) drawWeatherBoard(
 
 	forecast, err := r.weather.Forecast(ctx)
 	if err != nil {
-		r.drawWeatherUnavailable(dc, err)
+		r.drawWeatherUnavailable(dc)
 		return
 	}
 
-	r.drawCurrent(dc, now, forecast)
+	r.drawCurrent(dc, forecast)
 	r.drawHourly(dc, now, forecast)
 }
 
@@ -392,7 +392,6 @@ func (r *BoardRenderer) drawClock(dc *gg.Context, now time.Time) {
 
 func (r *BoardRenderer) drawCurrent(
 	dc *gg.Context,
-	now time.Time,
 	forecast *weather.Forecast,
 ) {
 	current := forecast.Current
@@ -507,7 +506,6 @@ func (r *BoardRenderer) drawHourlyColumn(dc *gg.Context, hour weather.Conditions
 
 func (r *BoardRenderer) drawWeatherUnavailable(
 	dc *gg.Context,
-	err error,
 ) {
 	dc.SetFontFace(r.face(40))
 	dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})

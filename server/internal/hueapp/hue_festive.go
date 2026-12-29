@@ -127,7 +127,7 @@ func (s *HueService) RunFestiveLighting(
 	// Registered after the release so the restore runs first: the
 	// lights go back to their pre-ceremony state before a waiting ramp
 	// is allowed to write them again.
-	defer s.restoreLights(snaps)
+	defer s.restoreLights(ctx, snaps)
 
 	s.applyFestiveColour(ctx, params.LightIDs, params.Day, brightness)
 
@@ -268,13 +268,16 @@ func snapshotMirek(light openhue.LightGet) *int {
 
 // restoreLights puts every snapshotted light back, on a fresh context so
 // cancellation of the ceremony (board session end) still restores.
-func (s *HueService) restoreLights(snaps []festiveLightSnapshot) {
-	ctx, cancel := context.WithTimeout(context.Background(), festiveRestoreTimeout)
+func (s *HueService) restoreLights(ctx context.Context, snaps []festiveLightSnapshot) {
+	// The run's ctx may already be cancelled by the time this deferred
+	// restore runs, so the restore derives from its values but not its
+	// cancellation.
+	restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), festiveRestoreTimeout)
 	defer cancel()
 
 	for _, snap := range snaps {
 		if !snap.on {
-			_ = callLight(s, ctx, snap.id, false, hueBridge.SetLightPower)
+			_ = callLight(s, restoreCtx, snap.id, false, hueBridge.SetLightPower)
 
 			continue
 		}
@@ -282,7 +285,7 @@ func (s *HueService) restoreLights(snaps []festiveLightSnapshot) {
 		switch {
 		case snap.xy != nil:
 			if err := s.setLightColourXY(
-				ctx,
+				restoreCtx,
 				snap.id,
 				hue.ColourPoint{X: snap.xy[0], Y: snap.xy[1]},
 				int(snap.brightness),
@@ -292,11 +295,11 @@ func (s *HueService) restoreLights(snaps []festiveLightSnapshot) {
 
 		case snap.mirek != nil:
 			kelvin := clampKelvin(1000000 / *snap.mirek)
-			_ = callLight(s, ctx, snap.id, kelvin, hueBridge.SetLightColourTemperature)
-			_ = callLight(s, ctx, snap.id, int(snap.brightness), hueBridge.SetLightBrightness)
+			_ = callLight(s, restoreCtx, snap.id, kelvin, hueBridge.SetLightColourTemperature)
+			_ = callLight(s, restoreCtx, snap.id, int(snap.brightness), hueBridge.SetLightBrightness)
 
 		default:
-			_ = callLight(s, ctx, snap.id, int(snap.brightness), hueBridge.SetLightBrightness)
+			_ = callLight(s, restoreCtx, snap.id, int(snap.brightness), hueBridge.SetLightBrightness)
 		}
 	}
 }

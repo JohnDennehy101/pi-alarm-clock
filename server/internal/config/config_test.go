@@ -7,7 +7,7 @@ import (
 
 func TestGetEnvAsInt(t *testing.T) {
 	t.Run("unset returns default with no error", func(t *testing.T) {
-		got, err := getEnvAsInt("TEST_INT_UNSET", 42, 1, 100)
+		got, err := getEnvAsInt("TEST_INT_UNSET", 42, 100)
 		if err != nil {
 			t.Fatalf("getEnvAsInt() error = %v, want nil", err)
 		}
@@ -18,7 +18,7 @@ func TestGetEnvAsInt(t *testing.T) {
 
 	t.Run("valid value is parsed", func(t *testing.T) {
 		t.Setenv("TEST_INT_OK", "123")
-		got, err := getEnvAsInt("TEST_INT_OK", 42, 1, 1000)
+		got, err := getEnvAsInt("TEST_INT_OK", 42, 1000)
 		if err != nil {
 			t.Fatalf("getEnvAsInt() error = %v, want nil", err)
 		}
@@ -29,7 +29,7 @@ func TestGetEnvAsInt(t *testing.T) {
 
 	t.Run("out-of-range low value errors mentioning the key", func(t *testing.T) {
 		t.Setenv("TEST_INT_LOW", "0")
-		_, err := getEnvAsInt("TEST_INT_LOW", 42, 1, 100)
+		_, err := getEnvAsInt("TEST_INT_LOW", 42, 100)
 		if err == nil {
 			t.Fatal("getEnvAsInt() error = nil, want error")
 		}
@@ -40,7 +40,7 @@ func TestGetEnvAsInt(t *testing.T) {
 
 	t.Run("out-of-range high value errors mentioning the key", func(t *testing.T) {
 		t.Setenv("TEST_INT_HIGH", "101")
-		_, err := getEnvAsInt("TEST_INT_HIGH", 42, 1, 100)
+		_, err := getEnvAsInt("TEST_INT_HIGH", 42, 100)
 		if err == nil {
 			t.Fatal("getEnvAsInt() error = nil, want error")
 		}
@@ -51,7 +51,7 @@ func TestGetEnvAsInt(t *testing.T) {
 
 	t.Run("garbage value errors", func(t *testing.T) {
 		t.Setenv("TEST_INT_BAD", "not-a-number")
-		_, err := getEnvAsInt("TEST_INT_BAD", 42, 1, 100)
+		_, err := getEnvAsInt("TEST_INT_BAD", 42, 100)
 		if err == nil {
 			t.Fatal("getEnvAsInt() error = nil, want error")
 		}

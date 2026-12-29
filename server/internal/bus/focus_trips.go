@@ -20,7 +20,7 @@ func (t *Timetable) loadFocusTrips(
 		return nil
 	}
 
-	stopsByTrip, err := t.loadFocusStopTimes(reader, tripIndexes, focusStopIDs)
+	stopsByTrip, err := t.loadFocusStopTimes(reader, tripIndexes)
 	if err != nil {
 		return err
 	}
@@ -133,7 +133,6 @@ func (t *Timetable) focusTripIndexes(
 func (t *Timetable) loadFocusStopTimes(
 	reader *zip.Reader,
 	tripIndexes map[TripID]int,
-	focusStopIDs map[StopID]bool,
 ) (map[TripID][]focusTripStop, error) {
 	stopsByTrip := make(map[TripID][]focusTripStop, len(tripIndexes))
 

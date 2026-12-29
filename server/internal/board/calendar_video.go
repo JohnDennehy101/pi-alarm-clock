@@ -120,12 +120,7 @@ func (b *BoardService) executeVideoEncode(
 		return "", err
 	}
 
-	render, renderErr := b.storyboardRender(ctx, plan)
-	if renderErr != nil {
-		done(true)
-
-		return "", renderErr
-	}
+	render := b.storyboardRender(ctx, plan)
 
 	encodeStart := time.Now()
 

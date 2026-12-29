@@ -31,12 +31,12 @@ func startKasaPlug(t *testing.T, sysinfo map[string]any) *sim.Kasa {
 }
 
 // plugSysinfo is a plug that starts off, as a real plug does.
-func plugSysinfo(deviceID, alias, mac string) map[string]any {
+func plugSysinfo(alias string) map[string]any {
 	return map[string]any{
-		"deviceId":    deviceID,
+		"deviceId":    "8006A1BCE4F0",
 		"alias":       alias,
 		"model":       "HS110(EU)",
-		"mac":         mac,
+		"mac":         "C6-52-A1-00-00-01",
 		"mic_type":    "IOT.SMARTPLUGSWITCH",
 		"relay_state": 0.0,
 	}
@@ -51,7 +51,7 @@ func testClient(discoveryTarget string) *Client {
 
 func TestDiscoverReadsIdentityAndRelayFromAnswer(t *testing.T) {
 	device := startKasaPlug(t,
-		plugSysinfo("8006A1BCE4F0", "Office Lamp", "C6-52-A1-00-00-01"))
+		plugSysinfo("Office Lamp"))
 	defer device.Close()
 
 	// The sim listens on an ephemeral loopback port; point the
@@ -104,7 +104,7 @@ func TestDiscoverSortsByDeviceID(t *testing.T) {
 
 func TestDiscoverDeduplicatesByDeviceID(t *testing.T) {
 	device := startKasaPlug(t,
-		plugSysinfo("8006A1BCE4F0", "Office Lamp", "C6-52-A1-00-00-01"))
+		plugSysinfo("Office Lamp"))
 	defer device.Close()
 
 	// Discovery probes more than once inside its window; the
@@ -129,7 +129,7 @@ func TestDiscoverDeduplicatesByDeviceID(t *testing.T) {
 
 func TestSetRelayStateOnThenOff(t *testing.T) {
 	device := startKasaPlug(t,
-		plugSysinfo("8006A1BCE4F0", "Office Lamp", "C6-52-A1-00-00-01"))
+		plugSysinfo("Office Lamp"))
 	defer device.Close()
 
 	ctx := context.Background()
@@ -202,7 +202,7 @@ func TestIsKasaPlugSkipsBulbs(t *testing.T) {
 		sysinfo map[string]any
 		want    bool
 	}{
-		{"plug", plugSysinfo("8006A1BCE4F0", "A", "C6-52-A1-00-00-01"), true},
+		{"plug", plugSysinfo("A"), true},
 		{"no mic_type", map[string]any{"deviceId": "8006A1BCE4F0"}, true},
 		{"bulb", map[string]any{"mic_type": "IOT.SMARTBULB"}, false},
 		{"light strip", map[string]any{"mic_type": "IOT.SMARTLIGHTSTRIP"}, false},
