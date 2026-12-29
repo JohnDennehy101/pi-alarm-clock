@@ -367,9 +367,17 @@ func (s *ChromecastService) CastBoard(
 
 	start := boardSessionStart(params.SessionStart)
 
+	session := boardCastSession{
+		deviceID:      params.DeviceID,
+		start:         start,
+		windowMinutes: windowMinutes,
+		stopNumber:    params.StopNumber,
+		timeline:      timeline,
+	}
+
 	// A manual cast has no alarm context, so it addresses no calendar
 	// and the calendar panels render their no-content state.
-	firstURL, err := s.boardURL(ctx, start, start, params.StopNumber, timeline, "")
+	firstURL, err := s.boardURL(ctx, session, start)
 	if err != nil {
 		return err
 	}
@@ -377,14 +385,6 @@ func (s *ChromecastService) CastBoard(
 	client, err := s.connectBoardRetry(ctx, params.DeviceID, firstURL)
 	if err != nil {
 		return err
-	}
-
-	session := boardCastSession{
-		deviceID:      params.DeviceID,
-		start:         start,
-		windowMinutes: windowMinutes,
-		stopNumber:    params.StopNumber,
-		timeline:      timeline,
 	}
 
 	s.playInitialBoardVideo(ctx, client, session)
@@ -448,7 +448,16 @@ func (s *ChromecastService) RunBoardCast(
 
 	start := boardSessionStart(params.SessionStart)
 
-	firstURL, err := s.boardURL(ctx, start, start, params.StopNumber, timeline, params.CalendarID)
+	session := boardCastSession{
+		deviceID:      params.DeviceID,
+		start:         start,
+		windowMinutes: windowMinutes,
+		stopNumber:    params.StopNumber,
+		timeline:      timeline,
+		calendarID:    params.CalendarID,
+	}
+
+	firstURL, err := s.boardURL(ctx, session, start)
 	if err != nil {
 		return err
 	}
@@ -459,15 +468,6 @@ func (s *ChromecastService) RunBoardCast(
 	}
 
 	defer client.Close()
-
-	session := boardCastSession{
-		deviceID:      params.DeviceID,
-		start:         start,
-		windowMinutes: windowMinutes,
-		stopNumber:    params.StopNumber,
-		timeline:      timeline,
-		calendarID:    params.CalendarID,
-	}
 
 	s.playInitialBoardVideo(ctx, client, session)
 
@@ -628,7 +628,7 @@ func (s *ChromecastService) refreshBoundary(
 		return client
 	}
 
-	imageURL, err := s.boardURL(ctx, session.start, now, session.stopNumber, session.timeline, session.calendarID)
+	imageURL, err := s.boardURL(ctx, session, now)
 	if err != nil {
 		log.Printf("Chromecast: rendering board failed: %v", err)
 		return client
@@ -869,15 +869,14 @@ func isCalendarPanel(panel display.Panel) bool {
 
 func (s *ChromecastService) boardURL(
 	ctx context.Context,
-	sessionStart time.Time,
+	session boardCastSession,
 	renderTime time.Time,
-	stopNumber string,
-	timeline *board.Timeline,
-	calendarID string,
 ) (string, error) {
-	if timeline == nil {
+	if session.timeline == nil {
 		return "", fmt.Errorf("board timeline is not configured")
 	}
+
+	stopNumber := session.stopNumber
 
 	s.mu.Lock()
 	provider := s.boardProvider
@@ -891,10 +890,10 @@ func (s *ChromecastService) boardURL(
 	}
 
 	return provider.BoardURLForTimeline(ctx, board.BoardRenderRequest{
-		SessionStart: sessionStart,
+		SessionStart: session.start,
 		RenderTime:   renderTime,
-		Timeline:     timeline,
-		CalendarID:   calendar.CalendarID(calendarID),
+		Timeline:     session.timeline,
+		CalendarID:   calendar.CalendarID(session.calendarID),
 	}, stopNumber)
 }
 
