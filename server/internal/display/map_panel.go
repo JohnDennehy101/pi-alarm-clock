@@ -72,18 +72,22 @@ const (
 	minutesLabelOffset = 18.0
 )
 
+// mapViewport is the pixel dimensions of the map panel.
+type mapViewport struct {
+	width, height float64
+}
+
 func newMapProjection(
 	center MapPoint,
 	points []MapPoint,
-	width float64,
-	height float64,
+	viewport mapViewport,
 ) *mapProjection {
 	zoom := 15.0
 	if len(points) > 0 {
 		for candidate := mapMaxZoom; candidate >= mapMinZoom; candidate -= mapZoomStep {
 			zoom = candidate
 
-			if fitsMapPoints(center, points, candidate, width, height) {
+			if fitsMapPoints(center, points, candidate, viewport) {
 				break
 			}
 		}
@@ -117,15 +121,14 @@ func fitsMapPoints(
 	center MapPoint,
 	points []MapPoint,
 	zoom float64,
-	width float64,
-	height float64,
+	viewport mapViewport,
 ) bool {
 	world := worldPixelsAt(zoom)
 
 	cx, cy := mercatorAt(center.Lat, center.Lon, world)
 
-	maxDX := math.Min(width/2-70, 460)
-	maxDY := height/2 - 70
+	maxDX := math.Min(viewport.width/2-70, 460)
+	maxDY := viewport.height/2 - 70
 
 	for _, point := range points {
 		px, py := mercatorAt(point.Lat, point.Lon, world)
@@ -175,8 +178,7 @@ func (r *BoardRenderer) drawBusMap(
 	projection := newMapProjection(
 		board.StopPosition,
 		points,
-		BoardWidth,
-		BoardHeight,
+		mapViewport{width: BoardWidth, height: BoardHeight},
 	)
 
 	if !r.drawBasemap(ctx, dc, board, projection) {
