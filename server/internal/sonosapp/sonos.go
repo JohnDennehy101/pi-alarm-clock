@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/files"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonos"
 )
@@ -595,46 +596,28 @@ func (s *SonosService) SetTargetVolume(
 	}
 }
 
+// gradualVolumeSteps is the number of writes a gradual volume ramp
+// makes between its start and target volumes.
+const gradualVolumeSteps = 10
+
 func (s *SonosService) RunGradualVolume(
 	ctx context.Context,
-	target alarm.SonosTarget,
-	startVolume int,
-	targetVolume int,
-	duration time.Duration,
+	params alarmapp.GradualVolumeParams,
 ) error {
-	if startVolume < 0 || startVolume > 100 {
-		return fmt.Errorf("start volume must be between 0 and 100")
+	stepDelay, err := validateGradualVolume(params)
+	if err != nil {
+		return err
 	}
 
-	if targetVolume < 0 || targetVolume > 100 {
-		return fmt.Errorf("volume must be between 0 and 100")
-	}
-
-	if duration <= 0 {
-		return fmt.Errorf("volume duration must be greater than zero")
-	}
-
-	const steps = 10
-
-	stepDelay := duration / steps
-	if stepDelay <= 0 {
-		return fmt.Errorf("volume duration is too short")
-	}
-
-	for step := 1; step <= steps; step++ {
-		timer := time.NewTimer(stepDelay)
-
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-
-		case <-timer.C:
+	for step := 1; step <= gradualVolumeSteps; step++ {
+		if err := waitVolumeStep(ctx, stepDelay); err != nil {
+			return err
 		}
 
-		volume := startVolume + (targetVolume-startVolume)*step/steps
+		volume := params.StartVolume +
+			(params.TargetVolume-params.StartVolume)*step/gradualVolumeSteps
 
-		if err := s.SetTargetVolume(ctx, target, volume); err != nil {
+		if err := s.SetTargetVolume(ctx, params.Target, volume); err != nil {
 			return fmt.Errorf(
 				"setting Sonos volume to %d%%: %w",
 				volume,
@@ -644,6 +627,45 @@ func (s *SonosService) RunGradualVolume(
 	}
 
 	return nil
+}
+
+// validateGradualVolume checks the ramp's volumes and duration and
+// answers the delay between steps.
+func validateGradualVolume(
+	params alarmapp.GradualVolumeParams,
+) (time.Duration, error) {
+	if params.StartVolume < 0 || params.StartVolume > 100 {
+		return 0, fmt.Errorf("start volume must be between 0 and 100")
+	}
+
+	if params.TargetVolume < 0 || params.TargetVolume > 100 {
+		return 0, fmt.Errorf("volume must be between 0 and 100")
+	}
+
+	if params.Duration <= 0 {
+		return 0, fmt.Errorf("volume duration must be greater than zero")
+	}
+
+	stepDelay := params.Duration / gradualVolumeSteps
+	if stepDelay <= 0 {
+		return 0, fmt.Errorf("volume duration is too short")
+	}
+
+	return stepDelay, nil
+}
+
+// waitVolumeStep pauses between ramp steps, answering the context's
+// error when the ramp is cancelled mid-wait.
+func waitVolumeStep(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func (s *SonosService) speakerClient(

@@ -200,10 +200,12 @@ func (e *Executor) startGradualVolume(
 
 		if err := e.sonos.RunGradualVolume(
 			ctx,
-			a.Sonos.Target,
-			a.Sonos.StartVolume,
-			a.Sonos.Volume,
-			duration,
+			GradualVolumeParams{
+				Target:       a.Sonos.Target,
+				StartVolume:  a.Sonos.StartVolume,
+				TargetVolume: a.Sonos.Volume,
+				Duration:     duration,
+			},
 		); err != nil {
 			log.Printf(
 				"alarm %s: gradual Sonos volume failed: %v",

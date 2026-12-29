@@ -48,6 +48,17 @@ type CalendarStore interface {
 }
 
 // SonosPlayer is the consumer-owned port for Sonos playback control during
+// GradualVolumeParams carries one gradual volume ramp request: the
+// target to write, the start and target volumes, and the ramp
+// duration. It groups the ramp's values so the run takes one struct
+// instead of a long argument list.
+type GradualVolumeParams struct {
+	Target       alarm.SonosTarget
+	StartVolume  int
+	TargetVolume int
+	Duration     time.Duration
+}
+
 // alarm firing.
 type SonosPlayer interface {
 	SetTargetVolume(ctx context.Context, target alarm.SonosTarget, volume int) error
@@ -55,7 +66,7 @@ type SonosPlayer interface {
 	PlaySpeakerURI(ctx context.Context, speakerID, uri, metadata string) error
 	PlayGroupRadioStation(ctx context.Context, groupID, name string) error
 	PlayGroupURI(ctx context.Context, groupID, uri, metadata string) error
-	RunGradualVolume(ctx context.Context, target alarm.SonosTarget, startVolume, targetVolume int, duration time.Duration) error
+	RunGradualVolume(ctx context.Context, params GradualVolumeParams) error
 }
 
 // HueLighting is the consumer-owned port for Hue wake-up lighting during
