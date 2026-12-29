@@ -464,13 +464,20 @@ func (s *Service) DayView(calendarID CalendarID, date CalendarDate) (*DayResult,
 
 	result := dayResultFor(cal, date, resolution)
 
-	if dateInRange(cal, date) && result.Entry == nil && result.Assignment == nil {
+	if needsWouldDraw(cal, date, result) {
 		if err := s.addWouldDraw(result, cal.ID, date); err != nil {
 			return nil, err
 		}
 	}
 
 	return result, nil
+}
+
+// needsWouldDraw reports whether the day reports the pool draw's
+// would-pick: the date falls inside the calendar's range and carries
+// neither a pinned entry nor a recorded assignment.
+func needsWouldDraw(cal Calendar, date CalendarDate, result *DayResult) bool {
+	return dateInRange(cal, date) && result.Entry == nil && result.Assignment == nil
 }
 
 // dayResultFor builds the day's result from the loaded calendar and
