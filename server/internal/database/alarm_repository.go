@@ -438,6 +438,9 @@ func (r *AlarmRepository) Create(
 		return err
 	}
 
+	// #nosec G201 -- the column and placeholder lists derive from
+	// alarmRow's struct tags at package init; every value is a bound
+	// parameter, so no request input reaches the query text.
 	query := fmt.Sprintf(
 		"INSERT INTO alarms (%s) VALUES (%s)",
 		alarmColumns,
@@ -479,6 +482,8 @@ func (r *AlarmRepository) Get(
 func (r *AlarmRepository) List(
 	ctx context.Context,
 ) ([]alarm.Alarm, error) {
+	// #nosec G202 -- alarmColumns derives from alarmRow's struct tags at
+	// package init; no request input is concatenated into the query.
 	query := "SELECT " + alarmColumns + " FROM alarms ORDER BY time ASC"
 
 	rows, err := r.db.QueryContext(ctx, query)
@@ -521,6 +526,9 @@ func (r *AlarmRepository) Update(
 		return err
 	}
 
+	// #nosec G201 -- updateAssignments derives from alarmRow's struct
+	// tags at package init; every value, including the WHERE id, is a
+	// bound parameter.
 	query := fmt.Sprintf(
 		"UPDATE alarms SET %s WHERE id = ?",
 		updateAssignments,
