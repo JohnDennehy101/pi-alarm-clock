@@ -19,7 +19,7 @@ func NextOccurrence(
 		return time.Time{}, false
 	}
 
-	hour, minute, ok := parseClockTime(a.Time)
+	clock, ok := parseClockTime(a.Time)
 	if !ok {
 		return time.Time{}, false
 	}
@@ -27,56 +27,65 @@ func NextOccurrence(
 	now = now.In(location)
 
 	if a.Date != nil {
-		return nextDateOccurrence(*a.Date, hour, minute, now, location)
+		return nextDateOccurrence(*a.Date, clock, now, location)
 	}
 
-	return nextWeeklyOccurrence(a.Days, hour, minute, now, location)
+	return nextWeeklyOccurrence(a.Days, clock, now, location)
+}
+
+// clockTime is a parsed time-of-day on a 24-hour clock face. It
+// groups the hour and minute so occurrence helpers take one value
+// instead of a long argument list.
+type clockTime struct {
+	hour, minute int
 }
 
 // parseClockTime parses an alarm's "HH:MM" time-of-day, answering
 // false when it is malformed or outside a 24-hour clock face.
-func parseClockTime(value string) (int, int, bool) {
+func parseClockTime(value string) (clockTime, bool) {
 	parts := strings.Split(value, ":")
 	if len(parts) != 2 {
-		return 0, 0, false
+		return clockTime{}, false
 	}
 
 	hour, err := strconv.Atoi(parts[0])
 	if err != nil {
-		return 0, 0, false
+		return clockTime{}, false
 	}
 
 	minute, err := strconv.Atoi(parts[1])
 	if err != nil {
-		return 0, 0, false
+		return clockTime{}, false
 	}
 
-	if !validClockTime(hour, minute) {
-		return 0, 0, false
+	clock := clockTime{hour: hour, minute: minute}
+	if !validClockTime(clock) {
+		return clockTime{}, false
 	}
 
-	return hour, minute, true
+	return clock, true
 }
 
-// validClockTime reports whether hour and minute fall inside a
+// validClockTime reports whether the clock time falls inside a
 // 24-hour clock face.
-func validClockTime(hour, minute int) bool {
-	return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59
+func validClockTime(clock clockTime) bool {
+	return clock.hour >= 0 && clock.hour <= 23 &&
+		clock.minute >= 0 && clock.minute <= 59
 }
 
 // occurrenceAt builds the moment an alarm fires on a given date at
 // the parsed clock time.
 func occurrenceAt(
 	date time.Time,
-	hour, minute int,
+	clock clockTime,
 	location *time.Location,
 ) time.Time {
 	return time.Date(
 		date.Year(),
 		date.Month(),
 		date.Day(),
-		hour,
-		minute,
+		clock.hour,
+		clock.minute,
 		0,
 		0,
 		location,
@@ -87,11 +96,11 @@ func occurrenceAt(
 // date, or false when that moment has already passed.
 func nextDateOccurrence(
 	date time.Time,
-	hour, minute int,
+	clock clockTime,
 	now time.Time,
 	location *time.Location,
 ) (time.Time, bool) {
-	occurrence := occurrenceAt(date, hour, minute, location)
+	occurrence := occurrenceAt(date, clock, location)
 	if occurrence.Before(now) {
 		return time.Time{}, false
 	}
@@ -103,7 +112,7 @@ func nextDateOccurrence(
 // weekday whose occurrence has not yet passed.
 func nextWeeklyOccurrence(
 	days []alarm.Weekday,
-	hour, minute int,
+	clock clockTime,
 	now time.Time,
 	location *time.Location,
 ) (time.Time, bool) {
@@ -114,7 +123,7 @@ func nextWeeklyOccurrence(
 	}
 
 	for offset := 0; offset <= 7; offset++ {
-		occurrence := occurrenceAt(now.AddDate(0, 0, offset), hour, minute, location)
+		occurrence := occurrenceAt(now.AddDate(0, 0, offset), clock, location)
 
 		weekday := strings.ToLower(occurrence.Weekday().String())
 		if !weekdays[weekday] {
