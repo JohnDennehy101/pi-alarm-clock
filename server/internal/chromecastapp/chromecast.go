@@ -902,26 +902,16 @@ func (s *ChromecastService) connectBoardRetry(
 	deviceID string,
 	imageURL string,
 ) (boardSessionClient, error) {
-	var err error
-
-	for attempt := 1; attempt <= loadRetries; attempt++ {
+	for attempt := 1; ; attempt++ {
 		client, attemptErr := s.connectBoardLoad(ctx, deviceID, imageURL)
 		if attemptErr == nil {
 			return client, nil
 		}
 
-		err = attemptErr
-
-		if stop, stopErr := s.handleFailedAttempt(ctx, attempt, client, attemptErr); stop {
-			if stopErr != nil {
-				return nil, stopErr
-			}
-
-			break
+		if err := handleFailedAttempt(ctx, attempt, client, attemptErr); err != nil {
+			return nil, err
 		}
 	}
-
-	return nil, err
 }
 
 // connectBoardLoad makes one connect-and-load attempt: dial the device,
@@ -946,21 +936,22 @@ func (s *ChromecastService) connectBoardLoad(
 }
 
 // handleFailedAttempt tidies up one failed attempt — closing a half-open
-// client, logging the failure, and waiting out the retry backoff — and
-// reports whether to stop retrying, with the error to return when the
-// stop comes from context cancellation.
-func (s *ChromecastService) handleFailedAttempt(
+// client, logging the failure, and waiting out the retry backoff. It
+// returns nil to retry, the attempt's error once the retries are
+// exhausted, or the context's error when cancellation cuts the backoff
+// short.
+func handleFailedAttempt(
 	ctx context.Context,
 	attempt int,
 	client boardSessionClient,
 	attemptErr error,
-) (bool, error) {
+) error {
 	if client != nil {
 		client.Close()
 	}
 
-	if attempt == loadRetries {
-		return true, nil
+	if attempt >= loadRetries {
+		return attemptErr
 	}
 
 	if client != nil {
@@ -984,10 +975,10 @@ func (s *ChromecastService) handleFailedAttempt(
 
 	select {
 	case <-ctx.Done():
-		return true, ctx.Err()
+		return ctx.Err()
 
 	case <-time.After(loadRetryDelay):
-		return false, nil
+		return nil
 	}
 }
 
