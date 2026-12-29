@@ -323,22 +323,54 @@ func rowToAlarm(row *alarmRow) (*alarm.Alarm, error) {
 		},
 	}
 
-	if err := json.Unmarshal([]byte(row.Days), &a.Days); err != nil {
-		return nil, fmt.Errorf("decoding alarm days: %w", err)
+	if err := decodeAlarmJSON(row, a); err != nil {
+		return nil, err
 	}
 
-	if err := json.Unmarshal([]byte(row.HueLightIDs), &a.Hue.LightIDs); err != nil {
-		return nil, fmt.Errorf("decoding Hue light IDs: %w", err)
+	if err := extractNullableFields(row, a); err != nil {
+		return nil, err
 	}
 
-	if err := json.Unmarshal([]byte(row.KasaPlugIDs), &a.Kasa.PlugIDs); err != nil {
-		return nil, fmt.Errorf("decoding Kasa plug IDs: %w", err)
+	if err := parseAlarmTimestamps(row, a); err != nil {
+		return nil, err
 	}
 
+	return a, nil
+}
+
+// decodeAlarmJSON decodes the row's JSON columns into the domain alarm,
+// in row order: days, Hue light IDs, Kasa plug IDs.
+func decodeAlarmJSON(row *alarmRow, a *alarm.Alarm) error {
+	if err := unmarshalJSON(row.Days, &a.Days, "alarm days"); err != nil {
+		return err
+	}
+
+	if err := unmarshalJSON(row.HueLightIDs, &a.Hue.LightIDs, "Hue light IDs"); err != nil {
+		return err
+	}
+
+	if err := unmarshalJSON(row.KasaPlugIDs, &a.Kasa.PlugIDs, "Kasa plug IDs"); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func unmarshalJSON(data string, dest any, what string) error {
+	if err := json.Unmarshal([]byte(data), dest); err != nil {
+		return fmt.Errorf("decoding %s: %w", what, err)
+	}
+
+	return nil
+}
+
+// extractNullableFields fills the domain alarm's optional fields from
+// the row's nullable columns: invalid columns leave the zero value.
+func extractNullableFields(row *alarmRow, a *alarm.Alarm) error {
 	if row.Date.Valid {
 		parsed, err := time.Parse("2006-01-02", row.Date.String)
 		if err != nil {
-			return nil, fmt.Errorf("parsing alarm date: %w", err)
+			return fmt.Errorf("parsing alarm date: %w", err)
 		}
 		a.Date = &parsed
 	}
@@ -360,19 +392,34 @@ func rowToAlarm(row *alarmRow) (*alarm.Alarm, error) {
 		a.Chromecast.CalendarID = row.ChromecastCalendarID.String
 	}
 
-	createdAt, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
+	return nil
+}
+
+// parseAlarmTimestamps parses the row's RFC3339Nano timestamps into the
+// domain alarm.
+func parseAlarmTimestamps(row *alarmRow, a *alarm.Alarm) error {
+	createdAt, err := parseTimestamp(row.CreatedAt, "creation time")
 	if err != nil {
-		return nil, fmt.Errorf("parsing creation time: %w", err)
+		return err
 	}
 	a.CreatedAt = createdAt
 
-	updatedAt, err := time.Parse(time.RFC3339Nano, row.UpdatedAt)
+	updatedAt, err := parseTimestamp(row.UpdatedAt, "update time")
 	if err != nil {
-		return nil, fmt.Errorf("parsing update time: %w", err)
+		return err
 	}
 	a.UpdatedAt = updatedAt
 
-	return a, nil
+	return nil
+}
+
+func parseTimestamp(value, what string) (time.Time, error) {
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parsing %s: %w", what, err)
+	}
+
+	return parsed, nil
 }
 
 func (r *AlarmRepository) Create(
