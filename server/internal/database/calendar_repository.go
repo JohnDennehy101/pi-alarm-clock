@@ -361,30 +361,21 @@ func (r *CalendarRepository) ListEntries(calendarID string) ([]CalendarEntry, er
 // SetEntry pins (or re-pins) the entry for a date. An empty mediaID
 // stores the entry with no media link.
 func (r *CalendarRepository) SetEntry(calendarID, date, mediaID, message string) error {
-	if err := r.ensureExists(calendarID); err != nil {
+	return r.setCalendarContent(calendarID, date, "entry", func(normalized string) error {
+		var media any
+		if mediaID != "" {
+			media = mediaID
+		}
+
+		_, err := r.db.Exec(
+			`INSERT INTO calendar_entries (calendar_id, date, media_id, message)
+			 VALUES (?, ?, ?, ?)
+			 ON CONFLICT(calendar_id, date) DO UPDATE SET media_id = excluded.media_id, message = excluded.message`,
+			calendarID, normalized, media, message,
+		)
+
 		return err
-	}
-
-	date, err := normalizeCalendarDate("date", date)
-	if err != nil {
-		return err
-	}
-
-	var media any
-	if mediaID != "" {
-		media = mediaID
-	}
-
-	if _, err := r.db.Exec(
-		`INSERT INTO calendar_entries (calendar_id, date, media_id, message)
-		 VALUES (?, ?, ?, ?)
-		 ON CONFLICT(calendar_id, date) DO UPDATE SET media_id = excluded.media_id, message = excluded.message`,
-		calendarID, date, media, message,
-	); err != nil {
-		return calendarWriteError(err, fmt.Sprintf("setting calendar entry %s", date))
-	}
-
-	return nil
+	})
 }
 
 // DeleteEntry unpins the entry for a date.
@@ -450,22 +441,37 @@ func (r *CalendarRepository) ListAssignments(calendarID string) ([]CalendarAssig
 
 // SetAssignment records (or replaces) the assignment for a date.
 func (r *CalendarRepository) SetAssignment(calendarID, date, mediaID string) error {
+	return r.setCalendarContent(calendarID, date, "assignment", func(normalized string) error {
+		_, err := r.db.Exec(
+			`INSERT INTO calendar_assignments (calendar_id, date, media_id)
+			 VALUES (?, ?, ?)
+			 ON CONFLICT(calendar_id, date) DO UPDATE SET media_id = excluded.media_id`,
+			calendarID, normalized, mediaID,
+		)
+
+		return err
+	})
+}
+
+// setCalendarContent runs one dated content write — an entry or an
+// assignment upsert — after verifying the calendar exists and
+// normalizing the date. The write closure receives the normalized date;
+// a failure maps through calendarWriteError naming the content kind.
+func (r *CalendarRepository) setCalendarContent(
+	calendarID, date, kind string,
+	write func(normalizedDate string) error,
+) error {
 	if err := r.ensureExists(calendarID); err != nil {
 		return err
 	}
 
-	date, err := normalizeCalendarDate("date", date)
+	normalized, err := normalizeCalendarDate("date", date)
 	if err != nil {
 		return err
 	}
 
-	if _, err := r.db.Exec(
-		`INSERT INTO calendar_assignments (calendar_id, date, media_id)
-		 VALUES (?, ?, ?)
-		 ON CONFLICT(calendar_id, date) DO UPDATE SET media_id = excluded.media_id`,
-		calendarID, date, mediaID,
-	); err != nil {
-		return calendarWriteError(err, fmt.Sprintf("setting calendar assignment %s", date))
+	if err := write(normalized); err != nil {
+		return calendarWriteError(err, fmt.Sprintf("setting calendar %s %s", kind, normalized))
 	}
 
 	return nil
