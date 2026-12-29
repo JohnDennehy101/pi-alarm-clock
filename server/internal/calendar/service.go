@@ -436,11 +436,19 @@ func (s *Service) DayContentTransient(
 // entry or assignment, or the pool is exhausted.
 func (s *Service) WouldDraw(calendarID CalendarID, date CalendarDate) (MediaID, error) {
 	_, choice, err := s.resolveDay(calendarID, date)
-	if err != nil || choice == nil || !choice.drawn {
+	if !drawnChoice(choice, err) {
 		return "", err
 	}
 
 	return choice.mediaID, nil
+}
+
+// drawnChoice reports whether the day's resolution produced a
+// pool-drawn choice worth answering: no error, a choice exists, and
+// the choice came from the draw rather than a pinned entry or a
+// recorded assignment.
+func drawnChoice(choice *dayChoice, err error) bool {
+	return err == nil && choice != nil && choice.drawn
 }
 
 // DayView resolves the addressed calendar's content for one date: the
