@@ -114,48 +114,76 @@ func parseDevice(
 	ctx context.Context,
 	device goupnp.MaybeRootDevice,
 ) (Speaker, bool) {
-	if device.Err != nil {
-		return Speaker{}, false
-	}
-	if device.Root == nil ||
-		device.Location == nil {
+	udn, ok := deviceUDN(device)
+	if !ok {
 		return Speaker{}, false
 	}
 
 	upnpDevice := device.Root.Device
 
-	if upnpDevice.UDN == "" {
+	ipStr, ok := resolveHostIP(ctx, device.Location.Hostname())
+	if !ok {
 		return Speaker{}, false
 	}
 
-	host := device.Location.Hostname()
-	ip := net.ParseIP(host)
-
-	if ip == nil {
-		resolved, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-		if err != nil || len(resolved) == 0 {
-			return Speaker{}, false
-		}
-
-		ip = resolved[0].IP
-	}
-
-	ipStr := ip.String()
-
-	roomName, err := getSonosRoomName(ctx, ipStr)
-	if err != nil || roomName == "" {
-		roomName = upnpDevice.FriendlyName
-	}
-
 	return Speaker{
-		ID:               upnpDevice.UDN,
-		Name:             roomName,
+		ID:               udn,
+		Name:             sonosRoomName(ctx, ipStr, upnpDevice.FriendlyName),
 		IP:               ipStr,
 		Manufacturer:     upnpDevice.Manufacturer,
 		ModelName:        upnpDevice.ModelName,
 		ModelNumber:      upnpDevice.ModelNumber,
 		ModelDescription: upnpDevice.ModelDescription,
 	}, true
+}
+
+// deviceUDN answers the device's UDN when the discovery answer is
+// usable, or false when it errored, lacks a root device or location,
+// or carries no UDN.
+func deviceUDN(device goupnp.MaybeRootDevice) (string, bool) {
+	if device.Err != nil {
+		return "", false
+	}
+
+	if device.Root == nil || device.Location == nil {
+		return "", false
+	}
+
+	udn := device.Root.Device.UDN
+	if udn == "" {
+		return "", false
+	}
+
+	return udn, true
+}
+
+// resolveHostIP answers the host's IP as a string, resolving via DNS
+// when the host is not already a literal IP. It answers false when
+// the host cannot be resolved.
+func resolveHostIP(ctx context.Context, host string) (string, bool) {
+	ip := net.ParseIP(host)
+	if ip == nil {
+		resolved, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+		if err != nil || len(resolved) == 0 {
+			return "", false
+		}
+
+		ip = resolved[0].IP
+	}
+
+	return ip.String(), true
+}
+
+// sonosRoomName answers the speaker's zone name, falling back to the
+// UPnP friendly name when the zone attributes call fails or returns
+// an empty name.
+func sonosRoomName(ctx context.Context, ip, friendlyName string) string {
+	roomName, err := getSonosRoomName(ctx, ip)
+	if err != nil || roomName == "" {
+		return friendlyName
+	}
+
+	return roomName
 }
 
 func NewClient(ctx context.Context, speakerIP string) (*Client, error) {
