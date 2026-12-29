@@ -410,40 +410,51 @@ func placeMapBusBadge(
 	var chosenRect mapRect
 
 	for attempt := 0; attempt < badgeMaxAttempts; attempt++ {
-		offset := 0.0
-		if attempt > 0 {
-			offset = float64((attempt+1)/2) * badgeHStep
-			if attempt%2 == 0 {
-				offset = -offset
-			}
-		}
+		candidate := badgeRectAt(x, y, badgeWidth, badgeOffset(attempt))
+		chosenRect = candidate
 
-		candidate := mapRect{
-			x0: x - badgeWidth/2,
-			y0: y + offset - badgeHeight/2 - badgeStandoff,
-			x1: x + badgeWidth/2,
-			y1: y + offset + badgeHeight/2 - badgeStandoff,
-		}
-
-		free := true
-		for _, taken := range placed {
-			if candidate.overlaps(taken) {
-				free = false
-				break
-			}
-		}
-
-		if free {
-			chosenRect = candidate
+		if rectFree(candidate, placed) {
 			break
-		}
-
-		if attempt == badgeMaxAttempts-1 {
-			chosenRect = candidate
 		}
 	}
 
 	return chosenRect
+}
+
+// badgeOffset returns the vertical offset for a placement attempt:
+// zero for the first, then alternating above and below in growing steps.
+func badgeOffset(attempt int) float64 {
+	if attempt == 0 {
+		return 0
+	}
+
+	offset := float64((attempt+1)/2) * badgeHStep
+	if attempt%2 == 0 {
+		offset = -offset
+	}
+
+	return offset
+}
+
+// badgeRectAt builds the badge rect at a vertical offset.
+func badgeRectAt(x, y, badgeWidth, offset float64) mapRect {
+	return mapRect{
+		x0: x - badgeWidth/2,
+		y0: y + offset - badgeHeight/2 - badgeStandoff,
+		x1: x + badgeWidth/2,
+		y1: y + offset + badgeHeight/2 - badgeStandoff,
+	}
+}
+
+// rectFree reports whether candidate overlaps none of the placed rects.
+func rectFree(candidate mapRect, placed []mapRect) bool {
+	for _, taken := range placed {
+		if candidate.overlaps(taken) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // drawMapBusBadge draws the leader line, badge background, and route text
