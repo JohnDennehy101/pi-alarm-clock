@@ -13,23 +13,25 @@ func testLocation() *time.Location {
 	return time.FixedZone("TEST", 0)
 }
 
-func TestNextOccurrence(t *testing.T) {
-	loc := testLocation()
+// nextOccurrenceCase is one NextOccurrence scenario: the alarm and
+// reference moment in, the expected occurrence out.
+type nextOccurrenceCase struct {
+	name     string
+	alarm    alarm.Alarm
+	now      time.Time
+	wantTime time.Time
+	wantOK   bool
+}
 
-	// Reference times in UTC (the TEST zone has zero offset, so they match).
+// nextOccurrenceRefusedCases answers the scenarios where no occurrence
+// is ever returned: disabled alarms, malformed times, dates already
+// past, and alarms with no matching days. Reference times are UTC (the
+// TEST zone has zero offset, so they match).
+func nextOccurrenceRefusedCases() []nextOccurrenceCase {
 	wedNoon := time.Date(2024, 6, 5, 12, 0, 0, 0, time.UTC) // Wednesday
-	tomorrow := time.Date(2024, 6, 6, 0, 0, 0, 0, time.UTC)
-
-	todayDate := time.Date(2024, 6, 5, 0, 0, 0, 0, time.UTC)
 	pastDate := time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)
 
-	tests := []struct {
-		name     string
-		alarm    alarm.Alarm
-		now      time.Time
-		wantTime time.Time
-		wantOK   bool
-	}{
+	return []nextOccurrenceCase{
 		{
 			name:   "disabled alarm never fires",
 			alarm:  alarm.Alarm{Enabled: false, Time: "07:00"},
@@ -77,6 +79,27 @@ func TestNextOccurrence(t *testing.T) {
 			wantOK: false,
 		},
 		{
+			name: "no matching days (empty list) never fires",
+			alarm: alarm.Alarm{
+				Enabled: true,
+				Time:    "07:00",
+			},
+			now:    wedNoon,
+			wantOK: false,
+		},
+	}
+}
+
+// nextOccurrenceDateCases answers the one-shot date scenarios: a date
+// today whose time is still ahead fires today, one already past does
+// not, and a future date fires on its own date.
+func nextOccurrenceDateCases(loc *time.Location) []nextOccurrenceCase {
+	wedNoon := time.Date(2024, 6, 5, 12, 0, 0, 0, time.UTC) // Wednesday
+	tomorrow := time.Date(2024, 6, 6, 0, 0, 0, 0, time.UTC)
+	todayDate := time.Date(2024, 6, 5, 0, 0, 0, 0, time.UTC)
+
+	return []nextOccurrenceCase{
+		{
 			name: "date today with time later than now fires today",
 			alarm: alarm.Alarm{
 				Enabled: true,
@@ -97,6 +120,25 @@ func TestNextOccurrence(t *testing.T) {
 			now:    wedNoon,
 			wantOK: false,
 		},
+		{
+			name: "date in the future fires on its own date",
+			alarm: alarm.Alarm{
+				Enabled: true,
+				Time:    "05:30",
+				Date:    &tomorrow,
+			},
+			now:      wedNoon,
+			wantTime: time.Date(2024, 6, 6, 5, 30, 0, 0, loc),
+			wantOK:   true,
+		},
+	}
+}
+
+// nextOccurrenceWeekdayCases answers the repeating weekday scenarios.
+func nextOccurrenceWeekdayCases(loc *time.Location) []nextOccurrenceCase {
+	wedNoon := time.Date(2024, 6, 5, 12, 0, 0, 0, time.UTC) // Wednesday
+
+	return []nextOccurrenceCase{
 		{
 			// now is Wednesday 2024-06-05 12:00 UTC. This week's Monday
 			// (June 3) 07:00 is already past, so the occurrence must roll
@@ -159,15 +201,6 @@ func TestNextOccurrence(t *testing.T) {
 			wantOK: false,
 		},
 		{
-			name: "no matching days (empty list) never fires",
-			alarm: alarm.Alarm{
-				Enabled: true,
-				Time:    "07:00",
-			},
-			now:    wedNoon,
-			wantOK: false,
-		},
-		{
 			name: "tomorrow morning weekday alarm",
 			alarm: alarm.Alarm{
 				Enabled: true,
@@ -178,20 +211,16 @@ func TestNextOccurrence(t *testing.T) {
 			wantTime: time.Date(2024, 6, 6, 6, 45, 0, 0, loc),
 			wantOK:   true,
 		},
-		{
-			name: "date in the future fires on its own date",
-			alarm: alarm.Alarm{
-				Enabled: true,
-				Time:    "05:30",
-				Date:    &tomorrow,
-			},
-			now:      wedNoon,
-			wantTime: time.Date(2024, 6, 6, 5, 30, 0, 0, loc),
-			wantOK:   true,
-		},
 	}
+}
 
-	for _, tt := range tests {
+func TestNextOccurrence(t *testing.T) {
+	loc := testLocation()
+
+	cases := append(nextOccurrenceRefusedCases(), nextOccurrenceDateCases(loc)...)
+	cases = append(cases, nextOccurrenceWeekdayCases(loc)...)
+
+	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			got, ok := NextOccurrence(tt.alarm, tt.now, loc)
 
@@ -202,6 +231,7 @@ func TestNextOccurrence(t *testing.T) {
 				if !got.IsZero() {
 					t.Errorf("NextOccurrence() returned non-zero time on !ok: %v", got)
 				}
+
 				return
 			}
 			if !got.Equal(tt.wantTime) {

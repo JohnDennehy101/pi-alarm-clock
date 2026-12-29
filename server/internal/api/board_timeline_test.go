@@ -346,21 +346,25 @@ func newPresetAlarm(t *testing.T, db *database.Database, name, preset string) *a
 	return a
 }
 
+// putIntro sends one PUT to the board intro endpoint, asserting the
+// expected status, and answers the recorder for body inspection.
+func putIntro(t *testing.T, handler http.Handler, body string, wantStatus int) *httptest.ResponseRecorder {
+	t.Helper()
+
+	rec := performBoardRequest(t, handler, http.MethodPut, "/api/v1/board/timeline/intro", body)
+	if rec.Code != wantStatus {
+		t.Fatalf("PUT intro status = %d, want %d, body %s", rec.Code, wantStatus, rec.Body)
+	}
+
+	return rec
+}
+
 func TestBoardTimelineAPIIntro(t *testing.T) {
 	handler, _ := newBoardTimelineTestAPI(t)
 
 	var settings board.BoardTimelineSettings
 
-	rec := performBoardRequest(
-		t,
-		handler,
-		http.MethodPut,
-		"/api/v1/board/timeline/intro",
-		`{"intro":["weather"]}`,
-	)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT intro status = %d, body %s", rec.Code, rec.Body)
-	}
+	rec := putIntro(t, handler, `{"intro":["weather"]}`, http.StatusOK)
 
 	if err := json.Unmarshal(rec.Body.Bytes(), &settings); err != nil {
 		t.Fatalf("decode settings: %v", err)
@@ -374,50 +378,12 @@ func TestBoardTimelineAPIIntro(t *testing.T) {
 		t.Fatalf("intro update should not clear order: %+v", settings)
 	}
 
-	rec = performBoardRequest(
-		t,
-		handler,
-		http.MethodPut,
-		"/api/v1/board/timeline/intro",
-		`{"intro":["weather","mup"]}`,
-	)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("PUT intro unknown view status = %d, body %s", rec.Code, rec.Body)
-	}
-
-	rec = performBoardRequest(
-		t,
-		handler,
-		http.MethodPut,
-		"/api/v1/board/timeline/intro",
-		`{}`,
-	)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("PUT intro missing field status = %d, body %s", rec.Code, rec.Body)
-	}
-
-	rec = performBoardRequest(
-		t,
-		handler,
-		http.MethodPut,
-		"/api/v1/board/timeline/intro",
-		`{"intro":null}`,
-	)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("PUT intro null status = %d, body %s", rec.Code, rec.Body)
-	}
+	putIntro(t, handler, `{"intro":["weather","mup"]}`, http.StatusBadRequest)
+	putIntro(t, handler, `{}`, http.StatusBadRequest)
+	putIntro(t, handler, `{"intro":null}`, http.StatusBadRequest)
 
 	// An empty list is the explicit "no intro" form.
-	rec = performBoardRequest(
-		t,
-		handler,
-		http.MethodPut,
-		"/api/v1/board/timeline/intro",
-		`{"intro":[]}`,
-	)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT intro clear status = %d, body %s", rec.Code, rec.Body)
-	}
+	rec = putIntro(t, handler, `{"intro":[]}`, http.StatusOK)
 
 	if err := json.Unmarshal(rec.Body.Bytes(), &settings); err != nil {
 		t.Fatalf("decode cleared settings: %v", err)

@@ -125,53 +125,61 @@ func TestCacheRoundTrip(t *testing.T) {
 				t.Fatalf("load: %v", err)
 			}
 
-			if len(restored.stopIDs) != len(original.stopIDs) {
-				t.Errorf("stops = %d, want %d", len(restored.stopIDs), len(original.stopIDs))
-			}
-
-			if len(restored.tripInfos) != len(original.tripInfos) {
-				t.Errorf("trips = %d, want %d", len(restored.tripInfos), len(original.tripInfos))
-			}
-
-			if len(restored.focusTrips) != len(original.focusTrips) {
-				t.Errorf("focus trips = %d, want %d", len(restored.focusTrips), len(original.focusTrips))
-			}
-
-			for stopNumber, stopID := range original.stopIDs {
-				if restored.stopIDs[stopNumber] != stopID {
-					t.Errorf("stop %s = %q, want %q", stopNumber, restored.stopIDs[stopNumber], stopID)
-				}
-			}
-
-			for stopID, departures := range original.departures {
-				restoredDepartures := restored.departures[stopID]
-				if len(restoredDepartures) != len(departures) {
-					t.Errorf(
-						"stop %s departures = %d, want %d",
-						stopID,
-						len(restoredDepartures),
-						len(departures),
-					)
-
-					continue
-				}
-
-				for i, departure := range departures {
-					if restoredDepartures[i] != departure {
-						t.Errorf(
-							"stop %s departure %d = %+v, want %+v",
-							stopID,
-							i,
-							restoredDepartures[i],
-							departure,
-						)
-					}
-				}
-			}
-
+			assertSameTimetable(t, original, restored)
 			assertSameDepartures(t, original, restored)
 			assertSameMapTrips(t, original, restored)
 		})
+	}
+}
+
+// assertSameTimetable compares the decoded cache's raw tables against
+// the original timetable: section counts, the stopID map, and every
+// stop's departure rows.
+func assertSameTimetable(t *testing.T, original, restored *Timetable) {
+	t.Helper()
+
+	if len(restored.stopIDs) != len(original.stopIDs) {
+		t.Errorf("stops = %d, want %d", len(restored.stopIDs), len(original.stopIDs))
+	}
+
+	if len(restored.tripInfos) != len(original.tripInfos) {
+		t.Errorf("trips = %d, want %d", len(restored.tripInfos), len(original.tripInfos))
+	}
+
+	if len(restored.focusTrips) != len(original.focusTrips) {
+		t.Errorf("focus trips = %d, want %d", len(restored.focusTrips), len(original.focusTrips))
+	}
+
+	for stopNumber, stopID := range original.stopIDs {
+		if restored.stopIDs[stopNumber] != stopID {
+			t.Errorf("stop %s = %q, want %q", stopNumber, restored.stopIDs[stopNumber], stopID)
+		}
+	}
+
+	for stopID, departures := range original.departures {
+		restoredDepartures := restored.departures[stopID]
+		if len(restoredDepartures) != len(departures) {
+			t.Errorf(
+				"stop %s departures = %d, want %d",
+				stopID,
+				len(restoredDepartures),
+				len(departures),
+			)
+
+			continue
+		}
+
+		for i, departure := range departures {
+			if restoredDepartures[i] != departure {
+				t.Errorf(
+					"stop %s departure %d = %+v, want %+v",
+					stopID,
+					i,
+					restoredDepartures[i],
+					departure,
+				)
+			}
+		}
 	}
 }
 

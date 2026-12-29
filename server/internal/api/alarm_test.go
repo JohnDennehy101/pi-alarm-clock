@@ -227,6 +227,35 @@ func TestAlarmAPICalendarReferenceUnknownRejected(t *testing.T) {
 	}
 }
 
+// createAndFetchAlarm posts the given alarm payload, reads the created
+// alarm's id from the response, and answers the fetched alarm's raw
+// JSON body.
+func createAndFetchAlarm(t *testing.T, handler http.Handler, body string) []byte {
+	t.Helper()
+
+	created := performJSONRequest(t, handler, "POST", "/api/v1/alarms", body)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create = %d, want 201: %s", created.Code, created.Body)
+	}
+
+	var createResponse struct {
+		Alarm map[string]any `json:"alarm"`
+	}
+
+	if err := json.Unmarshal(created.Body.Bytes(), &createResponse); err != nil {
+		t.Fatalf("decoding create response: %v", err)
+	}
+
+	id, _ := createResponse.Alarm["id"].(string)
+
+	fetched := performJSONRequest(t, handler, "GET", "/api/v1/alarms/"+id, "")
+	if fetched.Code != http.StatusOK {
+		t.Fatalf("get = %d, want 200: %s", fetched.Code, fetched.Body)
+	}
+
+	return fetched.Body.Bytes()
+}
+
 // TestAlarmAPIBoardTimelineRoundTrip covers both board timeline
 // variants — a stored preset reference and a custom order expression —
 // creating an alarm with each and reading the chromecast fields back.
@@ -247,31 +276,6 @@ func TestAlarmAPIBoardTimelineRoundTrip(t *testing.T) {
 			fake := newFakeAlarmService()
 			handler := newAlarmTestAPI(fake)
 
-			created := performJSONRequest(
-				t, handler, "POST", "/api/v1/alarms",
-				boardAlarmBody(tt.preset, tt.order),
-			)
-
-			if created.Code != http.StatusCreated {
-				t.Fatalf("create = %d, want 201: %s", created.Code, created.Body)
-			}
-
-			var createResponse struct {
-				Alarm map[string]any `json:"alarm"`
-			}
-
-			if err := json.Unmarshal(created.Body.Bytes(), &createResponse); err != nil {
-				t.Fatalf("decoding create response: %v", err)
-			}
-
-			id, _ := createResponse.Alarm["id"].(string)
-
-			fetched := performJSONRequest(t, handler, "GET", "/api/v1/alarms/"+id, "")
-
-			if fetched.Code != http.StatusOK {
-				t.Fatalf("get = %d, want 200: %s", fetched.Code, fetched.Body)
-			}
-
 			var getResponse struct {
 				Alarm struct {
 					Chromecast struct {
@@ -281,7 +285,8 @@ func TestAlarmAPIBoardTimelineRoundTrip(t *testing.T) {
 				} `json:"alarm"`
 			}
 
-			if err := json.Unmarshal(fetched.Body.Bytes(), &getResponse); err != nil {
+			body := createAndFetchAlarm(t, handler, boardAlarmBody(tt.preset, tt.order))
+			if err := json.Unmarshal(body, &getResponse); err != nil {
 				t.Fatalf("decoding get response: %v", err)
 			}
 
@@ -306,87 +311,38 @@ func boardIntroDurationBody(durationJSON string) string {
 		`"boardIntroDuration":` + durationJSON + `}}`
 }
 
+// boardIntroDurationGetResponse is the get response shape carrying the
+// chromecast board intro duration.
+type boardIntroDurationGetResponse struct {
+	Alarm struct {
+		Chromecast struct {
+			BoardIntroDuration *int `json:"boardIntroDuration"`
+		} `json:"chromecast"`
+	} `json:"alarm"`
+}
+
 func TestAlarmAPIBoardIntroDurationRoundTrip(t *testing.T) {
 	fake := newFakeAlarmService()
 	handler := newAlarmTestAPI(fake)
 
-	created := performJSONRequest(
-		t, handler, "POST", "/api/v1/alarms",
-		boardIntroDurationBody("45"),
-	)
+	// A set duration round-trips as its number.
+	var setGet boardIntroDurationGetResponse
 
-	if created.Code != http.StatusCreated {
-		t.Fatalf("create = %d, want 201: %s", created.Code, created.Body)
-	}
-
-	var createResponse struct {
-		Alarm map[string]any `json:"alarm"`
-	}
-
-	if err := json.Unmarshal(created.Body.Bytes(), &createResponse); err != nil {
-		t.Fatalf("decoding create response: %v", err)
-	}
-
-	id, _ := createResponse.Alarm["id"].(string)
-
-	fetched := performJSONRequest(t, handler, "GET", "/api/v1/alarms/"+id, "")
-
-	if fetched.Code != http.StatusOK {
-		t.Fatalf("get = %d, want 200: %s", fetched.Code, fetched.Body)
-	}
-
-	var getResponse struct {
-		Alarm struct {
-			Chromecast struct {
-				BoardIntroDuration *int `json:"boardIntroDuration"`
-			} `json:"chromecast"`
-		} `json:"alarm"`
-	}
-
-	if err := json.Unmarshal(fetched.Body.Bytes(), &getResponse); err != nil {
+	body := createAndFetchAlarm(t, handler, boardIntroDurationBody("45"))
+	if err := json.Unmarshal(body, &setGet); err != nil {
 		t.Fatalf("decoding get response: %v", err)
 	}
 
-	if getResponse.Alarm.Chromecast.BoardIntroDuration == nil ||
-		*getResponse.Alarm.Chromecast.BoardIntroDuration != 45 {
-		t.Errorf("boardIntroDuration = %v, want 45", getResponse.Alarm.Chromecast.BoardIntroDuration)
+	if setGet.Alarm.Chromecast.BoardIntroDuration == nil ||
+		*setGet.Alarm.Chromecast.BoardIntroDuration != 45 {
+		t.Errorf("boardIntroDuration = %v, want 45", setGet.Alarm.Chromecast.BoardIntroDuration)
 	}
 
 	// An unset duration round-trips as null.
-	unset := performJSONRequest(
-		t, handler, "POST", "/api/v1/alarms",
-		boardIntroDurationBody("null"),
-	)
+	var unsetGet boardIntroDurationGetResponse
 
-	if unset.Code != http.StatusCreated {
-		t.Fatalf("create null = %d, want 201: %s", unset.Code, unset.Body)
-	}
-
-	var unsetResponse struct {
-		Alarm map[string]any `json:"alarm"`
-	}
-
-	if err := json.Unmarshal(unset.Body.Bytes(), &unsetResponse); err != nil {
-		t.Fatalf("decoding create response: %v", err)
-	}
-
-	unsetID, _ := unsetResponse.Alarm["id"].(string)
-
-	unsetFetched := performJSONRequest(t, handler, "GET", "/api/v1/alarms/"+unsetID, "")
-
-	if unsetFetched.Code != http.StatusOK {
-		t.Fatalf("get null = %d, want 200: %s", unsetFetched.Code, unsetFetched.Body)
-	}
-
-	var unsetGet struct {
-		Alarm struct {
-			Chromecast struct {
-				BoardIntroDuration *int `json:"boardIntroDuration"`
-			} `json:"chromecast"`
-		} `json:"alarm"`
-	}
-
-	if err := json.Unmarshal(unsetFetched.Body.Bytes(), &unsetGet); err != nil {
+	body = createAndFetchAlarm(t, handler, boardIntroDurationBody("null"))
+	if err := json.Unmarshal(body, &unsetGet); err != nil {
 		t.Fatalf("decoding get response: %v", err)
 	}
 
