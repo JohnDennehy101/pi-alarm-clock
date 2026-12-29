@@ -149,6 +149,21 @@ type timelinePresetFile struct {
 // renders each preset as a timeline expression: comma-joined
 // view[:duration[:refresh]] entries. A missing file contributes nothing.
 func loadTimelineFilePresets(path string) ([]filePreset, error) {
+	file, err := readTimelinePresetFile(path)
+	if err != nil {
+		return nil, err
+	}
+
+	if file == nil {
+		return nil, nil
+	}
+
+	return renderFilePresets(file)
+}
+
+// readTimelinePresetFile reads and parses the timeline YAML, returning
+// nil when the file does not exist.
+func readTimelinePresetFile(path string) (*timelinePresetFile, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -163,6 +178,12 @@ func loadTimelineFilePresets(path string) ([]filePreset, error) {
 		return nil, fmt.Errorf("parsing board timeline: %w", err)
 	}
 
+	return &file, nil
+}
+
+// renderFilePresets renders each parsed preset as a timeline expression
+// in sorted name order.
+func renderFilePresets(file *timelinePresetFile) ([]filePreset, error) {
 	names := make([]string, 0, len(file.Presets))
 	for name := range file.Presets {
 		names = append(names, name)
