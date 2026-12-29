@@ -1132,11 +1132,17 @@ func (s *ChromecastService) readPersistedSelection() *persistedCastSelection {
 		return nil
 	}
 
-	if persisted.DeviceID == "" || persisted.IP == "" || persisted.Port == 0 {
+	if !persisted.usable() {
 		return nil
 	}
 
 	return &persisted
+}
+
+// usable reports whether a persisted selection carries everything a
+// restore needs: a device ID, an address, and a port.
+func (p persistedCastSelection) usable() bool {
+	return p.DeviceID != "" && p.IP != "" && p.Port != 0
 }
 
 func (s *ChromecastService) persistSelection(device chromecast.Device) {
