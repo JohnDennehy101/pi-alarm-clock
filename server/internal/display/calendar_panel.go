@@ -18,8 +18,6 @@ const (
 	calendarDoorsColumns = 6
 	calendarDoorsRows    = 4
 	calendarMonthColumns = 7
-
-	calendarRevealStages = 4
 )
 
 type CalendarGridStyle int

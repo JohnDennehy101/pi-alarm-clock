@@ -102,7 +102,7 @@ func (a *API) setVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, volumeResponse{Volume: request.Volume})
+	writeJSON(w, http.StatusOK, volumeResponse(request))
 }
 
 func (a *API) getRadioStations(w http.ResponseWriter, r *http.Request) {

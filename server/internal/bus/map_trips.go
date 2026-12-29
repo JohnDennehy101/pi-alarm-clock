@@ -216,7 +216,7 @@ func (t *Timetable) StopPosition(stopNumber StopNumber) (MapCoordinate, error) {
 		)
 	}
 
-	return MapCoordinate{Lat: place.Lat, Lon: place.Lon}, nil
+	return MapCoordinate(place), nil
 }
 
 func shapeCoordinates(shape []shapePoint) []MapCoordinate {

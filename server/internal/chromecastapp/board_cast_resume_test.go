@@ -87,12 +87,6 @@ func (f *alwaysFailClient) Stop() error { return nil }
 
 func (f *alwaysFailClient) Close() error { return nil }
 
-func (f *alwaysFailClient) loads() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.loadCalls
-}
-
 // fakeBoardProvider serves frame URLs so the session loop reaches the
 // load path; video lookups fail so video slots fall back to frames.
 type fakeBoardProvider struct{}

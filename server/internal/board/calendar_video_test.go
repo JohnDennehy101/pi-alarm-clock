@@ -925,7 +925,7 @@ func TestSecondPreviewRenderTriggerJoinsTheInFlightEncode(t *testing.T) {
 
 	time.Sleep(50 * time.Millisecond)
 
-	if got := gated.fakeStoryboardEncoder.invocations(); got != 1 {
+	if got := gated.invocations(); got != 1 {
 		t.Fatalf("encodes = %d, want 1: the second trigger double-encoded", got)
 	}
 }

@@ -11,13 +11,10 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecast"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecastapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/hueapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasa"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasaapp"
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/media"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonos"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/sonosapp"
-	"github.com/openhue/openhue-go"
 )
 
 // --- AlarmService fake ---
@@ -100,40 +97,6 @@ func (f *fakeAlarmService) Delete(ctx context.Context, id string) error {
 
 	delete(f.alarms, id)
 	return nil
-}
-
-// --- MediaLibrary fake ---
-
-type fakeMediaLibrary struct {
-	listResult   []media.Item
-	listErr      error
-	insertResult media.Item
-	insertErr    error
-	deleteErr    error
-	calRefResult []string
-	calRefErr    error
-	pathsResult  [2]string
-	pathsErr     error
-}
-
-func (f *fakeMediaLibrary) List() ([]media.Item, error) {
-	return f.listResult, f.listErr
-}
-
-func (f *fakeMediaLibrary) Insert(name string, source []byte) (media.Item, error) {
-	return f.insertResult, f.insertErr
-}
-
-func (f *fakeMediaLibrary) Delete(id string) error {
-	return f.deleteErr
-}
-
-func (f *fakeMediaLibrary) CalendarsReferencingMedia(id string) ([]string, error) {
-	return f.calRefResult, f.calRefErr
-}
-
-func (f *fakeMediaLibrary) StoredPaths(id string) (string, string, error) {
-	return f.pathsResult[0], f.pathsResult[1], f.pathsErr
 }
 
 // --- CalendarService fake ---
@@ -364,42 +327,6 @@ func (f *fakeSonosController) SetGroupVolume(ctx context.Context, groupID string
 	return f.setGroupVolumeErr
 }
 
-// --- HueController fake ---
-
-type fakeHueController struct {
-	status       hueapp.HueStatus
-	connectErr   error
-	lightsResult map[string]openhue.LightGet
-	lightsErr    error
-	setBrightErr error
-	turnOnErr    error
-	turnOffErr   error
-}
-
-func (f *fakeHueController) Status() hueapp.HueStatus {
-	return f.status
-}
-
-func (f *fakeHueController) Connect(ctx context.Context) error {
-	return f.connectErr
-}
-
-func (f *fakeHueController) GetLights(ctx context.Context) (map[string]openhue.LightGet, error) {
-	return f.lightsResult, f.lightsErr
-}
-
-func (f *fakeHueController) SetBrightness(ctx context.Context, brightness int) error {
-	return f.setBrightErr
-}
-
-func (f *fakeHueController) TurnOn(ctx context.Context) error {
-	return f.turnOnErr
-}
-
-func (f *fakeHueController) TurnOff(ctx context.Context) error {
-	return f.turnOffErr
-}
-
 // --- ChromecastController fake ---
 
 type fakeChromecastController struct {
@@ -513,15 +440,4 @@ func (f *fakeBoardController) StartPreviewVideoRender(ctx context.Context, calen
 
 func (f *fakeBoardController) VideoPreviewStatus(calendarID calendar.CalendarID, panel display.Panel, at time.Time) (board.VideoClipStatus, error) {
 	return f.videoStatusResult, f.videoStatusErr
-}
-
-// --- AudioURLResolver fake ---
-
-type fakeAudioURLResolver struct {
-	urlResult string
-	err       error
-}
-
-func (f *fakeAudioURLResolver) GetAudioURL(filename string) (string, error) {
-	return f.urlResult, f.err
 }

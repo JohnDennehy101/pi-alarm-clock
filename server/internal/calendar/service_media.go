@@ -41,7 +41,7 @@ type mediaEntry struct {
 // fresh reports whether the cached entry still matches the source
 // file's current version: the same modification time and size.
 func (e *mediaEntry) fresh(info os.FileInfo) bool {
-	return e.modTime == info.ModTime() && e.size == info.Size()
+	return e.modTime.Equal(info.ModTime()) && e.size == info.Size()
 }
 
 // normalisedImage returns the media file decoded as a 1280x720

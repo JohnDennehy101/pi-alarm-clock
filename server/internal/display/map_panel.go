@@ -51,13 +51,12 @@ type MapBoard struct {
 }
 
 type mapProjection struct {
-	zoom         float64
-	centerLat    float64
-	lon          float64
-	centerX      float64
-	centerY      float64
-	worldPixels  float64
-	pixelPadding float64
+	zoom        float64
+	centerLat   float64
+	lon         float64
+	centerX     float64
+	centerY     float64
+	worldPixels float64
 }
 
 const (
