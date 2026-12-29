@@ -208,8 +208,7 @@ func (s *HueService) snapshotLights(
 }
 
 // snapshotLight captures one light's current state for the ceremony
-// restore, defaulting brightness to 100 when the bridge reports none.
-// It answers false when the light is not on the bridge.
+// restore. It answers false when the light is not on the bridge.
 func snapshotLight(
 	lights map[string]openhue.LightGet,
 	id string,
@@ -219,27 +218,49 @@ func snapshotLight(
 		return festiveLightSnapshot{}, false
 	}
 
-	snap := festiveLightSnapshot{id: id, brightness: 100}
+	return festiveLightSnapshot{
+		id:         id,
+		on:         light.On.On,
+		brightness: snapshotBrightness(light),
+		xy:         snapshotXY(light),
+		mirek:      snapshotMirek(light),
+	}, true
+}
 
-	if light.On.On {
-		snap.on = true
-	}
-
+// snapshotBrightness answers the light's dimming level, defaulting to
+// 100 when the bridge reports none.
+func snapshotBrightness(light openhue.LightGet) float64 {
 	if light.Dimming != nil && light.Dimming.Brightness != nil {
-		snap.brightness = float64(*light.Dimming.Brightness)
+		return float64(*light.Dimming.Brightness)
 	}
 
-	if light.Color != nil && light.Color.Xy != nil {
-		xy := [2]float64{float64(light.Color.Xy.X), float64(light.Color.Xy.Y)}
-		snap.xy = &xy
+	return 100
+}
+
+// snapshotXY answers the light's colour gamut position, or nil when
+// the bridge reports none. The position is copied so the snapshot
+// never aliases the bridge state.
+func snapshotXY(light openhue.LightGet) *[2]float64 {
+	if light.Color == nil || light.Color.Xy == nil {
+		return nil
 	}
 
-	if light.ColorTemperature != nil && light.ColorTemperature.Mirek != nil {
-		mirek := *light.ColorTemperature.Mirek
-		snap.mirek = &mirek
+	xy := [2]float64{float64(light.Color.Xy.X), float64(light.Color.Xy.Y)}
+
+	return &xy
+}
+
+// snapshotMirek answers the light's colour temperature, or nil when
+// the bridge reports none. The value is copied so the snapshot never
+// aliases the bridge state.
+func snapshotMirek(light openhue.LightGet) *int {
+	if light.ColorTemperature == nil || light.ColorTemperature.Mirek == nil {
+		return nil
 	}
 
-	return snap, true
+	mirek := *light.ColorTemperature.Mirek
+
+	return &mirek
 }
 
 // restoreLights puts every snapshotted light back, on a fresh context so
