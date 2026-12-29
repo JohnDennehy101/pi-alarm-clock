@@ -639,10 +639,17 @@ func (s *ChromecastService) refreshBoundary(
 	}
 
 	if err := client.LoadImage(ctx, castURL(imageURL)); err != nil {
-		return s.resumeFailedLoad(ctx, client, session.deviceID, imageURL, err)
+		return s.resumeFailedLoad(ctx, client, session, failedLoad{url: imageURL, err: err})
 	}
 
 	return client
+}
+
+// failedLoad is one frame load that failed: the URL being loaded and
+// the error it failed with.
+type failedLoad struct {
+	url string
+	err error
 }
 
 // resumeFailedLoad handles a failed frame load: close the broken
@@ -652,20 +659,19 @@ func (s *ChromecastService) refreshBoundary(
 func (s *ChromecastService) resumeFailedLoad(
 	ctx context.Context,
 	client boardSessionClient,
-	deviceID string,
-	imageURL string,
-	loadErr error,
+	session boardCastSession,
+	failure failedLoad,
 ) boardSessionClient {
 	// The receiver app exited or the load otherwise failed.
 	// Resume within a bounded time: reconnecting with retries
 	// relaunches the app on the fresh connection and reloads
 	// the frame; if that is exhausted the next boundary tries
 	// again.
-	log.Printf("Chromecast: refreshing board failed: %v; resuming session", loadErr)
+	log.Printf("Chromecast: refreshing board failed: %v; resuming session", failure.err)
 
 	client.Close()
 
-	reconnected, resumeErr := s.resumeBoardSession(ctx, deviceID, imageURL)
+	reconnected, resumeErr := s.resumeBoardSession(ctx, session.deviceID, failure.url)
 	if resumeErr != nil {
 		log.Printf("Chromecast: resuming board session failed: %v", resumeErr)
 		return client
