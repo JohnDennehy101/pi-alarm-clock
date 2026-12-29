@@ -82,6 +82,62 @@ func contentCalendarService(t *testing.T) (*calpkg.Service, *database.Database) 
 	return service, db
 }
 
+// dayContentTransientOK answers one transient day content read,
+// failing the test on error.
+func dayContentTransientOK(t *testing.T, service *calpkg.Service, calendarID string, now time.Time) *calpkg.DayContent {
+	t.Helper()
+
+	content, err := service.DayContentTransient(context.Background(), calpkg.CalendarID(calendarID), now)
+	if err != nil {
+		t.Fatalf("transient day content: %v", err)
+	}
+
+	return content
+}
+
+// dayContentOK answers one recording day content read, failing the
+// test on error.
+func dayContentOK(t *testing.T, service *calpkg.Service, calendarID string, now time.Time) *calpkg.DayContent {
+	t.Helper()
+
+	content, err := service.DayContent(context.Background(), calpkg.CalendarID(calendarID), now)
+	if err != nil {
+		t.Fatalf("recording day content: %v", err)
+	}
+
+	return content
+}
+
+// wouldDrawOK answers the pool draw for one date, failing the test on
+// error.
+func wouldDrawOK(t *testing.T, service *calpkg.Service, calendarID, date string) calpkg.MediaID {
+	t.Helper()
+
+	mediaID, err := service.WouldDraw(
+		context.Background(),
+		calpkg.CalendarID(calendarID),
+		calpkg.CalendarDate(date),
+	)
+	if err != nil {
+		t.Fatalf("would draw: %v", err)
+	}
+
+	return mediaID
+}
+
+// listAssignmentsOK answers the calendar's recorded assignments,
+// failing the test on error.
+func listAssignmentsOK(t *testing.T, db *database.Database, calendarID string) []database.CalendarAssignment {
+	t.Helper()
+
+	assignments, err := db.CalendarRepository.ListAssignments(context.Background(), calendarID)
+	if err != nil {
+		t.Fatalf("listing assignments: %v", err)
+	}
+
+	return assignments
+}
+
 // insertTestMedia stores a generated JPEG in the media library.
 func insertTestMedia(
 	t *testing.T,
@@ -297,56 +353,32 @@ func TestCalendarTransientDrawRecordsNothing(t *testing.T) {
 
 	now := time.Date(2025, 12, 3, 7, 0, 0, 0, time.UTC)
 
-	transient, err := service.DayContentTransient(context.Background(), calpkg.CalendarID(calendar.ID), now)
-	if err != nil {
-		t.Fatalf("transient day content: %v", err)
-	}
-
+	transient := dayContentTransientOK(t, service, calendar.ID, now)
 	if transient == nil || transient.Image == nil {
 		t.Fatal("expected content with an image on the transiently drawn day")
 	}
 
-	again, err := service.DayContentTransient(context.Background(), calpkg.CalendarID(calendar.ID), now)
-	if err != nil {
-		t.Fatalf("second transient day content: %v", err)
-	}
-
+	again := dayContentTransientOK(t, service, calendar.ID, now)
 	if again == nil || imageFingerprint(again.Image) != imageFingerprint(transient.Image) {
 		t.Fatal("repeated transient reads resolved different choices")
 	}
 
-	wouldDraw, err := service.WouldDraw(context.Background(), calpkg.CalendarID(calendar.ID), "2025-12-03")
-	if err != nil {
-		t.Fatalf("would draw: %v", err)
-	}
-
+	wouldDraw := wouldDrawOK(t, service, calendar.ID, "2025-12-03")
 	if wouldDraw != calpkg.MediaID(a.ID) && wouldDraw != calpkg.MediaID(b.ID) {
 		t.Fatalf("would draw = %q, want a pool item", wouldDraw)
 	}
 
-	assignments, err := db.CalendarRepository.ListAssignments(context.Background(), calendar.ID)
-	if err != nil {
-		t.Fatalf("listing assignments: %v", err)
-	}
-
+	assignments := listAssignmentsOK(t, db, calendar.ID)
 	if len(assignments) != 0 {
 		t.Fatalf("assignments = %+v, want none: the transient draw must not record", assignments)
 	}
 
-	recorded, err := service.DayContent(context.Background(), calpkg.CalendarID(calendar.ID), now)
-	if err != nil {
-		t.Fatalf("recording day content: %v", err)
-	}
-
+	recorded := dayContentOK(t, service, calendar.ID, now)
 	if recorded == nil || recorded.Image == nil {
 		t.Fatal("expected content from the recording draw")
 	}
 
-	assignments, err = db.CalendarRepository.ListAssignments(context.Background(), calendar.ID)
-	if err != nil {
-		t.Fatalf("listing assignments after the recording draw: %v", err)
-	}
-
+	assignments = listAssignmentsOK(t, db, calendar.ID)
 	if len(assignments) != 1 || assignments[0].Date != "2025-12-03" || assignments[0].MediaID != string(wouldDraw) {
 		t.Fatalf(
 			"assignments = %+v, want the one draw the transient reads answered",

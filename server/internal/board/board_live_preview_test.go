@@ -58,12 +58,10 @@ func livePreviewBoard(t *testing.T, timetable *bus.Timetable) *BoardService {
 	)
 }
 
-func TestBoardServiceLiveBusViewLoadsConfiguredStop(t *testing.T) {
-	board := livePreviewBoard(t, livePreviewTimetable(t))
-	board.SetBusStopNumber("000001")
-
-	now := time.Date(2026, 3, 2, 7, 50, 0, 0, livePreviewLocation(t))
-	ctx := context.Background()
+// assertLiveSchedulePanel checks the schedule panel's live payload:
+// departures only, headed by the fixture's route 66 to Maynooth.
+func assertLiveSchedulePanel(t *testing.T, board *BoardService, ctx context.Context, now time.Time) {
+	t.Helper()
 
 	departures, mapBoard, progress := board.LiveBusView(ctx, now, display.PanelBus)
 	if len(departures) == 0 {
@@ -79,8 +77,14 @@ func TestBoardServiceLiveBusViewLoadsConfiguredStop(t *testing.T) {
 			departures[0].Destination,
 		)
 	}
+}
 
-	departures, mapBoard, progress = board.LiveBusView(ctx, now, display.PanelBusMap)
+// assertLiveMapPanel checks the bus-map panel's live payload: the map
+// board only, at the fixture stop with its route 66 trip.
+func assertLiveMapPanel(t *testing.T, board *BoardService, ctx context.Context, now time.Time) {
+	t.Helper()
+
+	departures, mapBoard, progress := board.LiveBusView(ctx, now, display.PanelBusMap)
 	if departures != nil || progress != nil {
 		t.Fatalf("bus-map preview carried another panel's payload")
 	}
@@ -99,8 +103,14 @@ func TestBoardServiceLiveBusViewLoadsConfiguredStop(t *testing.T) {
 	if len(mapBoard.Trips) == 0 || mapBoard.Trips[0].Route != "66" {
 		t.Errorf("bus-map trips = %+v, want the fixture's route 66 trip", mapBoard.Trips)
 	}
+}
 
-	departures, mapBoard, progress = board.LiveBusView(ctx, now, display.PanelBusProgress)
+// assertLiveProgressPanel checks the progress panel's live payload: the
+// progress only, for the fixture's route 66 at stop 000001.
+func assertLiveProgressPanel(t *testing.T, board *BoardService, ctx context.Context, now time.Time) {
+	t.Helper()
+
+	departures, mapBoard, progress := board.LiveBusView(ctx, now, display.PanelBusProgress)
 	if departures != nil || mapBoard != nil {
 		t.Fatalf("progress preview carried another panel's payload")
 	}
@@ -114,9 +124,21 @@ func TestBoardServiceLiveBusViewLoadsConfiguredStop(t *testing.T) {
 			progress.StopNumber,
 		)
 	}
+}
+
+func TestBoardServiceLiveBusViewLoadsConfiguredStop(t *testing.T) {
+	board := livePreviewBoard(t, livePreviewTimetable(t))
+	board.SetBusStopNumber("000001")
+
+	now := time.Date(2026, 3, 2, 7, 50, 0, 0, livePreviewLocation(t))
+	ctx := context.Background()
+
+	assertLiveSchedulePanel(t, board, ctx, now)
+	assertLiveMapPanel(t, board, ctx, now)
+	assertLiveProgressPanel(t, board, ctx, now)
 
 	// A non-bus panel carries no bus payload.
-	departures, mapBoard, progress = board.LiveBusView(ctx, now, display.PanelWeather)
+	departures, mapBoard, progress := board.LiveBusView(ctx, now, display.PanelWeather)
 	if len(departures) != 0 || mapBoard != nil || progress != nil {
 		t.Errorf("weather preview carried a bus payload")
 	}

@@ -205,6 +205,70 @@ func assertOrder(t *testing.T, got []string, want []string) {
 	}
 }
 
+// assertSettingsIntro checks the settings' intro view names.
+func assertSettingsIntro(t *testing.T, settings BoardTimelineSettings, want ...string) {
+	t.Helper()
+
+	if len(settings.Intro) != len(want) {
+		t.Fatalf("intro = %v, want %v", settings.Intro, want)
+	}
+
+	for i, name := range want {
+		if settings.Intro[i] != name {
+			t.Errorf("intro[%d] = %q, want %q", i, settings.Intro[i], name)
+		}
+	}
+}
+
+// assertCatalogIntro checks the loaded catalog's intro entry names.
+func assertCatalogIntro(t *testing.T, catalog *TimelineCatalog, want ...string) {
+	t.Helper()
+
+	if len(catalog.intro) != len(want) {
+		t.Fatalf("catalog intro = %v, want %v", catalog.intro, want)
+	}
+
+	for i, name := range want {
+		if string(catalog.intro[i].Name) != name {
+			t.Errorf("catalog intro[%d] = %q, want %q", i, catalog.intro[i].Name, name)
+		}
+	}
+}
+
+// setIntroOK sets the board's intro, failing the test on error.
+func setIntroOK(t *testing.T, board *BoardService, views []string) {
+	t.Helper()
+
+	if err := board.SetTimelineIntro(views); err != nil {
+		t.Fatalf("SetTimelineIntro(%v): %v", views, err)
+	}
+}
+
+// resolveBoardTimelineOK resolves the board's default timeline,
+// failing the test on error.
+func resolveBoardTimelineOK(t *testing.T, board *BoardService) *Timeline {
+	t.Helper()
+
+	timeline, err := board.ResolveTimeline("")
+	if err != nil {
+		t.Fatalf("ResolveTimeline: %v", err)
+	}
+
+	return timeline
+}
+
+// assertSerializedLacks checks the serialized catalog file holds none
+// of the unwanted substrings.
+func assertSerializedLacks(t *testing.T, data []byte, unwanted ...string) {
+	t.Helper()
+
+	for _, s := range unwanted {
+		if strings.Contains(string(data), s) {
+			t.Fatalf("serialized file should not hold %q:\n%s", s, data)
+		}
+	}
+}
+
 func TestBoardServicePresetLifecycle(t *testing.T) {
 	board, _, _ := newStoredBoardService(t)
 
@@ -342,13 +406,7 @@ func TestSerializeCatalogRoundTrip(t *testing.T) {
 		t.Fatalf("serializeCatalog: %v", err)
 	}
 
-	if strings.Contains(string(data), "presets:") || strings.Contains(string(data), "commute") {
-		t.Fatalf("serialized file should not hold presets:\n%s", data)
-	}
-
-	if strings.Contains(string(data), "bus.map") {
-		t.Fatalf("serialized file should not use dot notation:\n%s", data)
-	}
+	assertSerializedLacks(t, data, "presets:", "commute", "bus.map")
 
 	path := filepath.Join(t.TempDir(), "board-timeline.yml")
 	if err := os.WriteFile(path, data, 0o600); err != nil {
@@ -365,18 +423,14 @@ func TestSerializeCatalogRoundTrip(t *testing.T) {
 		t.Fatalf("reloaded weather settings = %+v", reloaded.views[display.PanelWeather])
 	}
 
-	if len(reloaded.intro) != 1 || reloaded.intro[0].Name != "weather" {
-		t.Fatalf("reloaded intro = %v, want [weather]", reloaded.intro)
-	}
+	assertCatalogIntro(t, reloaded, "weather")
 
 	timeline, err := reloaded.Resolve("")
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
 
-	if len(timeline.Intro) != 1 || timeline.Intro[0].Panel != display.PanelWeather {
-		t.Fatalf("reloaded timeline intro = %+v", timeline.Intro)
-	}
+	assertIntroPanels(t, timeline, display.PanelWeather)
 
 	if len(timeline.Steps) != 2 || timeline.Steps[1].Panel != display.PanelBusProgress {
 		t.Fatalf("reloaded order timeline = %+v", timeline.Steps)
@@ -424,70 +478,40 @@ func TestBoardServiceIntroMutations(t *testing.T) {
 		TimelinePath: path,
 	})
 
-	settings := board.TimelineSettings(context.Background())
-	if len(settings.Intro) != 0 {
-		t.Fatalf("default intro = %v, want empty", settings.Intro)
-	}
+	assertSettingsIntro(t, board.TimelineSettings(context.Background()))
 
 	if err := board.SetTimelineOrderViews([]string{"bus.schedule", "bus.map", "bus.progress"}); err != nil {
 		t.Fatalf("SetTimelineOrderViews: %v", err)
 	}
 
 	// Optional: configuring the intro must not disturb the order.
-	if err := board.SetTimelineIntro([]string{"weather"}); err != nil {
-		t.Fatalf("SetTimelineIntro: %v", err)
-	}
+	setIntroOK(t, board, []string{"weather"})
 
-	settings = board.TimelineSettings(context.Background())
-	if len(settings.Intro) != 1 || settings.Intro[0] != "weather" {
-		t.Fatalf("intro = %v, want [weather]", settings.Intro)
-	}
+	settings := board.TimelineSettings(context.Background())
+	assertSettingsIntro(t, settings, "weather")
+	assertOrder(t, settings.Order, []string{"bus.schedule", "bus.map", "bus.progress"})
 
-	if settings.Order[0] != "bus.schedule" || len(settings.Order) != 3 {
-		t.Fatalf("order after intro update = %v", settings.Order)
-	}
-
-	timeline, err := board.ResolveTimeline("")
-	if err != nil {
-		t.Fatalf("ResolveTimeline: %v", err)
-	}
-
-	if len(timeline.Intro) != 1 || timeline.Intro[0].Panel != display.PanelWeather {
-		t.Fatalf("resolved intro = %+v", timeline.Intro)
-	}
-
-	if len(timeline.Steps) != 3 || timeline.Steps[0].Panel != display.PanelBus {
-		t.Fatalf("resolved order = %+v", timeline.Steps)
-	}
+	timeline := resolveBoardTimelineOK(t, board)
+	assertIntroPanels(t, timeline, display.PanelWeather)
+	assertStepPanels(t, timeline, "", display.PanelBus, display.PanelBusMap, display.PanelBusProgress)
 
 	catalog, err := LoadTimelineCatalog(path)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
-
-	if len(catalog.intro) != 1 || catalog.intro[0].Name != "weather" {
-		t.Fatalf("reloaded intro = %v, want [weather]", catalog.intro)
-	}
+	assertCatalogIntro(t, catalog, "weather")
 
 	reloaded, err := catalog.Resolve("")
 	if err != nil {
 		t.Fatalf("Resolve after reload: %v", err)
 	}
-
-	if len(reloaded.Intro) != 1 || reloaded.Intro[0].Panel != display.PanelWeather {
-		t.Fatalf("reloaded timeline intro = %+v", reloaded.Intro)
-	}
+	assertIntroPanels(t, reloaded, display.PanelWeather)
 
 	// Clearing the intro restores pure loop behaviour.
-	if err := board.SetTimelineIntro(nil); err != nil {
-		t.Fatalf("SetTimelineIntro(nil): %v", err)
-	}
+	setIntroOK(t, board, nil)
 
 	settings = board.TimelineSettings(context.Background())
-	if len(settings.Intro) != 0 {
-		t.Fatalf("intro after clear = %v, want empty", settings.Intro)
-	}
-
+	assertSettingsIntro(t, settings)
 	if settings.Order[0] != "bus.schedule" {
 		t.Fatalf("order disturbed by intro clear = %v", settings.Order)
 	}
@@ -496,10 +520,7 @@ func TestBoardServiceIntroMutations(t *testing.T) {
 	if err := board.SetTimelineIntro([]string{"mup"}); err == nil {
 		t.Fatal("SetTimelineIntro(unknown view) = nil error")
 	}
-
-	if settings := board.TimelineSettings(context.Background()); len(settings.Intro) != 0 {
-		t.Fatalf("intro after invalid update = %v, want empty", settings.Intro)
-	}
+	assertSettingsIntro(t, board.TimelineSettings(context.Background()))
 
 	tooManyViews := make([]string, 21)
 	for i := range tooManyViews {
@@ -572,33 +593,20 @@ func TestBoardServiceSetTimelineOrderWithOverrides(t *testing.T) {
 	}
 
 	settings := board.TimelineSettings(context.Background())
-	if len(settings.Order) != 2 ||
-		settings.Order[0] != "weather:2m:30s" ||
-		settings.Order[1] != "bus.map:45s:15s" {
-		t.Fatalf("settings order = %v", settings.Order)
-	}
+	assertOrder(t, settings.Order, []string{"weather:2m:30s", "bus.map:45s:15s"})
 
-	timeline, err := board.ResolveTimeline("")
-	if err != nil {
-		t.Fatalf("ResolveTimeline: %v", err)
-	}
-
-	if len(timeline.Steps) != 2 ||
-		timeline.Steps[0].Duration != 2*time.Minute ||
-		timeline.Steps[0].Refresh != 30*time.Second ||
-		timeline.Steps[1].Duration != 45*time.Second ||
-		timeline.Steps[1].Refresh != 15*time.Second {
-		t.Fatalf("resolved timeline = %+v", timeline.Steps)
-	}
+	timeline := resolveBoardTimelineOK(t, board)
+	assertSteps(t, timeline, []TimelineStep{
+		{Panel: display.PanelWeather, Duration: 2 * time.Minute, Refresh: 30 * time.Second},
+		{Panel: display.PanelBusMap, Duration: 45 * time.Second, Refresh: 15 * time.Second},
+	})
 
 	catalog, err := LoadTimelineCatalog(path)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
 
-	if strings.Contains(string(mustReadFile(t, path)), "bus.map") {
-		t.Fatalf("persisted file should use grouped entries:\n%s", mustReadFile(t, path))
-	}
+	assertSerializedLacks(t, mustReadFile(t, path), "bus.map")
 
 	reloaded, err := catalog.Resolve("")
 	if err != nil {

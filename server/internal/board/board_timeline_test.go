@@ -9,6 +9,127 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
 )
 
+// resolveCastOK resolves one cast timeline from the catalog, failing
+// the test on error.
+func resolveCastOK(t *testing.T, catalog *TimelineCatalog, order, intro string) *Timeline {
+	t.Helper()
+
+	timeline, err := catalog.ResolveForCast(order, intro, nil)
+	if err != nil {
+		t.Fatalf("ResolveForCast(%q, %q): %v", order, intro, err)
+	}
+
+	return timeline
+}
+
+// resolveBoardCastOK resolves one cast timeline through the board
+// service, failing the test on error.
+func resolveBoardCastOK(t *testing.T, board *BoardService, order, intro string) *Timeline {
+	t.Helper()
+
+	timeline, err := board.ResolveTimelineForCast(order, intro, nil)
+	if err != nil {
+		t.Fatalf("ResolveTimelineForCast(%q, %q): %v", order, intro, err)
+	}
+
+	return timeline
+}
+
+// introPanels answers the panel sequence of a timeline's intro.
+func introPanels(timeline *Timeline) []display.Panel {
+	panels := make([]display.Panel, 0, len(timeline.Intro))
+	for _, step := range timeline.Intro {
+		panels = append(panels, step.Panel)
+	}
+
+	return panels
+}
+
+// assertIntroPanels checks the cast timeline's intro panel sequence.
+func assertIntroPanels(t *testing.T, timeline *Timeline, want ...display.Panel) {
+	t.Helper()
+
+	panels := introPanels(timeline)
+	if len(panels) != len(want) {
+		t.Fatalf("intro panels = %v, want %v", panels, want)
+	}
+
+	for i, panel := range want {
+		if panels[i] != panel {
+			t.Errorf("intro panel %d = %s, want %s", i, panels[i], panel)
+		}
+	}
+}
+
+// assertStepPanels checks a resolved timeline's step panel sequence.
+func assertStepPanels(t *testing.T, timeline *Timeline, order string, want ...display.Panel) {
+	t.Helper()
+
+	if len(timeline.Steps) != len(want) {
+		t.Fatalf("Resolve(%q) produced %d steps, want %d", order, len(timeline.Steps), len(want))
+	}
+
+	for i, panel := range want {
+		if timeline.Steps[i].Panel != panel {
+			t.Errorf("Resolve(%q) step %d = %s, want %s", order, i, timeline.Steps[i].Panel, panel)
+		}
+	}
+}
+
+// assertSteps checks a timeline's steps against the wanted panel,
+// duration, and refresh of each step.
+func assertSteps(t *testing.T, timeline *Timeline, want []TimelineStep) {
+	t.Helper()
+
+	if len(timeline.Steps) != len(want) {
+		t.Fatalf("Resolve produced %d steps, want %d: %+v", len(timeline.Steps), len(want), timeline.Steps)
+	}
+
+	for i, step := range timeline.Steps {
+		if step.Panel != want[i].Panel ||
+			step.Duration != want[i].Duration ||
+			step.Refresh != want[i].Refresh {
+			t.Errorf("step %d = %+v, want %+v", i, step, want[i])
+		}
+	}
+}
+
+// assertCatalogResolve resolves one order expression and checks the
+// resulting step panels plus the optional per-view refresh and duration
+// expectations.
+func assertCatalogResolve(
+	t *testing.T,
+	catalog *TimelineCatalog,
+	order string,
+	wantPanels []display.Panel,
+	wantProgressRefresh, wantMapDuration time.Duration,
+) {
+	t.Helper()
+
+	timeline, err := catalog.Resolve(order)
+	if err != nil {
+		t.Fatalf("Resolve(%q): %v", order, err)
+	}
+
+	assertStepPanels(t, timeline, order, wantPanels...)
+
+	if wantProgressRefresh > 0 {
+		for _, step := range timeline.Steps {
+			if step.Panel == display.PanelBusProgress && step.Refresh != wantProgressRefresh {
+				t.Errorf("progress refresh = %s, want %s", step.Refresh, wantProgressRefresh)
+			}
+		}
+	}
+
+	if wantMapDuration > 0 {
+		for _, step := range timeline.Steps {
+			if step.Panel == display.PanelBusMap && step.Duration != wantMapDuration {
+				t.Errorf("map duration = %s, want %s", step.Duration, wantMapDuration)
+			}
+		}
+	}
+}
+
 func TestTimelineAtBoundariesAndTicks(t *testing.T) {
 	timeline := &Timeline{
 		Steps: []TimelineStep{
@@ -229,55 +350,7 @@ presets:
 	}
 
 	for _, test := range tests {
-		timeline, err := catalog.Resolve(test.order)
-		if err != nil {
-			t.Fatalf("Resolve(%q): %v", test.order, err)
-		}
-
-		if len(timeline.Steps) != len(test.wantPanels) {
-			t.Fatalf(
-				"Resolve(%q) produced %d steps, want %d",
-				test.order,
-				len(timeline.Steps),
-				len(test.wantPanels),
-			)
-		}
-
-		for i, want := range test.wantPanels {
-			if timeline.Steps[i].Panel != want {
-				t.Errorf(
-					"Resolve(%q) step %d = %s, want %s",
-					test.order,
-					i,
-					timeline.Steps[i].Panel,
-					want,
-				)
-			}
-		}
-
-		if test.wantProgressRej > 0 {
-			for _, step := range timeline.Steps {
-				if step.Panel == display.PanelBusProgress && step.Refresh != test.wantProgressRej {
-					t.Errorf(
-						"progress refresh = %s, want %s",
-						step.Refresh,
-						test.wantProgressRej,
-					)
-				}
-			}
-		}
-
-		if test.wantMapDuration > 0 {
-			for _, step := range timeline.Steps {
-				if step.Panel == display.PanelBusMap && step.Duration != test.wantMapDuration {
-					t.Errorf(
-						"map duration = %s, want %s",
-						step.Duration,
-						test.wantMapDuration,
-					)
-				}
-			}
-		}
+		assertCatalogResolve(t, catalog, test.order, test.wantPanels, test.wantProgressRej, test.wantMapDuration)
 	}
 }
 
@@ -779,85 +852,50 @@ func TestTimelineCatalogResolveForCast(t *testing.T) {
 	catalog := DefaultTimelineCatalog()
 	catalog.intro = entriesForNames([]string{"weather"}) // global intro must NOT leak into casts
 
-	introPanels := func(tl *Timeline) []display.Panel {
-		panels := make([]display.Panel, 0, len(tl.Intro))
-		for _, step := range tl.Intro {
-			panels = append(panels, step.Panel)
-		}
-		return panels
-	}
-
 	// Opt-in is explicit: empty intro plays nothing, even when the
 	// catalog has a configured global intro.
-	timeline, err := catalog.ResolveForCast("bus-focus", "", nil)
-	if err != nil {
-		t.Fatalf("ResolveForCast(no intro): %v", err)
-	}
-
+	timeline := resolveCastOK(t, catalog, "bus-focus", "")
 	if len(timeline.Intro) != 0 {
 		t.Fatalf("cast with empty intro = %+v, want no intro", timeline.Intro)
 	}
-
 	if len(timeline.Steps) == 0 {
 		t.Fatal("cast with empty intro lost the loop")
 	}
 
-	// A single view name works (the main case: weather first).
-	timeline, err = catalog.ResolveForCast("", "weather", nil)
-	if err != nil {
-		t.Fatalf("ResolveForCast(weather intro): %v", err)
+	// Intro expressions: a single view name and a comma-separated list.
+	introCases := []struct {
+		order, intro string
+		want         []display.Panel
+	}{
+		{"", "weather", []display.Panel{display.PanelWeather}},
+		{"bus-focus", "weather,bus.map", []display.Panel{display.PanelWeather, display.PanelBusMap}},
 	}
 
-	panels := introPanels(timeline)
-	if len(panels) != 1 || panels[0] != display.PanelWeather {
-		t.Fatalf("intro panels = %v, want [weather]", panels)
-	}
-
-	// A comma-separated list.
-	timeline, err = catalog.ResolveForCast("bus-focus", "weather,bus.map", nil)
-	if err != nil {
-		t.Fatalf("ResolveForCast(list intro): %v", err)
-	}
-
-	panels = introPanels(timeline)
-	if len(panels) != 2 ||
-		panels[0] != display.PanelWeather ||
-		panels[1] != display.PanelBusMap {
-		t.Fatalf("intro panels = %v, want [weather bus-map]", panels)
+	for _, test := range introCases {
+		assertIntroPanels(t, resolveCastOK(t, catalog, test.order, test.intro), test.want...)
 	}
 
 	// A preset name expands to that preset's order as the intro.
-	timeline, err = catalog.ResolveForCast("", "bus-focus", nil)
-	if err != nil {
-		t.Fatalf("ResolveForCast(preset intro): %v", err)
-	}
-
-	panels = introPanels(timeline)
-	if len(panels) != 4 || panels[0] != display.PanelBusMap {
+	timeline = resolveCastOK(t, catalog, "", "bus-focus")
+	if panels := introPanels(timeline); len(panels) != 4 || panels[0] != display.PanelBusMap {
 		t.Fatalf("bus-focus intro = %v", panels)
 	}
 
 	// Loop order still resolves alongside any intro expression.
-	timeline, err = catalog.ResolveForCast("interleaved", "weather", nil)
-	if err != nil {
-		t.Fatalf("ResolveForCast(interleaved): %v", err)
-	}
-
+	timeline = resolveCastOK(t, catalog, "interleaved", "weather")
 	if len(timeline.Steps) != 6 || timeline.Steps[0].Panel != display.PanelWeather {
 		t.Fatalf("interleaved loop = %d steps", len(timeline.Steps))
 	}
 
-	// Unknown views reject the whole cast resolution.
-	if _, err := catalog.ResolveForCast("", "mup", nil); err == nil {
-		t.Fatal("ResolveForCast(unknown intro view) = nil error")
-	}
-
-	if _, err := catalog.ResolveForCast("", "no-such-preset", nil); err == nil {
-		t.Fatal("ResolveForCast(unknown intro preset) = nil error")
-	}
-
-	if _, err := catalog.ResolveForCast("no-such-preset", "weather", nil); err == nil {
-		t.Fatal("ResolveForCast(unknown order) = nil error")
+	// Unknown views and presets reject the whole cast resolution.
+	for _, bad := range []struct{ order, intro string }{
+		{"", "mup"},
+		{"", "no-such-preset"},
+		{"no-such-preset", "weather"},
+	} {
+		if _, err := catalog.ResolveForCast(bad.order, bad.intro, nil); err == nil {
+			t.Errorf("ResolveForCast(%q, %q) = nil error", bad.order, bad.intro)
+		}
 	}
 
 	// Intro length is bounded like the order.
@@ -895,25 +933,17 @@ func TestBoardServiceResolveTimelineForCast(t *testing.T) {
 
 	// No intro requested: only the loop, even though the catalog
 	// configures a global intro.
-	timeline, err := board.ResolveTimelineForCast("", "", nil)
-	if err != nil {
-		t.Fatalf("ResolveTimelineForCast(empty): %v", err)
+	timeline := resolveBoardCastOK(t, board, "", "")
+	if len(timeline.Intro) != 0 {
+		t.Fatalf("cast intro = %+v, want none", timeline.Intro)
 	}
-
-	if len(timeline.Intro) != 0 || len(timeline.Steps) != 1 || timeline.Steps[0].Panel != display.PanelBus {
+	if len(timeline.Steps) != 1 || timeline.Steps[0].Panel != display.PanelBus {
 		t.Fatalf("cast timeline = %+v", timeline)
 	}
 
 	// Opt-in intro from a single view name.
-	timeline, err = board.ResolveTimelineForCast("bus-focus", "weather", nil)
-	if err != nil {
-		t.Fatalf("ResolveTimelineForCast(intro): %v", err)
-	}
-
-	if len(timeline.Intro) != 1 || timeline.Intro[0].Panel != display.PanelWeather {
-		t.Fatalf("cast intro = %+v", timeline.Intro)
-	}
-
+	timeline = resolveBoardCastOK(t, board, "bus-focus", "weather")
+	assertIntroPanels(t, timeline, display.PanelWeather)
 	if len(timeline.Steps) != 4 || timeline.Steps[0].Panel != display.PanelBusMap {
 		t.Fatalf("cast loop = %+v", timeline.Steps)
 	}
@@ -927,34 +957,21 @@ func TestBoardServiceResolveTimelineForCast(t *testing.T) {
 		TimelinePath: "",
 	})
 
-	timeline, err = defaultBoard.ResolveTimelineForCast("", "", nil)
-	if err != nil {
-		t.Fatalf("default ResolveTimelineForCast: %v", err)
-	}
-
+	timeline = resolveBoardCastOK(t, defaultBoard, "", "")
 	if timeline == nil || len(timeline.Steps) == 0 {
 		t.Fatalf("default cast timeline = %+v", timeline)
 	}
 
-	timeline, err = defaultBoard.ResolveTimelineForCast("", "weather", nil)
-	if err != nil {
-		t.Fatalf("default ResolveTimelineForCast(intro): %v", err)
-	}
-
-	if len(timeline.Intro) != 1 || timeline.Intro[0].Panel != display.PanelWeather {
-		t.Fatalf("default cast intro = %+v", timeline.Intro)
-	}
+	timeline = resolveBoardCastOK(t, defaultBoard, "", "weather")
+	assertIntroPanels(t, timeline, display.PanelWeather)
 
 	// The default catalog route still unwraps the global intro for
 	// non-cast (preview / default timeline) consumers.
-	timeline, err = loaded.Resolve("")
+	resolved, err := loaded.Resolve("")
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-
-	if len(timeline.Intro) != 1 || timeline.Intro[0].Panel != display.PanelWeather {
-		t.Fatalf("default resolve intro = %+v", timeline.Intro)
-	}
+	assertIntroPanels(t, resolved, display.PanelWeather)
 }
 
 func TestTimelineCatalogGroupedEntriesAndOverrides(t *testing.T) {
@@ -999,28 +1016,12 @@ presets:
 		t.Fatalf("Resolve: %v", err)
 	}
 
-	want := []struct {
-		panel    display.Panel
-		duration time.Duration
-		refresh  time.Duration
-	}{
-		{display.PanelWeather, 2 * time.Minute, time.Minute},
-		{display.PanelBus, 2 * time.Minute, time.Minute},
-		{display.PanelWeather, 30 * time.Second, 10 * time.Second},
-		{display.PanelBusMap, 45 * time.Second, 15 * time.Second},
-	}
-
-	if len(timeline.Steps) != len(want) {
-		t.Fatalf("Resolve produced %d steps, want %d: %+v", len(timeline.Steps), len(want), timeline.Steps)
-	}
-
-	for i, step := range timeline.Steps {
-		if step.Panel != want[i].panel ||
-			step.Duration != want[i].duration ||
-			step.Refresh != want[i].refresh {
-			t.Errorf("step %d = %+v, want %+v", i, step, want[i])
-		}
-	}
+	assertSteps(t, timeline, []TimelineStep{
+		{Panel: display.PanelWeather, Duration: 2 * time.Minute, Refresh: time.Minute},
+		{Panel: display.PanelBus, Duration: 2 * time.Minute, Refresh: time.Minute},
+		{Panel: display.PanelWeather, Duration: 30 * time.Second, Refresh: 10 * time.Second},
+		{Panel: display.PanelBusMap, Duration: 45 * time.Second, Refresh: 15 * time.Second},
+	})
 
 	// Per-preset duration overrides apply when an alarm references the preset.
 	presetTimeline, err := catalog.Resolve("morning-commute")
@@ -1045,10 +1046,7 @@ presets:
 func TestTimelineCatalogEntryExpressionOverrides(t *testing.T) {
 	catalog := DefaultTimelineCatalog()
 
-	timeline, err := catalog.ResolveForCast("weather:2m:30s,bus.map:45s:15s,weather:3m", "", nil)
-	if err != nil {
-		t.Fatalf("ResolveForCast: %v", err)
-	}
+	timeline := resolveCastOK(t, catalog, "weather:2m:30s,bus.map:45s:15s,weather:3m", "")
 
 	if len(timeline.Steps) != 3 {
 		t.Fatalf("timeline = %+v", timeline.Steps)
@@ -1070,15 +1068,15 @@ func TestTimelineCatalogEntryExpressionOverrides(t *testing.T) {
 	}
 
 	// A single word that names a preset still expands to that preset.
-	presetTimeline, err := catalog.ResolveForCast("bus-focus", "", nil)
-	if err != nil || len(presetTimeline.Steps) != 4 {
-		t.Fatalf("ResolveForCast(bus-focus): %v, steps = %+v", err, presetTimeline.Steps)
+	presetTimeline := resolveCastOK(t, catalog, "bus-focus", "")
+	if len(presetTimeline.Steps) != 4 {
+		t.Fatalf("ResolveForCast(bus-focus): steps = %+v", presetTimeline.Steps)
 	}
 
 	// A single plain view name (not a preset) resolves to a one-view order.
-	single, err := catalog.ResolveForCast("weather", "", nil)
-	if err != nil || len(single.Steps) != 1 || single.Steps[0].Panel != display.PanelWeather {
-		t.Fatalf("ResolveForCast(weather): %v, steps = %+v", err, single.Steps)
+	single := resolveCastOK(t, catalog, "weather", "")
+	if len(single.Steps) != 1 || single.Steps[0].Panel != display.PanelWeather {
+		t.Fatalf("ResolveForCast(weather): steps = %+v", single.Steps)
 	}
 
 	bad := []string{
