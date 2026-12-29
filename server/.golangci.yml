@@ -1,0 +1,27 @@
+version: "2"
+
+# Lint configuration for the Go server module. Run from server/:
+#
+#   GOCACHE=/tmp/go-build-cache golangci-lint run ./...
+#
+# third_party/ holds a vendored, locally patched go-chromecast as its
+# own Go module, so ./... never reaches it and no exclusion is needed.
+
+run:
+  tests: true
+
+linters:
+  # standard: errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    - dupl
+    - funlen
+    - gocyclo
+  settings:
+    dupl:
+      threshold: 150
+    funlen:
+      lines: 80
+      statements: 50
+    gocyclo:
+      min-complexity: 15
