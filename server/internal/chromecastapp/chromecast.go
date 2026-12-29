@@ -802,7 +802,7 @@ func (s *ChromecastService) startFestiveLighting(
 	resolver := s.festiveLights
 	s.mu.Unlock()
 
-	if hue == nil || resolver == nil || !TimelineHasCalendarIntro(timeline) {
+	if !festiveLightingArmed(hue, resolver, timeline) {
 		return
 	}
 
@@ -824,6 +824,17 @@ func (s *ChromecastService) startFestiveLighting(
 			log.Printf("Chromecast: festive lighting during board intro: %v", err)
 		}
 	}()
+}
+
+// festiveLightingArmed reports whether the ceremony can start: the Hue
+// service and the light resolver are both configured, and the timeline
+// carries a calendar intro to light.
+func festiveLightingArmed(
+	hue *hueapp.HueService,
+	resolver func(time.Time) ([]string, int, bool),
+	timeline *board.Timeline,
+) bool {
+	return hue != nil && resolver != nil && TimelineHasCalendarIntro(timeline)
 }
 
 func TimelineHasCalendarIntro(timeline *board.Timeline) bool {
