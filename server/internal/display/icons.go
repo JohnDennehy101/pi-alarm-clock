@@ -56,14 +56,14 @@ func isNightHour(hour int) bool {
 	return hour >= 20 || hour < 6
 }
 
-func drawWeatherIcon(
-	dc *gg.Context,
-	code int,
-	cx float64,
-	cy float64,
-	size float64,
-	night bool,
-) {
+// iconSpot is a weather icon's geometry: centre point and size.
+type iconSpot struct {
+	cx, cy, size float64
+}
+
+func drawWeatherIcon(dc *gg.Context, code int, spot iconSpot, night bool) {
+	cx, cy, size := spot.cx, spot.cy, spot.size
+
 	switch kindForCode(code) {
 	case kindClear:
 		if night {

@@ -408,9 +408,7 @@ func (r *BoardRenderer) drawCurrent(
 	drawWeatherIcon(
 		dc,
 		current.Code,
-		60+temperatureWidth+55,
-		405,
-		100,
+		iconSpot{cx: 60 + temperatureWidth + 55, cy: 405, size: 100},
 		isNightHour(current.Time.Hour()),
 	)
 
@@ -480,9 +478,7 @@ func (r *BoardRenderer) drawHourlyColumn(dc *gg.Context, hour weather.Conditions
 	drawWeatherIcon(
 		dc,
 		hour.Code,
-		x,
-		600,
-		40,
+		iconSpot{cx: x, cy: 600, size: 40},
 		isNightHour(hour.Time.Hour()),
 	)
 
