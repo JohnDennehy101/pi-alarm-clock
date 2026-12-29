@@ -360,22 +360,41 @@ func (r *BoardRenderer) drawCalendarDoors(
 		x := calendarRegionLeft + float64((door-1)%calendarDoorsColumns)*cellW
 		y := calendarRegionTop + float64((door-1)/calendarDoorsColumns)*cellH
 
-		r.drawCalendarDoorCell(dc, theme, x+5, y+5, cellW-10, cellH-10, door, grid)
+		cell := newCalendarDoorCell(
+			drawRect{x: x + 5, y: y + 5, w: cellW - 10, h: cellH - 10},
+			door,
+			grid,
+		)
+
+		r.drawCalendarDoorCell(dc, theme, cell)
 	}
 }
 
-func (r *BoardRenderer) drawCalendarDoorCell(
-	dc *gg.Context,
-	theme *CalendarTheme,
-	x, y, w, h float64,
-	day int,
-	grid *CalendarGrid,
-) {
-	completed := grid.Today > 0 && day < grid.Today
-	isToday := grid.Today == day
+// calendarDoorCell is one advent door cell's draw state: its rect, day
+// number, and whether the day is today or already completed.
+type calendarDoorCell struct {
+	drawRect
+	day       int
+	isToday   bool
+	completed bool
+}
 
-	border := color.RGBA{R: 62, G: 70, B: 86, A: 255}
-	fill := color.RGBA{R: 22, G: 25, B: 33, A: 255}
+// newCalendarDoorCell builds a door cell's draw state from the grid.
+func newCalendarDoorCell(rect drawRect, day int, grid *CalendarGrid) calendarDoorCell {
+	return calendarDoorCell{
+		drawRect:  rect,
+		day:       day,
+		isToday:   grid.Today == day,
+		completed: grid.Today > 0 && day < grid.Today,
+	}
+}
+
+// doorCellColors resolves a door cell's border and fill from its day
+// state and the theme: the plain palette, themed by christmas, then
+// overridden for today and completed days.
+func doorCellColors(theme *CalendarTheme, isToday, completed bool) (border, fill color.RGBA) {
+	border = color.RGBA{R: 62, G: 70, B: 86, A: 255}
+	fill = color.RGBA{R: 22, G: 25, B: 33, A: 255}
 
 	if theme.Style == CalendarStyleChristmas {
 		border = color.RGBA{R: 61, G: 104, B: 74, A: 255}
@@ -395,16 +414,22 @@ func (r *BoardRenderer) drawCalendarDoorCell(
 		}
 	}
 
-	dc.DrawRoundedRectangle(x, y, w, h, 10)
+	return border, fill
+}
+
+func (r *BoardRenderer) drawCalendarDoorCell(dc *gg.Context, theme *CalendarTheme, cell calendarDoorCell) {
+	border, fill := doorCellColors(theme, cell.isToday, cell.completed)
+
+	dc.DrawRoundedRectangle(cell.x, cell.y, cell.w, cell.h, 10)
 	dc.SetColor(fill)
 	dc.Fill()
 
-	dc.DrawRoundedRectangle(x, y, w, h, 10)
+	dc.DrawRoundedRectangle(cell.x, cell.y, cell.w, cell.h, 10)
 	dc.SetLineWidth(2)
 	dc.SetColor(border)
 	dc.Stroke()
 
-	if isToday {
+	if cell.isToday {
 		dc.SetFontFace(r.face(40))
 		dc.SetColor(theme.Accent)
 	} else {
@@ -413,15 +438,15 @@ func (r *BoardRenderer) drawCalendarDoorCell(
 	}
 
 	dc.DrawStringAnchored(
-		fmt.Sprintf("%d", day),
-		x+w/2,
-		y+h/2,
+		fmt.Sprintf("%d", cell.day),
+		cell.x+cell.w/2,
+		cell.y+cell.h/2,
 		0.5,
 		0.5,
 	)
 
-	if completed {
-		r.drawCrossMark(dc, x, y, w, h, theme.Accent)
+	if cell.completed {
+		r.drawCrossMark(dc, cell.x, cell.y, cell.w, cell.h, theme.Accent)
 	}
 }
 
