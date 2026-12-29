@@ -57,6 +57,28 @@ func storeBoardPresets(db *sql.DB, filePresets []filePreset) error {
 	}
 	defer tx.Rollback()
 
+	if err := seedBuiltinBoardPresets(tx); err != nil {
+		return err
+	}
+
+	if err := upsertFileBoardPresets(tx, filePresets); err != nil {
+		return err
+	}
+
+	if err := backfillAlarmPresetRefs(tx); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("committing board preset import: %w", err)
+	}
+
+	return nil
+}
+
+// seedBuiltinBoardPresets inserts the built-in presets in sorted name
+// order; the file presets upsert over any same-named built-in after.
+func seedBuiltinBoardPresets(tx *sql.Tx) error {
 	names := make([]string, 0, len(builtinBoardPresets))
 	for name := range builtinBoardPresets {
 		names = append(names, name)
@@ -74,9 +96,14 @@ func storeBoardPresets(db *sql.DB, filePresets []filePreset) error {
 		}
 	}
 
+	return nil
+}
+
+// upsertFileBoardPresets imports the timeline file's presets: a file
+// preset replaces a same-named built-in's composition; the built-in
+// flag stays with the name.
+func upsertFileBoardPresets(tx *sql.Tx, filePresets []filePreset) error {
 	for _, preset := range filePresets {
-		// A file preset replaces a same-named built-in's composition;
-		// the built-in flag stays with the name.
 		if _, err := tx.Exec(
 			`INSERT INTO board_presets (name, composition, built_in)
 			 VALUES (?, ?, ?)
@@ -89,9 +116,13 @@ func storeBoardPresets(db *sql.DB, filePresets []filePreset) error {
 		}
 	}
 
-	// A stored expression that exactly matches a preset name resolved to
-	// that preset before this migration, so moving it to the reference
-	// column preserves cast behavior.
+	return nil
+}
+
+// backfillAlarmPresetRefs moves stored expressions that exactly match a
+// preset name to the reference column: they resolved to that preset
+// before this migration, so the move preserves cast behavior.
+func backfillAlarmPresetRefs(tx *sql.Tx) error {
 	if _, err := tx.Exec(
 		`UPDATE alarms
 		    SET board_timeline_preset = board_timeline,
@@ -100,10 +131,6 @@ func storeBoardPresets(db *sql.DB, filePresets []filePreset) error {
 		    AND board_timeline IN (SELECT name FROM board_presets)`,
 	); err != nil {
 		return fmt.Errorf("backfilling alarm preset references: %w", err)
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("committing board preset import: %w", err)
 	}
 
 	return nil
