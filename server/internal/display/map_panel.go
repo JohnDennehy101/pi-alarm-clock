@@ -457,43 +457,50 @@ func rectFree(candidate mapRect, placed []mapRect) bool {
 	return true
 }
 
+// busBadge carries everything one bus's badge draws with beyond the
+// device context and the trip: the bus's projected position, the placed
+// badge rect and its width, and the marker colour and route face.
+type busBadge struct {
+	anchor      pixelPoint
+	rect        mapRect
+	width       float64
+	markerColor color.RGBA
+	routeFace   font.Face
+}
+
 // drawMapBusBadge draws the leader line, badge background, and route text
 // for a single bus.
 func (r *BoardRenderer) drawMapBusBadge(
 	dc *gg.Context,
 	trip MapTrip,
-	x, y float64,
-	chosenRect mapRect,
-	badgeWidth float64,
-	markerColor color.RGBA,
-	routeFace font.Face,
+	badge busBadge,
 ) {
-	badgeX := (chosenRect.x0 + chosenRect.x1) / 2
-	badgeY := (chosenRect.y0 + chosenRect.y1) / 2
+	badgeX := (badge.rect.x0 + badge.rect.x1) / 2
+	badgeY := (badge.rect.y0 + badge.rect.y1) / 2
 
-	leaderY := chosenRect.y1
-	if badgeY < y {
-		leaderY = chosenRect.y0
+	leaderY := badge.rect.y1
+	if badgeY < badge.anchor.y {
+		leaderY = badge.rect.y0
 	}
 
-	if leaderY != y {
+	if leaderY != badge.anchor.y {
 		dc.SetColor(color.RGBA{R: 154, G: 164, B: 178, A: 200})
 		dc.SetLineWidth(2)
-		dc.DrawLine(x, y, badgeX, leaderY)
+		dc.DrawLine(badge.anchor.x, badge.anchor.y, badgeX, leaderY)
 		dc.Stroke()
 	}
 
-	dc.SetColor(markerColor)
+	dc.SetColor(badge.markerColor)
 	dc.DrawRoundedRectangle(
-		chosenRect.x0,
-		chosenRect.y0,
-		badgeWidth,
+		badge.rect.x0,
+		badge.rect.y0,
+		badge.width,
 		badgeHeight,
 		7,
 	)
 	dc.Fill()
 
-	dc.SetFontFace(routeFace)
+	dc.SetFontFace(badge.routeFace)
 	dc.SetColor(color.RGBA{R: 13, G: 15, B: 20, A: 255})
 	dc.DrawStringAnchored(trip.Route, badgeX, badgeY, 0.5, 0.46)
 }
@@ -502,11 +509,10 @@ func (r *BoardRenderer) drawMapBusBadge(
 func (r *BoardRenderer) drawMapBusMinutes(
 	dc *gg.Context,
 	trip MapTrip,
-	x, y float64,
-	chosenRect mapRect,
+	badge busBadge,
 ) {
-	badgeY := (chosenRect.y0 + chosenRect.y1) / 2
-	badgeX := (chosenRect.x0 + chosenRect.x1) / 2
+	badgeY := (badge.rect.y0 + badge.rect.y1) / 2
+	badgeX := (badge.rect.x0 + badge.rect.x1) / 2
 
 	label := "due"
 	if trip.MinutesToStop > 0 {
@@ -516,11 +522,11 @@ func (r *BoardRenderer) drawMapBusMinutes(
 	dc.SetFontFace(r.face(26))
 	dc.SetColor(color.RGBA{R: 154, G: 164, B: 178, A: 255})
 
-	if badgeY < y {
+	if badgeY < badge.anchor.y {
 		dc.DrawStringAnchored(
 			label,
 			badgeX,
-			chosenRect.y0-minutesLabelOffset,
+			badge.rect.y0-minutesLabelOffset,
 			0.5,
 			0.5,
 		)
@@ -528,7 +534,7 @@ func (r *BoardRenderer) drawMapBusMinutes(
 		dc.DrawStringAnchored(
 			label,
 			badgeX,
-			chosenRect.y1+minutesLabelOffset,
+			badge.rect.y1+minutesLabelOffset,
 			0.5,
 			0.5,
 		)
@@ -574,8 +580,16 @@ func (r *BoardRenderer) drawMapBuses(
 		chosenRect := placeMapBusBadge(x, y, badgeWidth, placed)
 		placed = append(placed, chosenRect)
 
-		r.drawMapBusBadge(dc, trip, x, y, chosenRect, badgeWidth, markerColor, routeFace)
-		r.drawMapBusMinutes(dc, trip, x, y, chosenRect)
+		badge := busBadge{
+			anchor:      pixelPoint{x, y},
+			rect:        chosenRect,
+			width:       badgeWidth,
+			markerColor: markerColor,
+			routeFace:   routeFace,
+		}
+
+		r.drawMapBusBadge(dc, trip, badge)
+		r.drawMapBusMinutes(dc, trip, badge)
 	}
 }
 
