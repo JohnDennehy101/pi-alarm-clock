@@ -189,53 +189,47 @@ func (c *Client) SetLightBrightness(
 	return nil
 }
 
+// forEachLight applies one per-light update to every light on the
+// bridge, stopping at the first failure. The lights are fetched once
+// up front, so all updates address the same snapshot.
+func (c *Client) forEachLight(
+	ctx context.Context,
+	update func(ctx context.Context, lightID string) error,
+) error {
+	lights, err := c.GetLights(ctx)
+	if err != nil {
+		return err
+	}
+
+	for _, light := range lights {
+		if err := update(ctx, light.Id); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func (c *Client) SetBrightness(ctx context.Context, brightness int) error {
 	if brightness < 1 || brightness > 100 {
 		return fmt.Errorf("brightness must be between 1 and 100")
 	}
 
-	lights, err := c.GetLights(ctx)
-	if err != nil {
-		return err
-	}
-
-	for _, light := range lights {
-		if err := c.SetLightBrightness(ctx, light.Id, brightness); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return c.forEachLight(ctx, func(ctx context.Context, lightID string) error {
+		return c.SetLightBrightness(ctx, lightID, brightness)
+	})
 }
 
 func (c *Client) TurnOn(ctx context.Context) error {
-	lights, err := c.GetLights(ctx)
-	if err != nil {
-		return err
-	}
-
-	for _, light := range lights {
-		if err := c.SetLightPower(ctx, light.Id, true); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return c.forEachLight(ctx, func(ctx context.Context, lightID string) error {
+		return c.SetLightPower(ctx, lightID, true)
+	})
 }
 
 func (c *Client) TurnOff(ctx context.Context) error {
-	lights, err := c.GetLights(ctx)
-	if err != nil {
-		return err
-	}
-
-	for _, light := range lights {
-		if err := c.SetLightPower(ctx, light.Id, false); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return c.forEachLight(ctx, func(ctx context.Context, lightID string) error {
+		return c.SetLightPower(ctx, lightID, false)
+	})
 }
 
 func (c *Client) SetLightColourTemperature(
