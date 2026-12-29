@@ -24,6 +24,13 @@ type hueBridge interface {
 // sleeper pauses between retry attempts; tests inject a no-op.
 type sleeper func(d time.Duration)
 
+// ColourPoint is a CIE xy gamut position for the bridge's colour
+// lights. It groups the coordinates so colour updates take one value
+// instead of a long argument list.
+type ColourPoint struct {
+	X, Y float64
+}
+
 // requireLightID validates a light ID before any bridge call. Guard lives
 // here so future stricter ID validation happens in one place.
 func requireLightID(lightID string) error {
@@ -267,7 +274,7 @@ func (c *Client) SetLightColourTemperature(
 func (c *Client) SetLightColourXY(
 	ctx context.Context,
 	lightID string,
-	x, y float64,
+	point ColourPoint,
 	brightness int,
 ) error {
 	if err := requireLightID(lightID); err != nil {
@@ -284,8 +291,8 @@ func (c *Client) SetLightColourXY(
 		},
 		Color: &openhue.Color{
 			Xy: openhue.GamutPosition{
-				X: float32(x),
-				Y: float32(y),
+				X: float32(point.X),
+				Y: float32(point.Y),
 			},
 		},
 	}

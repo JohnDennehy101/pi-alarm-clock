@@ -14,6 +14,7 @@ import (
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/hue"
 	"github.com/openhue/openhue-go"
 )
 
@@ -300,7 +301,7 @@ func (f *fakeHueBridge) SetLightColourTemperature(ctx context.Context, lightID s
 	return nil
 }
 
-func (f *fakeHueBridge) SetLightColourXY(ctx context.Context, lightID string, x, y float64, brightness int) error {
+func (f *fakeHueBridge) SetLightColourXY(ctx context.Context, lightID string, point hue.ColourPoint, brightness int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -309,7 +310,7 @@ func (f *fakeHueBridge) SetLightColourXY(ctx context.Context, lightID string, x,
 		return err
 	}
 
-	xy := [2]float64{x, y}
+	xy := [2]float64{point.X, point.Y}
 	state.xy = &xy
 	state.mirek = nil
 	state.brightness = brightness

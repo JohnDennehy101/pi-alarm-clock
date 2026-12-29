@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/calendar"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/hue"
 )
 
 // Festive lighting: while the advent ceremony plays on the board, the
@@ -125,9 +126,10 @@ func (s *HueService) RunFestiveLighting(
 
 	colour := festiveColourForDay(day)
 	x, y := rgbToXY(colour.r, colour.g, colour.b)
+	point := hue.ColourPoint{X: x, Y: y}
 
 	for _, id := range lightIDs {
-		if err := s.setLightColourXY(ctx, id, x, y, brightness); err != nil {
+		if err := s.setLightColourXY(ctx, id, point, brightness); err != nil {
 			log.Printf(
 				"Hue festive lighting: light %s has no colour gamut (%v); controlling brightness only",
 				id,
@@ -216,8 +218,7 @@ func (s *HueService) restoreLights(snaps []festiveLightSnapshot) {
 			if err := s.setLightColourXY(
 				ctx,
 				snap.id,
-				snap.xy[0],
-				snap.xy[1],
+				hue.ColourPoint{X: snap.xy[0], Y: snap.xy[1]},
 				int(snap.brightness),
 			); err != nil {
 				log.Printf("Hue festive lighting: restoring colour of light %s: %v", snap.id, err)
@@ -297,7 +298,7 @@ func (s *HueService) setLightColourTemperature(
 func (s *HueService) setLightColourXY(
 	ctx context.Context,
 	lightID string,
-	x, y float64,
+	point hue.ColourPoint,
 	brightness int,
 ) error {
 	client, err := s.connectedClient()
@@ -305,5 +306,5 @@ func (s *HueService) setLightColourXY(
 		return err
 	}
 
-	return client.SetLightColourXY(ctx, lightID, x, y, brightness)
+	return client.SetLightColourXY(ctx, lightID, point, brightness)
 }

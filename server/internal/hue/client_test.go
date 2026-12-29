@@ -320,7 +320,7 @@ func TestSetLightColourXYValid(t *testing.T) {
 	bridge := &fakeBridge{}
 	client := newTestClient(bridge)
 
-	if err := client.SetLightColourXY(context.Background(), "light-1", 0.5, 0.4, 80); err != nil {
+	if err := client.SetLightColourXY(context.Background(), "light-1", ColourPoint{X: 0.5, Y: 0.4}, 80); err != nil {
 		t.Fatalf("SetLightColourXY: %v", err)
 	}
 
@@ -351,7 +351,7 @@ func TestSetLightColourXYZeroBrightnessOmitsDimming(t *testing.T) {
 	bridge := &fakeBridge{}
 	client := newTestClient(bridge)
 
-	if err := client.SetLightColourXY(context.Background(), "light-1", 0.5, 0.4, 0); err != nil {
+	if err := client.SetLightColourXY(context.Background(), "light-1", ColourPoint{X: 0.5, Y: 0.4}, 0); err != nil {
 		t.Fatalf("SetLightColourXY: %v", err)
 	}
 

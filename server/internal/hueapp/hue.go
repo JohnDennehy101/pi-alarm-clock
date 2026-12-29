@@ -39,7 +39,7 @@ type hueBridge interface {
 	SetLightColourXY(
 		ctx context.Context,
 		lightID string,
-		x, y float64,
+		point hue.ColourPoint,
 		brightness int,
 	) error
 }
