@@ -68,27 +68,30 @@ func (r *MediaRepository) List() ([]MediaItem, error) {
 	}
 	defer rows.Close()
 
+	items, err := scanMediaItems(rows)
+	if err != nil {
+		return nil, err
+	}
+
+	refByMedia, err := r.mediaReferences()
+	if err != nil {
+		return nil, err
+	}
+
+	attachMediaReferences(items, refByMedia)
+
+	return items, nil
+}
+
+// scanMediaItems scans the media_items rows into items.
+func scanMediaItems(rows *sql.Rows) ([]MediaItem, error) {
 	items := make([]MediaItem, 0)
 
 	for rows.Next() {
-		var item MediaItem
-		var thumb sql.NullString
-		var createdAt string
-
-		if err := rows.Scan(
-			&item.ID, &item.Name, &item.FilePath, &thumb,
-			&item.ByteSize, &createdAt,
-		); err != nil {
-			return nil, fmt.Errorf("scanning media item: %w", err)
+		item, err := scanMediaItem(rows)
+		if err != nil {
+			return nil, err
 		}
-
-		item.ThumbPath = thumb.String
-
-		if item.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt); err != nil {
-			return nil, fmt.Errorf("parsing media created_at %q: %w", createdAt, err)
-		}
-
-		item.ReferencedBy = make([]string, 0)
 
 		items = append(items, item)
 	}
@@ -97,11 +100,39 @@ func (r *MediaRepository) List() ([]MediaItem, error) {
 		return nil, fmt.Errorf("iterating media items: %w", err)
 	}
 
-	refByMedia, err := r.mediaReferences()
-	if err != nil {
-		return nil, err
+	return items, nil
+}
+
+// scanMediaItem scans one media_items row, parsing its created_at
+// timestamp and starting its reference list empty.
+func scanMediaItem(rows *sql.Rows) (MediaItem, error) {
+	var item MediaItem
+	var thumb sql.NullString
+	var createdAt string
+
+	if err := rows.Scan(
+		&item.ID, &item.Name, &item.FilePath, &thumb,
+		&item.ByteSize, &createdAt,
+	); err != nil {
+		return MediaItem{}, fmt.Errorf("scanning media item: %w", err)
 	}
 
+	item.ThumbPath = thumb.String
+
+	parsed, err := time.Parse(time.RFC3339Nano, createdAt)
+	if err != nil {
+		return MediaItem{}, fmt.Errorf("parsing media created_at %q: %w", createdAt, err)
+	}
+	item.CreatedAt = parsed
+
+	item.ReferencedBy = make([]string, 0)
+
+	return item, nil
+}
+
+// attachMediaReferences fills each item's ReferencedBy from the
+// reference map, keeping each media's references in the map's order.
+func attachMediaReferences(items []MediaItem, refByMedia map[string][]mediaReference) {
 	indexByID := make(map[string]int, len(items))
 	for i, item := range items {
 		indexByID[item.ID] = i
@@ -114,8 +145,6 @@ func (r *MediaRepository) List() ([]MediaItem, error) {
 			}
 		}
 	}
-
-	return items, nil
 }
 
 // Insert stores source as a normalised 1280x720 original with a
