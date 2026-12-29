@@ -319,43 +319,88 @@ func (r *CalendarRepository) Delete(id string) error {
 	return nil
 }
 
-// ListEntries returns a calendar's entries ordered by date.
-func (r *CalendarRepository) ListEntries(calendarID string) ([]CalendarEntry, error) {
+// calendarListQuery describes one calendar-scoped list query for
+// listCalendarContent: its SQL and the nouns its error messages use —
+// listing and iterating name the rows collectively, scanning names one
+// row.
+type calendarListQuery struct {
+	sql      string
+	noun     string
+	scanNoun string
+}
+
+var (
+	entriesListQuery = calendarListQuery{
+		sql: `SELECT date, media_id, message FROM calendar_entries
+			 WHERE calendar_id = ? ORDER BY date`,
+		noun:     "entries",
+		scanNoun: "entry",
+	}
+	assignmentsListQuery = calendarListQuery{
+		sql: `SELECT date, media_id FROM calendar_assignments
+			 WHERE calendar_id = ? ORDER BY date`,
+		noun:     "assignments",
+		scanNoun: "assignment",
+	}
+	poolListQuery = calendarListQuery{
+		sql: `SELECT media_id FROM calendar_pool
+			 WHERE calendar_id = ? ORDER BY position`,
+		noun:     "pool",
+		scanNoun: "pool",
+	}
+)
+
+// listCalendarContent runs one calendar-scoped list query: it verifies
+// the calendar exists, queries the rows, and scans each into an item
+// built by the scan closure, wrapping failures with the query's nouns.
+func listCalendarContent[T any](
+	r *CalendarRepository,
+	calendarID string,
+	list calendarListQuery,
+	scan func(rows *sql.Rows, item *T) error,
+) ([]T, error) {
 	if err := r.ensureExists(calendarID); err != nil {
 		return nil, err
 	}
 
-	rows, err := r.db.Query(
-		`SELECT date, media_id, message FROM calendar_entries
-		 WHERE calendar_id = ? ORDER BY date`,
-		calendarID,
-	)
+	rows, err := r.db.Query(list.sql, calendarID)
 	if err != nil {
-		return nil, fmt.Errorf("listing calendar entries: %w", err)
+		return nil, fmt.Errorf("listing calendar %s: %w", list.noun, err)
 	}
 	defer rows.Close()
 
-	entries := make([]CalendarEntry, 0)
+	items := make([]T, 0)
 
 	for rows.Next() {
-		var entry CalendarEntry
+		var item T
+		if err := scan(rows, &item); err != nil {
+			return nil, fmt.Errorf("scanning calendar %s: %w", list.scanNoun, err)
+		}
+
+		items = append(items, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating calendar %s: %w", list.noun, err)
+	}
+
+	return items, nil
+}
+
+// ListEntries returns a calendar's entries ordered by date.
+func (r *CalendarRepository) ListEntries(calendarID string) ([]CalendarEntry, error) {
+	return listCalendarContent(r, calendarID, entriesListQuery, func(rows *sql.Rows, entry *CalendarEntry) error {
 		var mediaID sql.NullString
 
 		if err := rows.Scan(&entry.Date, &mediaID, &entry.Message); err != nil {
-			return nil, fmt.Errorf("scanning calendar entry: %w", err)
+			return err
 		}
 
 		entry.MediaID = mediaID.String
 		entry.HasMedia = mediaID.Valid
 
-		entries = append(entries, entry)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterating calendar entries: %w", err)
-	}
-
-	return entries, nil
+		return nil
+	})
 }
 
 // calendarContentKind names one kind of dated calendar content — an
@@ -402,37 +447,9 @@ func (r *CalendarRepository) DeleteEntry(calendarID, date string) error {
 
 // ListAssignments returns a calendar's assignments ordered by date.
 func (r *CalendarRepository) ListAssignments(calendarID string) ([]CalendarAssignment, error) {
-	if err := r.ensureExists(calendarID); err != nil {
-		return nil, err
-	}
-
-	rows, err := r.db.Query(
-		`SELECT date, media_id FROM calendar_assignments
-		 WHERE calendar_id = ? ORDER BY date`,
-		calendarID,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("listing calendar assignments: %w", err)
-	}
-	defer rows.Close()
-
-	assignments := make([]CalendarAssignment, 0)
-
-	for rows.Next() {
-		var assignment CalendarAssignment
-
-		if err := rows.Scan(&assignment.Date, &assignment.MediaID); err != nil {
-			return nil, fmt.Errorf("scanning calendar assignment: %w", err)
-		}
-
-		assignments = append(assignments, assignment)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterating calendar assignments: %w", err)
-	}
-
-	return assignments, nil
+	return listCalendarContent(r, calendarID, assignmentsListQuery, func(rows *sql.Rows, assignment *CalendarAssignment) error {
+		return rows.Scan(&assignment.Date, &assignment.MediaID)
+	})
 }
 
 // SetAssignment records (or replaces) the assignment for a date.
@@ -587,37 +604,9 @@ func replaceAssignmentRows(
 
 // Pool returns a calendar's pool media IDs in position order.
 func (r *CalendarRepository) Pool(calendarID string) ([]string, error) {
-	if err := r.ensureExists(calendarID); err != nil {
-		return nil, err
-	}
-
-	rows, err := r.db.Query(
-		`SELECT media_id FROM calendar_pool
-		 WHERE calendar_id = ? ORDER BY position`,
-		calendarID,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("listing calendar pool: %w", err)
-	}
-	defer rows.Close()
-
-	pool := make([]string, 0)
-
-	for rows.Next() {
-		var mediaID string
-
-		if err := rows.Scan(&mediaID); err != nil {
-			return nil, fmt.Errorf("scanning calendar pool: %w", err)
-		}
-
-		pool = append(pool, mediaID)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterating calendar pool: %w", err)
-	}
-
-	return pool, nil
+	return listCalendarContent(r, calendarID, poolListQuery, func(rows *sql.Rows, mediaID *string) error {
+		return rows.Scan(mediaID)
+	})
 }
 
 // DayResolution gathers the rows the content resolution derives a date's
