@@ -186,70 +186,21 @@ type importedMedia struct {
 func importMediaFiles(tx *sql.Tx, mediaDir, imageDir string) (importedMedia, error) {
 	imported := importedMedia{byFile: map[string]string{}}
 
-	entries, err := os.ReadDir(imageDir)
+	names, err := adventImageNames(imageDir)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return imported, nil
-		}
-
-		return imported, fmt.Errorf("reading advent image dir %s: %w", imageDir, err)
+		return imported, err
 	}
-
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-
-		ext := strings.ToLower(filepath.Ext(entry.Name()))
-		if ext == ".jpg" || ext == ".jpeg" {
-			names = append(names, entry.Name())
-		}
-	}
-	sort.Strings(names)
 
 	thumbDir := filepath.Join(mediaDir, "thumbs")
 
 	for _, name := range names {
-		source, err := filepath.Abs(filepath.Join(imageDir, name))
+		id, err := importMediaFile(tx, thumbDir, imageDir, name)
 		if err != nil {
-			return imported, fmt.Errorf("resolving advent image %q: %w", name, err)
-		}
-
-		info, err := os.Stat(source)
-		if err != nil {
-			return imported, fmt.Errorf("statting advent image %q: %w", name, err)
-		}
-
-		img, err := decodeImportImage(source)
-		if err != nil {
-			log.Printf("database: skipping advent image %s: %v", source, err)
-
-			continue
-		}
-
-		id, err := newID()
-		if err != nil {
-			return imported, fmt.Errorf("generating media id: %w", err)
-		}
-
-		thumbPath := filepath.Join(thumbDir, id+".jpg")
-
-		if err := os.MkdirAll(thumbDir, 0o755); err != nil {
-			return imported, fmt.Errorf("creating thumbnail dir: %w", err)
-		}
-
-		if err := writeThumbnail(img, thumbPath); err != nil {
 			return imported, err
 		}
 
-		if _, err := tx.Exec(
-			`INSERT INTO media_items (id, name, file_path, thumb_path, byte_size, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?)`,
-			id, name, source, thumbPath, info.Size(),
-			time.Now().UTC().Format(time.RFC3339Nano),
-		); err != nil {
-			return imported, fmt.Errorf("importing media %q: %w", name, err)
+		if id == "" {
+			continue
 		}
 
 		imported.byFile[name] = id
@@ -257,6 +208,89 @@ func importMediaFiles(tx *sql.Tx, mediaDir, imageDir string) (importedMedia, err
 	}
 
 	return imported, nil
+}
+
+// adventImageNames lists the jpeg filenames under imageDir in sorted
+// order, returning nil when the directory does not exist.
+func adventImageNames(imageDir string) ([]string, error) {
+	entries, err := os.ReadDir(imageDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+
+		return nil, fmt.Errorf("reading advent image dir %s: %w", imageDir, err)
+	}
+
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if isJPEGFile(entry) {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+
+	return names, nil
+}
+
+// isJPEGFile reports whether a directory entry is a jpeg file.
+func isJPEGFile(entry os.DirEntry) bool {
+	if entry.IsDir() {
+		return false
+	}
+
+	ext := strings.ToLower(filepath.Ext(entry.Name()))
+
+	return ext == ".jpg" || ext == ".jpeg"
+}
+
+// importMediaFile registers one image as a media item with its
+// thumbnail, returning the new media id. A file that cannot be decoded
+// is skipped with a log line and returns an empty id, leaving entries
+// and ledger rows naming it with no media link.
+func importMediaFile(tx *sql.Tx, thumbDir, imageDir, name string) (string, error) {
+	source, err := filepath.Abs(filepath.Join(imageDir, name))
+	if err != nil {
+		return "", fmt.Errorf("resolving advent image %q: %w", name, err)
+	}
+
+	info, err := os.Stat(source)
+	if err != nil {
+		return "", fmt.Errorf("statting advent image %q: %w", name, err)
+	}
+
+	img, err := decodeImportImage(source)
+	if err != nil {
+		log.Printf("database: skipping advent image %s: %v", source, err)
+
+		return "", nil
+	}
+
+	id, err := newID()
+	if err != nil {
+		return "", fmt.Errorf("generating media id: %w", err)
+	}
+
+	thumbPath := filepath.Join(thumbDir, id+".jpg")
+
+	if err := os.MkdirAll(thumbDir, 0o755); err != nil {
+		return "", fmt.Errorf("creating thumbnail dir: %w", err)
+	}
+
+	if err := writeThumbnail(img, thumbPath); err != nil {
+		return "", err
+	}
+
+	if _, err := tx.Exec(
+		`INSERT INTO media_items (id, name, file_path, thumb_path, byte_size, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		id, name, source, thumbPath, info.Size(),
+		time.Now().UTC().Format(time.RFC3339Nano),
+	); err != nil {
+		return "", fmt.Errorf("importing media %q: %w", name, err)
+	}
+
+	return id, nil
 }
 
 func importCalendarEntries(
