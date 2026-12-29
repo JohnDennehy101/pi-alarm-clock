@@ -32,15 +32,10 @@ func liveBoard(renderer *BoardRenderer) http.HandlerFunc {
 			return
 		}
 
-		panel := PanelWeather
-		if value := r.URL.Query().Get("panel"); value != "" {
-			parsed, err := ParsePanel(value)
-			if err != nil {
-				http.Error(w, "unknown board panel", http.StatusBadRequest)
-				return
-			}
-
-			panel = parsed
+		panel, err := boardPanel(r.URL.Query().Get("panel"))
+		if err != nil {
+			http.Error(w, "unknown board panel", http.StatusBadRequest)
+			return
 		}
 
 		// The optional calendar parameter addresses the calendar the
@@ -80,11 +75,26 @@ func liveBoard(renderer *BoardRenderer) http.HandlerFunc {
 			return
 		}
 
-		if renderer.preview != nil {
-			renderer.preview.store(panel, calendarID, png)
-		}
+		renderer.storePreview(panel, calendarID, png)
 
 		writeBoardPNG(w, r, png)
+	}
+}
+
+// boardPanel parses the optional panel query value, defaulting to the
+// weather panel.
+func boardPanel(value string) (Panel, error) {
+	if value == "" {
+		return PanelWeather, nil
+	}
+
+	return ParsePanel(value)
+}
+
+// storePreview caches a render when the preview cache is attached.
+func (r *BoardRenderer) storePreview(panel Panel, calendarID string, png []byte) {
+	if r.preview != nil {
+		r.preview.store(panel, calendarID, png)
 	}
 }
 

@@ -49,12 +49,14 @@ func (r *fakeAlarmRepository) Delete(
 	return nil
 }
 
+type sonosOptionalCase struct {
+	name    string
+	sonos   alarm.SonosSettings
+	wantErr string
+}
+
 func TestAlarmServiceCreateSonosOptional(t *testing.T) {
-	tests := []struct {
-		name    string
-		sonos   alarm.SonosSettings
-		wantErr string
-	}{
+	tests := []sonosOptionalCase{
 		{
 			name:  "disabled sonos saves without a target or station",
 			sonos: alarm.SonosSettings{Enabled: false},
@@ -85,38 +87,44 @@ func TestAlarmServiceCreateSonosOptional(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &fakeAlarmRepository{}
-			service := alarmapp.NewService(repo, nil, nil)
-
-			a := &alarm.Alarm{
-				Name:    "test",
-				Time:    "07:00",
-				Enabled: true,
-				Days:    []alarm.Weekday{alarm.Monday},
-				Sonos:   tt.sonos,
-			}
-
-			err := service.Create(context.Background(), a)
-
-			if tt.wantErr != "" {
-				if err == nil || err.Error() != tt.wantErr {
-					t.Fatalf("Create error = %v, want %q", err, tt.wantErr)
-				}
-
-				if repo.created != nil {
-					t.Error("the repository should not receive an invalid alarm")
-				}
-
-				return
-			}
-
-			if err != nil {
-				t.Fatalf("Create error = %v, want nil", err)
-			}
-
-			if repo.created == nil {
-				t.Fatal("the repository did not receive the alarm")
-			}
+			assertSonosOptionalCreate(t, tt)
 		})
+	}
+}
+
+func assertSonosOptionalCreate(t *testing.T, tt sonosOptionalCase) {
+	t.Helper()
+
+	repo := &fakeAlarmRepository{}
+	service := alarmapp.NewService(repo, nil, nil)
+
+	a := &alarm.Alarm{
+		Name:    "test",
+		Time:    "07:00",
+		Enabled: true,
+		Days:    []alarm.Weekday{alarm.Monday},
+		Sonos:   tt.sonos,
+	}
+
+	err := service.Create(context.Background(), a)
+
+	if tt.wantErr != "" {
+		if err == nil || err.Error() != tt.wantErr {
+			t.Fatalf("Create error = %v, want %q", err, tt.wantErr)
+		}
+
+		if repo.created != nil {
+			t.Error("the repository should not receive an invalid alarm")
+		}
+
+		return
+	}
+
+	if err != nil {
+		t.Fatalf("Create error = %v, want nil", err)
+	}
+
+	if repo.created == nil {
+		t.Fatal("the repository did not receive the alarm")
 	}
 }

@@ -646,6 +646,45 @@ func TestTimelineAtWithIntro(t *testing.T) {
 	}
 }
 
+// boundaryWatch tracks the expected boundary sequence during a
+// NextBoundary sweep, failing the test on any deviation.
+type boundaryWatch struct {
+	t        *testing.T
+	start    time.Time
+	expected []time.Duration
+	index    int
+	pinned   time.Time
+}
+
+func (w *boundaryWatch) observe(elapsed int, now, next time.Time) {
+	w.t.Helper()
+
+	if !next.After(now) {
+		w.t.Fatalf("NextBoundary: elapsed %ds: %s not after now", elapsed, next)
+	}
+
+	if !w.pinned.IsZero() && next.Before(w.pinned) {
+		w.t.Fatalf("NextBoundary: elapsed %ds: %s before previous boundary %s", elapsed, next, w.pinned)
+	}
+
+	if !next.After(w.pinned) {
+		w.pinned = next
+		return
+	}
+
+	if w.index >= len(w.expected) {
+		w.t.Fatalf("unexpected extra boundary %s at elapsed %ds", next, elapsed)
+	}
+
+	want := w.start.Add(w.expected[w.index])
+	if next != want {
+		w.t.Fatalf("boundary %d = %s, want %s", w.index, next, want)
+	}
+
+	w.pinned = next
+	w.index++
+}
+
 func TestTimelineNextBoundaryWithIntro(t *testing.T) {
 	timeline := Timeline{
 		Intro: []TimelineStep{
@@ -674,43 +713,18 @@ func TestTimelineNextBoundaryWithIntro(t *testing.T) {
 		570 * time.Second, // map refresh tick, cycle 3
 	}
 
-	boundaryIndex := 0
-	pinned := time.Time{}
+	watch := &boundaryWatch{t: t, start: start, expected: expectedBoundaries}
 
 	totalSeconds := int((timeline.IntroTotal() + 2*timeline.Total()) / time.Second)
 
 	for elapsed := 0; elapsed <= totalSeconds+15; elapsed++ {
 		now := start.Add(time.Duration(elapsed) * time.Second)
 
-		next := timeline.NextBoundary(start, now)
-
-		if !next.After(now) {
-			t.Fatalf("NextBoundary: elapsed %ds: %s not after now", elapsed, next)
-		}
-
-		if !pinned.IsZero() && next.Before(pinned) {
-			t.Fatalf("NextBoundary: elapsed %ds: %s before previous boundary %s", elapsed, next, pinned)
-		}
-
-		if next.After(pinned) {
-			if boundaryIndex >= len(expectedBoundaries) {
-				t.Fatalf("unexpected extra boundary %s at elapsed %ds", next, elapsed)
-			}
-
-			want := start.Add(expectedBoundaries[boundaryIndex])
-			if next != want {
-				t.Fatalf("boundary %d = %s, want %s", boundaryIndex, next, want)
-			}
-
-			pinned = next
-			boundaryIndex++
-		} else {
-			pinned = next
-		}
+		watch.observe(elapsed, now, timeline.NextBoundary(start, now))
 	}
 
-	if boundaryIndex != len(expectedBoundaries) {
-		t.Fatalf("reached %d boundaries, want %d", boundaryIndex, len(expectedBoundaries))
+	if watch.index != len(expectedBoundaries) {
+		t.Fatalf("reached %d boundaries, want %d", watch.index, len(expectedBoundaries))
 	}
 }
 
@@ -766,13 +780,15 @@ func TestTimelineIntroValidation(t *testing.T) {
 	}
 }
 
+type catalogIntroCase struct {
+	name      string
+	file      string
+	wantIntro []string
+	wantError bool
+}
+
 func TestTimelineCatalogIntroDecode(t *testing.T) {
-	tests := []struct {
-		name      string
-		file      string
-		wantIntro []string
-		wantError bool
-	}{
+	tests := []catalogIntroCase{
 		{
 			name:      "no intro section",
 			file:      "order: [bus.schedule]\n",
@@ -806,43 +822,57 @@ func TestTimelineCatalogIntroDecode(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		path := filepath.Join(t.TempDir(), "board-timeline.yml")
+		t.Run(test.name, func(t *testing.T) {
+			assertCatalogIntroCase(t, test)
+		})
+	}
+}
 
-		if err := os.WriteFile(path, []byte(test.file), 0o600); err != nil {
-			t.Fatalf("%s: write: %v", test.name, err)
+func assertCatalogIntroCase(t *testing.T, test catalogIntroCase) {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "board-timeline.yml")
+
+	if err := os.WriteFile(path, []byte(test.file), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	catalog, err := LoadTimelineCatalog(path)
+
+	if test.wantError {
+		if err == nil {
+			t.Error("LoadTimelineCatalog err = nil, want error")
 		}
 
-		catalog, err := LoadTimelineCatalog(path)
+		return
+	}
 
-		if test.wantError {
-			if err == nil {
-				t.Errorf("%s: LoadTimelineCatalog err = nil, want error", test.name)
-			}
+	if err != nil {
+		t.Fatalf("LoadTimelineCatalog: %v", err)
+	}
 
-			continue
-		}
+	assertIntroNames(t, catalog.intro, test.wantIntro)
 
-		if err != nil {
-			t.Fatalf("%s: LoadTimelineCatalog: %v", test.name, err)
-		}
+	timeline, err := catalog.Resolve("")
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
 
-		if len(catalog.intro) != len(test.wantIntro) {
-			t.Fatalf("%s: intro = %v, want %v", test.name, catalog.intro, test.wantIntro)
-		}
+	if len(timeline.Intro) != len(test.wantIntro) {
+		t.Fatalf("timeline intro = %d steps, want %d", len(timeline.Intro), len(test.wantIntro))
+	}
+}
 
-		for i := range test.wantIntro {
-			if string(catalog.intro[i].Name) != test.wantIntro[i] {
-				t.Errorf("%s: intro[%d] = %s, want %s", test.name, i, catalog.intro[i], test.wantIntro[i])
-			}
-		}
+func assertIntroNames(t *testing.T, intro []viewEntry, want []string) {
+	t.Helper()
 
-		timeline, err := catalog.Resolve("")
-		if err != nil {
-			t.Fatalf("%s: Resolve: %v", test.name, err)
-		}
+	if len(intro) != len(want) {
+		t.Fatalf("intro = %v, want %v", intro, want)
+	}
 
-		if len(timeline.Intro) != len(test.wantIntro) {
-			t.Fatalf("%s: timeline intro = %d steps, want %d", test.name, len(timeline.Intro), len(test.wantIntro))
+	for i := range want {
+		if string(intro[i].Name) != want[i] {
+			t.Errorf("intro[%d] = %s, want %s", i, intro[i].Name, want[i])
 		}
 	}
 }

@@ -74,7 +74,7 @@ type alarmRow struct {
 var alarmColumns = func() string {
 	cols := make([]string, 0, reflect.TypeOf(alarmRow{}).NumField())
 	t := reflect.TypeOf(alarmRow{})
-	for i := 0; i < t.NumField(); i++ {
+	for i := range t.NumField() {
 		cols = append(cols, t.Field(i).Tag.Get("db"))
 	}
 	return strings.Join(cols, ", ")
@@ -85,7 +85,7 @@ var alarmColumns = func() string {
 func scanDestinations(row *alarmRow) []any {
 	v := reflect.ValueOf(row).Elem()
 	dests := make([]any, 0, v.NumField())
-	for i := 0; i < v.NumField(); i++ {
+	for i := range v.NumField() {
 		dests = append(dests, v.Field(i).Addr().Interface())
 	}
 	return dests
@@ -97,7 +97,7 @@ func scanDestinations(row *alarmRow) []any {
 func writeValues(row *alarmRow) []any {
 	v := reflect.ValueOf(row).Elem()
 	vals := make([]any, 0, v.NumField())
-	for i := 0; i < v.NumField(); i++ {
+	for i := range v.NumField() {
 		vals = append(vals, writeValue(v.Field(i)))
 	}
 	return vals
@@ -138,7 +138,7 @@ var placeholders = func() string {
 var updateAssignments = func() string {
 	t := reflect.TypeOf(alarmRow{})
 	parts := make([]string, 0, t.NumField()-2)
-	for i := 0; i < t.NumField(); i++ {
+	for i := range t.NumField() {
 		col := t.Field(i).Tag.Get("db")
 		if col == "id" || col == "created_at" {
 			continue
@@ -154,7 +154,7 @@ func updateValues(row *alarmRow) []any {
 	all := writeValues(row)
 	t := reflect.TypeOf(alarmRow{})
 	vals := make([]any, 0, len(all))
-	for i := 0; i < t.NumField(); i++ {
+	for i := range t.NumField() {
 		col := t.Field(i).Tag.Get("db")
 		if col == "id" || col == "created_at" {
 			continue
