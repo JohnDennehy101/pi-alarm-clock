@@ -34,6 +34,9 @@ func OpenStore(path string) (*Store, error) {
 
 	store := &Store{path: path}
 
+	// #nosec G304 -- path is the operator-configured data directory
+	// joined with a fixed filename at startup (cmd/api/main.go); no
+	// request input reaches it.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
