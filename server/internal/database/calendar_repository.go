@@ -358,10 +358,23 @@ func (r *CalendarRepository) ListEntries(calendarID string) ([]CalendarEntry, er
 	return entries, nil
 }
 
+// calendarContentKind names one kind of dated calendar content — an
+// entry or an assignment — for the shared write and delete paths: its
+// name in error messages and its not-found sentinel.
+type calendarContentKind struct {
+	name     string
+	notFound error
+}
+
+var (
+	entryContent      = calendarContentKind{name: "entry", notFound: ErrCalendarEntryNotFound}
+	assignmentContent = calendarContentKind{name: "assignment", notFound: ErrCalendarAssignmentNotFound}
+)
+
 // SetEntry pins (or re-pins) the entry for a date. An empty mediaID
 // stores the entry with no media link.
 func (r *CalendarRepository) SetEntry(calendarID, date, mediaID, message string) error {
-	return r.setCalendarContent(calendarID, date, "entry", func(normalized string) error {
+	return r.setCalendarContent(calendarID, date, entryContent, func(normalized string) error {
 		var media any
 		if mediaID != "" {
 			media = mediaID
@@ -380,28 +393,11 @@ func (r *CalendarRepository) SetEntry(calendarID, date, mediaID, message string)
 
 // DeleteEntry unpins the entry for a date.
 func (r *CalendarRepository) DeleteEntry(calendarID, date string) error {
-	if err := r.ensureExists(calendarID); err != nil {
-		return err
-	}
-
-	result, err := r.db.Exec(
-		`DELETE FROM calendar_entries WHERE calendar_id = ? AND date = ?`,
+	return r.deleteCalendarContent(
 		calendarID, date,
+		`DELETE FROM calendar_entries WHERE calendar_id = ? AND date = ?`,
+		entryContent,
 	)
-	if err != nil {
-		return fmt.Errorf("deleting calendar entry: %w", err)
-	}
-
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("checking deleted calendar entry: %w", err)
-	}
-
-	if affected == 0 {
-		return ErrCalendarEntryNotFound
-	}
-
-	return nil
 }
 
 // ListAssignments returns a calendar's assignments ordered by date.
@@ -441,7 +437,7 @@ func (r *CalendarRepository) ListAssignments(calendarID string) ([]CalendarAssig
 
 // SetAssignment records (or replaces) the assignment for a date.
 func (r *CalendarRepository) SetAssignment(calendarID, date, mediaID string) error {
-	return r.setCalendarContent(calendarID, date, "assignment", func(normalized string) error {
+	return r.setCalendarContent(calendarID, date, assignmentContent, func(normalized string) error {
 		_, err := r.db.Exec(
 			`INSERT INTO calendar_assignments (calendar_id, date, media_id)
 			 VALUES (?, ?, ?)
@@ -458,7 +454,8 @@ func (r *CalendarRepository) SetAssignment(calendarID, date, mediaID string) err
 // normalizing the date. The write closure receives the normalized date;
 // a failure maps through calendarWriteError naming the content kind.
 func (r *CalendarRepository) setCalendarContent(
-	calendarID, date, kind string,
+	calendarID, date string,
+	kind calendarContentKind,
 	write func(normalizedDate string) error,
 ) error {
 	if err := r.ensureExists(calendarID); err != nil {
@@ -471,7 +468,7 @@ func (r *CalendarRepository) setCalendarContent(
 	}
 
 	if err := write(normalized); err != nil {
-		return calendarWriteError(err, fmt.Sprintf("setting calendar %s %s", kind, normalized))
+		return calendarWriteError(err, fmt.Sprintf("setting calendar %s %s", kind.name, normalized))
 	}
 
 	return nil
@@ -479,25 +476,36 @@ func (r *CalendarRepository) setCalendarContent(
 
 // DeleteAssignment removes the assignment for a date.
 func (r *CalendarRepository) DeleteAssignment(calendarID, date string) error {
+	return r.deleteCalendarContent(
+		calendarID, date,
+		`DELETE FROM calendar_assignments WHERE calendar_id = ? AND date = ?`,
+		assignmentContent,
+	)
+}
+
+// deleteCalendarContent removes one dated content row after verifying
+// the calendar exists, mapping a write failure and an empty result to
+// the content kind's error and not-found sentinel.
+func (r *CalendarRepository) deleteCalendarContent(
+	calendarID, date, query string,
+	kind calendarContentKind,
+) error {
 	if err := r.ensureExists(calendarID); err != nil {
 		return err
 	}
 
-	result, err := r.db.Exec(
-		`DELETE FROM calendar_assignments WHERE calendar_id = ? AND date = ?`,
-		calendarID, date,
-	)
+	result, err := r.db.Exec(query, calendarID, date)
 	if err != nil {
-		return fmt.Errorf("deleting calendar assignment: %w", err)
+		return fmt.Errorf("deleting calendar %s: %w", kind.name, err)
 	}
 
 	affected, err := result.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("checking deleted calendar assignment: %w", err)
+		return fmt.Errorf("checking deleted calendar %s: %w", kind.name, err)
 	}
 
 	if affected == 0 {
-		return ErrCalendarAssignmentNotFound
+		return kind.notFound
 	}
 
 	return nil
