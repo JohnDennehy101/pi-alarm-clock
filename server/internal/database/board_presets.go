@@ -26,6 +26,13 @@ type filePreset struct {
 	composition string
 }
 
+// viewName is a view identifier inside a preset composition ("weather",
+// "bus.map"). Typing it keeps view names distinct from preset names,
+// raw setting values, and other strings flowing through the preset
+// import. It mirrors board.ViewName, which this package cannot import:
+// board already imports database.
+type viewName string
+
 // importBoardPresets seeds the built-in presets, imports the timeline
 // YAML's presets (a file preset wins over a same-named built-in), and
 // backfills alarm references. It runs after every migration and is a
@@ -257,7 +264,7 @@ func presetEntryComposition(item *yaml.Node) ([]string, error) {
 			return nil, err
 		}
 
-		return presetEntryFromMapping(name, item.Content[1])
+		return presetEntryFromMapping(viewName(name), item.Content[1])
 
 	default:
 		return nil, fmt.Errorf(
@@ -266,7 +273,7 @@ func presetEntryComposition(item *yaml.Node) ([]string, error) {
 	}
 }
 
-func presetEntryFromMapping(name string, value *yaml.Node) ([]string, error) {
+func presetEntryFromMapping(name viewName, value *yaml.Node) ([]string, error) {
 	switch value.Kind {
 	case yaml.ScalarNode:
 		return presetScalarEntry(name, value)
@@ -284,18 +291,18 @@ func presetEntryFromMapping(name string, value *yaml.Node) ([]string, error) {
 
 // presetScalarEntry renders a scalar under a grouped name as the view
 // itself: bus: map.
-func presetScalarEntry(name string, value *yaml.Node) ([]string, error) {
+func presetScalarEntry(name viewName, value *yaml.Node) ([]string, error) {
 	leaf, err := scalarEntryValue("view name", value)
 	if err != nil {
 		return nil, err
 	}
 
-	return []string{name + "." + leaf}, nil
+	return []string{string(name) + "." + leaf}, nil
 }
 
 // presetMappingEntry renders a mapping under a grouped name: timing
 // settings produce one entry, anything else is a view group.
-func presetMappingEntry(name string, value *yaml.Node) ([]string, error) {
+func presetMappingEntry(name viewName, value *yaml.Node) ([]string, error) {
 	if isTimingSettingsMapping(value) {
 		entry, err := settingsEntry(name, value)
 		if err != nil {
@@ -310,7 +317,7 @@ func presetMappingEntry(name string, value *yaml.Node) ([]string, error) {
 
 // presetGroupEntries renders a group mapping (bus: {map: ..., schedule: ...})
 // into one entry per leaf.
-func presetGroupEntries(group string, node *yaml.Node) ([]string, error) {
+func presetGroupEntries(group viewName, node *yaml.Node) ([]string, error) {
 	var entries []string
 
 	for i := 0; i+1 < len(node.Content); i += 2 {
@@ -319,7 +326,7 @@ func presetGroupEntries(group string, node *yaml.Node) ([]string, error) {
 			return nil, err
 		}
 
-		entry, err := presetGroupLeaf(group+"."+leaf, node.Content[i+1])
+		entry, err := presetGroupLeaf(viewName(string(group)+"."+leaf), node.Content[i+1])
 		if err != nil {
 			return nil, err
 		}
@@ -337,7 +344,7 @@ func presetGroupEntries(group string, node *yaml.Node) ([]string, error) {
 // presetGroupLeaf renders one leaf under a group: a scalar is the view's
 // duration shorthand (bus: {map: 30s}), a mapping carries duration and/or
 // refresh settings.
-func presetGroupLeaf(name string, node *yaml.Node) (string, error) {
+func presetGroupLeaf(name viewName, node *yaml.Node) (string, error) {
 	switch node.Kind {
 	case yaml.ScalarNode:
 		raw, err := scalarEntryValue("duration", node)
@@ -350,7 +357,7 @@ func presetGroupLeaf(name string, node *yaml.Node) (string, error) {
 			return "", err
 		}
 
-		return name + ":" + renderDuration(duration), nil
+		return string(name) + ":" + renderDuration(duration), nil
 
 	case yaml.MappingNode:
 		if !isTimingSettingsMapping(node) {
@@ -387,7 +394,7 @@ func isTimingSettingsMapping(node *yaml.Node) bool {
 
 // settingsEntry renders view timing settings as an expression entry
 // (view[:duration[:refresh]]).
-func settingsEntry(name string, node *yaml.Node) (string, error) {
+func settingsEntry(name viewName, node *yaml.Node) (string, error) {
 	var settings timingSettings
 
 	for i := 0; i+1 < len(node.Content); i += 2 {
@@ -411,7 +418,7 @@ type timingSettings struct {
 
 // set applies one settings mapping pair: duration and refresh parse as
 // durations, kind is ignored, anything else is rejected.
-func (s *timingSettings) set(key, name, raw string) error {
+func (s *timingSettings) set(key string, name viewName, raw string) error {
 	var target **time.Duration
 
 	switch key {
@@ -439,12 +446,12 @@ func (s *timingSettings) set(key, name, raw string) error {
 
 // entry renders the collected settings as an expression entry
 // (view[:duration[:refresh]]).
-func (s *timingSettings) entry(name string) (string, error) {
+func (s *timingSettings) entry(name viewName) (string, error) {
 	if s.duration == nil && s.refresh == nil {
 		return "", fmt.Errorf("view %q: expected duration and/or refresh settings", name)
 	}
 
-	entry := name
+	entry := string(name)
 	if s.duration != nil {
 		entry += ":" + renderDuration(*s.duration)
 	}
@@ -468,7 +475,7 @@ func scalarEntryValue(what string, node *yaml.Node) (string, error) {
 	return value, nil
 }
 
-func parseEntryDuration(name, raw string) (time.Duration, error) {
+func parseEntryDuration(name viewName, raw string) (time.Duration, error) {
 	parsed, err := time.ParseDuration(strings.TrimSpace(raw))
 	if err != nil || parsed < time.Second {
 		return 0, fmt.Errorf(
