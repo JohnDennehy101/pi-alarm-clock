@@ -233,34 +233,33 @@ const boardFramePlaybackDuration = time.Minute
 // item reports PLAYING, so the receiver holds the frame for the whole
 // display window. Board frames are PNGs rendered by the board service.
 func (c *Client) LoadImage(ctx context.Context, uri string) error {
-	if uri == "" {
-		return fmt.Errorf("image URI cannot be empty")
-	}
-
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-
-	if err := c.app.QueueLoadURL(uri, "image/png", boardFramePlaybackDuration); err != nil {
-		return fmt.Errorf("loading image on Chromecast: %w", err)
-	}
-
-	return nil
+	return c.loadMedia(ctx, uri, "image", func() error {
+		return c.app.QueueLoadURL(uri, "image/png", boardFramePlaybackDuration)
+	})
 }
 
 // LoadVideo plays a silent mp4 clip through the Default Media Receiver,
 // mirroring LoadVideo duration handling in the board cast loop.
 func (c *Client) LoadVideo(ctx context.Context, uri string) error {
+	return c.loadMedia(ctx, uri, "video", func() error {
+		return c.app.Load(uri, 0, "video/mp4", false, true, false)
+	})
+}
+
+// loadMedia runs one media load behind the shared guards: the URI must
+// be non-empty, the context must not be cancelled, and a load failure
+// wraps with the media kind's message.
+func (c *Client) loadMedia(ctx context.Context, uri, kind string, load func() error) error {
 	if uri == "" {
-		return fmt.Errorf("video URI cannot be empty")
+		return fmt.Errorf("%s URI cannot be empty", kind)
 	}
 
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 
-	if err := c.app.Load(uri, 0, "video/mp4", false, true, false); err != nil {
-		return fmt.Errorf("loading video on Chromecast: %w", err)
+	if err := load(); err != nil {
+		return fmt.Errorf("loading %s on Chromecast: %w", kind, err)
 	}
 
 	return nil
