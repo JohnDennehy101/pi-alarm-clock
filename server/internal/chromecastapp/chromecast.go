@@ -379,7 +379,15 @@ func (s *ChromecastService) CastBoard(
 		return err
 	}
 
-	s.playInitialBoardVideo(ctx, client, start, timeline, "")
+	session := boardCastSession{
+		deviceID:      params.DeviceID,
+		start:         start,
+		windowMinutes: windowMinutes,
+		stopNumber:    params.StopNumber,
+		timeline:      timeline,
+	}
+
+	s.playInitialBoardVideo(ctx, client, session)
 
 	if windowMinutes == 1 {
 		return client.Close()
@@ -392,17 +400,7 @@ func (s *ChromecastService) CastBoard(
 
 		defer client.Close()
 
-		s.refreshBoardCast(
-			context.Background(),
-			client,
-			boardCastSession{
-				deviceID:      params.DeviceID,
-				start:         start,
-				windowMinutes: windowMinutes,
-				stopNumber:    params.StopNumber,
-				timeline:      timeline,
-			},
-		)
+		s.refreshBoardCast(context.Background(), client, session)
 	}()
 
 	return nil
@@ -462,20 +460,18 @@ func (s *ChromecastService) RunBoardCast(
 
 	defer client.Close()
 
-	s.playInitialBoardVideo(ctx, client, start, timeline, params.CalendarID)
+	session := boardCastSession{
+		deviceID:      params.DeviceID,
+		start:         start,
+		windowMinutes: windowMinutes,
+		stopNumber:    params.StopNumber,
+		timeline:      timeline,
+		calendarID:    params.CalendarID,
+	}
 
-	return s.refreshBoardCast(
-		ctx,
-		client,
-		boardCastSession{
-			deviceID:      params.DeviceID,
-			start:         start,
-			windowMinutes: windowMinutes,
-			stopNumber:    params.StopNumber,
-			timeline:      timeline,
-			calendarID:    params.CalendarID,
-		},
-	)
+	s.playInitialBoardVideo(ctx, client, session)
+
+	return s.refreshBoardCast(ctx, client, session)
 }
 
 // timelineFor resolves an alarm's board selection for casting: a
@@ -687,9 +683,7 @@ func (s *ChromecastService) resumeFailedLoad(
 func (s *ChromecastService) playInitialBoardVideo(
 	ctx context.Context,
 	client boardSessionClient,
-	start time.Time,
-	timeline *board.Timeline,
-	calendarID string,
+	session boardCastSession,
 ) {
 	s.mu.Lock()
 	provider := s.boardProvider
@@ -701,16 +695,16 @@ func (s *ChromecastService) playInitialBoardVideo(
 
 	now := time.Now()
 
-	slot := timeline.At(start, now)
+	slot := session.timeline.At(session.start, now)
 	if slot.Kind != board.StepKindVideo {
 		return
 	}
 
 	videoURL, err := provider.BoardVideoURLForTimeline(ctx, board.BoardRenderRequest{
-		SessionStart: start,
+		SessionStart: session.start,
 		RenderTime:   now,
-		Timeline:     timeline,
-		CalendarID:   calendar.CalendarID(calendarID),
+		Timeline:     session.timeline,
+		CalendarID:   calendar.CalendarID(session.calendarID),
 	})
 	if err != nil {
 		// Sentinels (encoder unavailable, encode in flight) are logged
