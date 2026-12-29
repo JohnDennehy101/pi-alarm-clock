@@ -200,16 +200,44 @@ func (s *HueService) RunWakeUpLighting(
 		return nil
 	}
 
+	targetColourTemperature, err := validateWakeUpSettings(settings)
+	if err != nil {
+		return err
+	}
+
+	colourLights, unsupported, err := s.beginWakeUpLighting(ctx, settings)
+	if err != nil {
+		return err
+	}
+
+	if len(unsupported) > 0 {
+		log.Printf(
+			"Hue wake-up lighting: lights %s do not support colour temperature; controlling their brightness only",
+			strings.Join(unsupported, ", "),
+		)
+	}
+
+	if !settings.GradualBrightness {
+		return s.applyWakeUpTarget(ctx, settings, colourLights, targetColourTemperature)
+	}
+
+	return s.rampWakeUpLighting(ctx, settings, colourLights, targetColourTemperature)
+}
+
+// validateWakeUpSettings checks the ramp settings and resolves the
+// target colour temperature, defaulting to neutral daylight when the
+// alarm omits one.
+func validateWakeUpSettings(settings alarm.HueSettings) (int, error) {
 	if len(settings.LightIDs) == 0 {
-		return fmt.Errorf("no Hue lights selected")
+		return 0, fmt.Errorf("no Hue lights selected")
 	}
 
 	if settings.StartBrightness < 0 || settings.StartBrightness > 100 {
-		return fmt.Errorf("starting brightness must be between 0 and 100")
+		return 0, fmt.Errorf("starting brightness must be between 0 and 100")
 	}
 
 	if settings.Brightness < 1 || settings.Brightness > 100 {
-		return fmt.Errorf("target brightness must be between 1 and 100")
+		return 0, fmt.Errorf("target brightness must be between 1 and 100")
 	}
 
 	targetColourTemperature := settings.ColourTemperature
@@ -217,12 +245,18 @@ func (s *HueService) RunWakeUpLighting(
 		targetColourTemperature = dawnDefaultTargetColourTemperature
 	}
 
-	// Each write phase runs under the arbiter's ownership of the lights:
-	// while the festive ceremony holds them the phase waits, then
-	// resumes where it paused once the ceremony releases them.
-	var colourLights, unsupported []string
+	return targetColourTemperature, nil
+}
 
-	if err := s.guardLights(ctx, settings.LightIDs, func() error {
+// beginWakeUpLighting runs the opening phase under the arbiter's
+// ownership of the lights: lights off, the dawn colour temperature,
+// then the starting brightness. It answers the lights that accepted a
+// colour temperature and those that did not.
+func (s *HueService) beginWakeUpLighting(
+	ctx context.Context,
+	settings alarm.HueSettings,
+) (colourLights, unsupported []string, err error) {
+	err = s.guardLights(ctx, settings.LightIDs, func() error {
 		if err := s.SetLightsPower(ctx, settings.LightIDs, false); err != nil {
 			return fmt.Errorf("turning off Hue lights: %w", err)
 		}
@@ -242,46 +276,62 @@ func (s *HueService) RunWakeUpLighting(
 		}
 
 		return nil
-	}); err != nil {
-		return err
-	}
+	})
 
-	if len(unsupported) > 0 {
-		log.Printf(
-			"Hue wake-up lighting: lights %s do not support colour temperature; controlling their brightness only",
-			strings.Join(unsupported, ", "),
-		)
-	}
+	return colourLights, unsupported, err
+}
 
-	if !settings.GradualBrightness {
-		if err := s.guardLights(ctx, settings.LightIDs, func() error {
-			if _, failed := s.applyColourTemperature(
-				ctx,
-				colourLights,
-				targetColourTemperature,
-			); len(failed) > 0 {
-				log.Printf(
-					"Hue wake-up lighting: failed to set target colour for lights %s",
-					strings.Join(failed, ", "),
-				)
-			}
+// applyWakeUpTarget jumps straight to the target state for alarms
+// without a gradual ramp: the target colour on the capable lights,
+// then the target brightness on all of them.
+func (s *HueService) applyWakeUpTarget(
+	ctx context.Context,
+	settings alarm.HueSettings,
+	colourLights []string,
+	targetColourTemperature int,
+) error {
+	return s.guardLights(ctx, settings.LightIDs, func() error {
+		if _, failed := s.applyColourTemperature(
+			ctx,
+			colourLights,
+			targetColourTemperature,
+		); len(failed) > 0 {
+			log.Printf(
+				"Hue wake-up lighting: failed to set target colour for lights %s",
+				strings.Join(failed, ", "),
+			)
+		}
 
-			if err := s.SetLightsBrightness(
-				ctx,
-				settings.LightIDs,
-				settings.Brightness,
-			); err != nil {
-				return fmt.Errorf("setting target brightness: %w", err)
-			}
-
-			return nil
-		}); err != nil {
-			return err
+		if err := s.SetLightsBrightness(
+			ctx,
+			settings.LightIDs,
+			settings.Brightness,
+		); err != nil {
+			return fmt.Errorf("setting target brightness: %w", err)
 		}
 
 		return nil
-	}
+	})
+}
 
+// wakeUpStepValues is one ramp step's target brightness and colour
+// temperature.
+type wakeUpStepValues struct {
+	brightness        int
+	colourTemperature int
+}
+
+// rampWakeUpLighting walks the brightness and colour temperature from
+// their starting values to the targets in ten steps, waiting between
+// steps. Each step's writes run under the arbiter's ownership of the
+// lights, so a step pauses while the festive ceremony holds them and
+// resumes where it paused once they are released.
+func (s *HueService) rampWakeUpLighting(
+	ctx context.Context,
+	settings alarm.HueSettings,
+	colourLights []string,
+	targetColourTemperature int,
+) error {
 	if settings.BrightnessDuration < 1 {
 		return fmt.Errorf("brightness duration must be at least 1 minute")
 	}
@@ -292,54 +342,75 @@ func (s *HueService) RunWakeUpLighting(
 	stepDelay := duration / steps
 
 	for step := 1; step <= steps; step++ {
-		timer := time.NewTimer(stepDelay)
-
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-
-		case <-timer.C:
+		if err := waitWakeUpStep(ctx, stepDelay); err != nil {
+			return err
 		}
 
-		brightness := settings.StartBrightness +
-			(settings.Brightness-settings.StartBrightness)*step/steps
+		values := wakeUpStepValues{
+			brightness: settings.StartBrightness +
+				(settings.Brightness-settings.StartBrightness)*step/steps,
+			colourTemperature: dawnStartColourTemperature +
+				(targetColourTemperature-dawnStartColourTemperature)*step/steps,
+		}
 
-		colourTemperature := dawnStartColourTemperature +
-			(targetColourTemperature-dawnStartColourTemperature)*step/steps
-
-		if err := s.guardLights(ctx, settings.LightIDs, func() error {
-			if err := s.SetLightsBrightness(
-				ctx,
-				settings.LightIDs,
-				brightness,
-			); err != nil {
-				return fmt.Errorf(
-					"setting Hue brightness to %d%%: %w",
-					brightness,
-					err,
-				)
-			}
-
-			if _, failed := s.applyColourTemperature(
-				ctx,
-				colourLights,
-				colourTemperature,
-			); len(failed) > 0 {
-				log.Printf(
-					"Hue wake-up lighting: failed to set colour temperature to %dK for lights %s",
-					colourTemperature,
-					strings.Join(failed, ", "),
-				)
-			}
-
-			return nil
-		}); err != nil {
+		if err := s.writeWakeUpStep(ctx, settings, colourLights, values); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// waitWakeUpStep pauses between ramp steps, answering the context's
+// error when the alarm is cancelled mid-wait.
+func waitWakeUpStep(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// writeWakeUpStep writes one ramp step under the arbiter's ownership:
+// the step brightness on every light, then the step colour temperature
+// on the capable lights.
+func (s *HueService) writeWakeUpStep(
+	ctx context.Context,
+	settings alarm.HueSettings,
+	colourLights []string,
+	values wakeUpStepValues,
+) error {
+	return s.guardLights(ctx, settings.LightIDs, func() error {
+		if err := s.SetLightsBrightness(
+			ctx,
+			settings.LightIDs,
+			values.brightness,
+		); err != nil {
+			return fmt.Errorf(
+				"setting Hue brightness to %d%%: %w",
+				values.brightness,
+				err,
+			)
+		}
+
+		if _, failed := s.applyColourTemperature(
+			ctx,
+			colourLights,
+			values.colourTemperature,
+		); len(failed) > 0 {
+			log.Printf(
+				"Hue wake-up lighting: failed to set colour temperature to %dK for lights %s",
+				values.colourTemperature,
+				strings.Join(failed, ", "),
+			)
+		}
+
+		return nil
+	})
 }
 
 func (s *HueService) applyColourTemperature(
