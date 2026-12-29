@@ -169,19 +169,9 @@ func updateValues(row *alarmRow) []any {
 // alarmToRow converts a domain alarm to its database row representation,
 // handling JSON encoding, nullable fields, and reference trimming.
 func alarmToRow(a *alarm.Alarm, id string, now time.Time) (*alarmRow, error) {
-	daysRaw, err := json.Marshal(a.Days)
+	jsonFields, err := marshalAlarmJSON(a)
 	if err != nil {
-		return nil, fmt.Errorf("encoding alarm days: %w", err)
-	}
-
-	lightIDsRaw, err := json.Marshal(a.Hue.LightIDs)
-	if err != nil {
-		return nil, fmt.Errorf("encoding Hue light IDs: %w", err)
-	}
-
-	plugIDsRaw, err := json.Marshal(a.Kasa.PlugIDs)
-	if err != nil {
-		return nil, fmt.Errorf("encoding Kasa plug IDs: %w", err)
+		return nil, err
 	}
 
 	row := &alarmRow{
@@ -189,7 +179,7 @@ func alarmToRow(a *alarm.Alarm, id string, now time.Time) (*alarmRow, error) {
 		Name:                      a.Name,
 		Time:                      a.Time,
 		Enabled:                   a.Enabled,
-		Days:                      string(daysRaw),
+		Days:                      jsonFields.days,
 		TargetType:                a.Sonos.Target.Type,
 		TargetID:                  a.Sonos.Target.ID,
 		SourceType:                a.Sonos.Source.Type,
@@ -202,14 +192,14 @@ func alarmToRow(a *alarm.Alarm, id string, now time.Time) (*alarmRow, error) {
 		SonosStartVolume:          a.Sonos.StartVolume,
 		SonosStartOffset:          a.Sonos.StartOffsetMinutes,
 		HueEnabled:                a.Hue.Enabled,
-		HueLightIDs:               string(lightIDsRaw),
+		HueLightIDs:               jsonFields.lightIDs,
 		HueStartOffset:            a.Hue.StartOffsetMinutes,
 		HueStartBrightness:        a.Hue.StartBrightness,
 		HueBrightness:             a.Hue.Brightness,
 		HueGradualBrightness:      a.Hue.GradualBrightness,
 		HueBrightnessDuration:     a.Hue.BrightnessDuration,
 		KasaEnabled:               a.Kasa.Enabled,
-		KasaPlugIDs:               string(plugIDsRaw),
+		KasaPlugIDs:               jsonFields.plugIDs,
 		ChromecastEnabled:         a.Chromecast.Enabled,
 		ChromecastDeviceID:        a.Chromecast.DeviceID,
 		ChromecastDisplayOffset:   a.Chromecast.DisplayOffsetMinutes,
@@ -220,6 +210,51 @@ func alarmToRow(a *alarm.Alarm, id string, now time.Time) (*alarmRow, error) {
 		UpdatedAt:                 now.Format(time.RFC3339Nano),
 	}
 
+	setNullableFields(row, a)
+
+	return row, nil
+}
+
+// alarmJSONFields holds the JSON-encoded columns of an alarm row.
+type alarmJSONFields struct {
+	days     string
+	lightIDs string
+	plugIDs  string
+}
+
+// marshalAlarmJSON encodes the alarm's JSON columns in row order:
+// days, Hue light IDs, Kasa plug IDs.
+func marshalAlarmJSON(a *alarm.Alarm) (alarmJSONFields, error) {
+	days, err := marshalJSON(a.Days, "alarm days")
+	if err != nil {
+		return alarmJSONFields{}, err
+	}
+
+	lightIDs, err := marshalJSON(a.Hue.LightIDs, "Hue light IDs")
+	if err != nil {
+		return alarmJSONFields{}, err
+	}
+
+	plugIDs, err := marshalJSON(a.Kasa.PlugIDs, "Kasa plug IDs")
+	if err != nil {
+		return alarmJSONFields{}, err
+	}
+
+	return alarmJSONFields{days: days, lightIDs: lightIDs, plugIDs: plugIDs}, nil
+}
+
+func marshalJSON(v any, what string) (string, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return "", fmt.Errorf("encoding %s: %w", what, err)
+	}
+
+	return string(raw), nil
+}
+
+// setNullableFields fills the row's nullable columns from the domain
+// alarm: zero values stay NULL.
+func setNullableFields(row *alarmRow, a *alarm.Alarm) {
 	if a.Date != nil {
 		row.Date = sql.NullString{String: a.Date.Format("2006-01-02"), Valid: true}
 	}
@@ -240,8 +275,6 @@ func alarmToRow(a *alarm.Alarm, id string, now time.Time) (*alarmRow, error) {
 	if trimmed := strings.TrimSpace(a.Chromecast.CalendarID); trimmed != "" {
 		row.ChromecastCalendarID = sql.NullString{String: trimmed, Valid: true}
 	}
-
-	return row, nil
 }
 
 // rowToAlarm converts a database row back to a domain alarm, handling
