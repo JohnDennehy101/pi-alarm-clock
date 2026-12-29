@@ -130,17 +130,7 @@ func (s *KasaService) switchPlug(
 	plugID string,
 	on bool,
 ) error {
-	s.mu.RLock()
-	var target kasa.Plug
-	var found bool
-	for _, plug := range s.plugs {
-		if plug.ID == plugID {
-			target, found = plug, true
-			break
-		}
-	}
-	s.mu.RUnlock()
-
+	target, found := s.findPlug(plugID)
 	if !found {
 		return fmt.Errorf("switching Kasa plug %s: %w", plugID, ErrKasaPlugNotFound)
 	}
@@ -149,14 +139,35 @@ func (s *KasaService) switchPlug(
 		return fmt.Errorf("switching Kasa plug %s: %w", plugID, err)
 	}
 
+	s.markPlugState(plugID, on)
+
+	return nil
+}
+
+// findPlug looks up a plug in the discovered cache, answering false
+// when the ID is unknown.
+func (s *KasaService) findPlug(plugID string) (kasa.Plug, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, plug := range s.plugs {
+		if plug.ID == plugID {
+			return plug, true
+		}
+	}
+
+	return kasa.Plug{}, false
+}
+
+// markPlugState updates a cached plug's On after a successful switch.
+func (s *KasaService) markPlugState(plugID string, on bool) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	for i, plug := range s.plugs {
 		if plug.ID == plugID {
 			s.plugs[i].On = on
 			break
 		}
 	}
-	s.mu.Unlock()
-
-	return nil
 }
