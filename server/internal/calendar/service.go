@@ -1075,26 +1075,51 @@ func decodeImageFile(path string) (image.Image, error) {
 
 func parseHexColour(value string) (color.RGBA, error) {
 	value = strings.TrimSpace(value)
-	if !strings.HasPrefix(value, "#") || (len(value) != 7 && len(value) != 9) {
+	if !validHexColourShape(value) {
 		return color.RGBA{}, fmt.Errorf("invalid colour %q", value)
 	}
 
-	var r, g, b, a uint64
-	var err error
-
 	if len(value) == 7 {
-		if _, err = fmt.Sscanf(value, "#%02x%02x%02x", &r, &g, &b); err != nil {
+		r, g, b, err := scanRGB(value)
+		if err != nil {
 			return color.RGBA{}, err
 		}
 
-		a = 255
-	} else {
-		if _, err = fmt.Sscanf(value, "#%02x%02x%02x%02x", &r, &g, &b, &a); err != nil {
-			return color.RGBA{}, err
-		}
+		return color.RGBA{R: uint8(r), G: uint8(g), B: uint8(b), A: 255}, nil
+	}
+
+	r, g, b, a, err := scanRGBA(value)
+	if err != nil {
+		return color.RGBA{}, err
 	}
 
 	return color.RGBA{R: uint8(r), G: uint8(g), B: uint8(b), A: uint8(a)}, nil
+}
+
+// validHexColourShape reports whether value has the shape of a hex
+// colour: a leading # followed by six or eight hex digits.
+func validHexColourShape(value string) bool {
+	if !strings.HasPrefix(value, "#") {
+		return false
+	}
+
+	return len(value) == 7 || len(value) == 9
+}
+
+// scanRGB scans a #rrggbb colour into its red, green, and blue
+// channels.
+func scanRGB(value string) (r, g, b uint64, err error) {
+	_, err = fmt.Sscanf(value, "#%02x%02x%02x", &r, &g, &b)
+
+	return r, g, b, err
+}
+
+// scanRGBA scans a #rrggbbaa colour into its red, green, blue, and
+// alpha channels.
+func scanRGBA(value string) (r, g, b, a uint64, err error) {
+	_, err = fmt.Sscanf(value, "#%02x%02x%02x%02x", &r, &g, &b, &a)
+
+	return r, g, b, a, err
 }
 
 // --- Media normalisation ---
