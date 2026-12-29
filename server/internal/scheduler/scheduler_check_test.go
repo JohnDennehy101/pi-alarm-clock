@@ -92,13 +92,7 @@ func (e *recordingExecutor) counts() (audio, lighting, plugs, board int) {
 
 // runCheck invokes the scheduler's check once with fresh dedup maps.
 func runCheck(s *Scheduler) {
-	s.check(
-		context.Background(),
-		make(map[string]string),
-		make(map[string]string),
-		make(map[string]string),
-		make(map[string]string),
-	)
+	s.check(context.Background(), newFiredLegs())
 }
 
 // runCheckWithMaps invokes check with the caller's dedup maps, so a test
@@ -107,7 +101,12 @@ func runCheckWithMaps(
 	s *Scheduler,
 	audio, lighting, plugs, image map[string]string,
 ) {
-	s.check(context.Background(), audio, lighting, plugs, image)
+	s.check(context.Background(), firedLegs{
+		audio:    audio,
+		lighting: lighting,
+		plugs:    plugs,
+		image:    image,
+	})
 }
 
 func TestSchedulerCheckFiresAudioAtOccurrence(t *testing.T) {

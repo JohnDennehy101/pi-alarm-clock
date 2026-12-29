@@ -205,19 +205,16 @@ func (s *Scheduler) Run(ctx context.Context) {
 	ticker := time.NewTicker(checkInterval)
 	defer ticker.Stop()
 
-	audioFired := make(map[string]string)
-	lightingFired := make(map[string]string)
-	plugsFired := make(map[string]string)
-	imageFired := make(map[string]string)
+	fired := newFiredLegs()
 
-	s.check(ctx, audioFired, lightingFired, plugsFired, imageFired)
+	s.check(ctx, fired)
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.check(ctx, audioFired, lightingFired, plugsFired, imageFired)
+			s.check(ctx, fired)
 		}
 	}
 }
@@ -266,12 +263,29 @@ func (l *fireLeg) tryFire(ctx context.Context, currentMinute time.Time) {
 	}
 }
 
+// firedLegs holds the dedup maps for the four alarm output legs: the
+// occurrence each alarm last fired for, per leg, so a leg never fires
+// twice for one occurrence.
+type firedLegs struct {
+	audio    map[string]string
+	lighting map[string]string
+	plugs    map[string]string
+	image    map[string]string
+}
+
+// newFiredLegs answers empty dedup maps for all four legs.
+func newFiredLegs() firedLegs {
+	return firedLegs{
+		audio:    make(map[string]string),
+		lighting: make(map[string]string),
+		plugs:    make(map[string]string),
+		image:    make(map[string]string),
+	}
+}
+
 func (s *Scheduler) check(
 	ctx context.Context,
-	audioFired map[string]string,
-	lightingFired map[string]string,
-	plugsFired map[string]string,
-	imageFired map[string]string,
+	fired firedLegs,
 ) {
 	alarms, err := s.alarms.List(ctx)
 	if err != nil {
@@ -290,82 +304,93 @@ func (s *Scheduler) check(
 			continue
 		}
 
-		occurrenceKey := occurrence.Format("2006-01-02")
-
-		// preOccurrenceDeadline returns the due-window deadline for legs
-		// that fire before the occurrence (audio, lighting). When the
-		// start offset is zero the fire time equals the occurrence, so
-		// the deadline extends one minute past it to include the
-		// occurrence minute itself — matching the original exact-match
-		// semantics. With a non-zero offset the window closes at the
-		// occurrence.
-		preOccurrenceDeadline := func(fireTime time.Time) time.Time {
-			if d := fireTime.Add(time.Minute); d.After(occurrence) {
-				return d
-			}
-			return occurrence
-		}
-
-		lightingFireTime := occurrence.Add(-time.Duration(a.Hue.StartOffsetMinutes) * time.Minute)
-		audioFireTime := occurrence.Add(-time.Duration(a.Sonos.StartOffsetMinutes) * time.Minute)
-		imageFireTime := occurrence.Add(time.Duration(a.Chromecast.DisplayOffsetMinutes) * time.Minute)
-
-		legs := []fireLeg{
-			{
-				enabled:       a.Hue.Enabled,
-				fireTime:      lightingFireTime,
-				deadline:      preOccurrenceDeadline(lightingFireTime),
-				fired:         lightingFired,
-				alarmID:       a.ID,
-				occurrenceKey: occurrenceKey,
-				overdueMsg:    "scheduler: lighting start for alarm %q is overdue, starting now",
-				errorMsg:      "scheduler: failed to start lighting for alarm %q: %v",
-				execute: func(ctx context.Context) error {
-					return s.executor.StartLighting(ctx, a)
-				},
-			},
-			{
-				enabled:       a.Kasa.Enabled,
-				fireTime:      occurrence,
-				deadline:      occurrence.Add(time.Minute),
-				fired:         plugsFired,
-				alarmID:       a.ID,
-				occurrenceKey: occurrenceKey,
-				errorMsg:      "scheduler: failed to start plug control for alarm %q: %v",
-				execute: func(ctx context.Context) error {
-					return s.executor.StartPlugControl(ctx, a)
-				},
-			},
-			{
-				enabled:       a.Chromecast.Enabled,
-				fireTime:      imageFireTime,
-				deadline:      imageFireTime.Add(castDisplayGrace),
-				fired:         imageFired,
-				alarmID:       a.ID,
-				occurrenceKey: occurrenceKey,
-				overdueMsg:    "scheduler: image display for alarm %q is overdue, starting now",
-				errorMsg:      "scheduler: failed to start image display for alarm %q: %v",
-				execute: func(ctx context.Context) error {
-					return s.executor.StartBoardDisplay(ctx, a)
-				},
-			},
-			{
-				enabled:       a.Sonos.Enabled,
-				fireTime:      audioFireTime,
-				deadline:      preOccurrenceDeadline(audioFireTime),
-				fired:         audioFired,
-				alarmID:       a.ID,
-				occurrenceKey: occurrenceKey,
-				overdueMsg:    "scheduler: audio start for alarm %q is overdue, starting now",
-				errorMsg:      "scheduler: failed to start audio for alarm %q: %v",
-				execute: func(ctx context.Context) error {
-					return s.executor.StartAudio(ctx, a)
-				},
-			},
-		}
+		legs := s.wakeUpLegs(a, occurrence, fired)
 
 		for i := range legs {
 			legs[i].tryFire(ctx, currentMinute)
 		}
+	}
+}
+
+// preOccurrenceDeadline returns the due-window deadline for legs that
+// fire before the occurrence (audio, lighting). When the start offset
+// is zero the fire time equals the occurrence, so the deadline extends
+// one minute past it to include the occurrence minute itself —
+// matching the original exact-match semantics. With a non-zero offset
+// the window closes at the occurrence.
+func preOccurrenceDeadline(fireTime, occurrence time.Time) time.Time {
+	if d := fireTime.Add(time.Minute); d.After(occurrence) {
+		return d
+	}
+
+	return occurrence
+}
+
+// wakeUpLegs builds the four firing legs for one alarm occurrence —
+// lighting, plugs, image, and audio — each with its own fire time,
+// deadline, dedup map, and log messages.
+func (s *Scheduler) wakeUpLegs(
+	a alarm.Alarm,
+	occurrence time.Time,
+	fired firedLegs,
+) []fireLeg {
+	occurrenceKey := occurrence.Format("2006-01-02")
+
+	lightingFireTime := occurrence.Add(-time.Duration(a.Hue.StartOffsetMinutes) * time.Minute)
+	audioFireTime := occurrence.Add(-time.Duration(a.Sonos.StartOffsetMinutes) * time.Minute)
+	imageFireTime := occurrence.Add(time.Duration(a.Chromecast.DisplayOffsetMinutes) * time.Minute)
+
+	return []fireLeg{
+		{
+			enabled:       a.Hue.Enabled,
+			fireTime:      lightingFireTime,
+			deadline:      preOccurrenceDeadline(lightingFireTime, occurrence),
+			fired:         fired.lighting,
+			alarmID:       a.ID,
+			occurrenceKey: occurrenceKey,
+			overdueMsg:    "scheduler: lighting start for alarm %q is overdue, starting now",
+			errorMsg:      "scheduler: failed to start lighting for alarm %q: %v",
+			execute: func(ctx context.Context) error {
+				return s.executor.StartLighting(ctx, a)
+			},
+		},
+		{
+			enabled:       a.Kasa.Enabled,
+			fireTime:      occurrence,
+			deadline:      occurrence.Add(time.Minute),
+			fired:         fired.plugs,
+			alarmID:       a.ID,
+			occurrenceKey: occurrenceKey,
+			errorMsg:      "scheduler: failed to start plug control for alarm %q: %v",
+			execute: func(ctx context.Context) error {
+				return s.executor.StartPlugControl(ctx, a)
+			},
+		},
+		{
+			enabled:       a.Chromecast.Enabled,
+			fireTime:      imageFireTime,
+			deadline:      imageFireTime.Add(castDisplayGrace),
+			fired:         fired.image,
+			alarmID:       a.ID,
+			occurrenceKey: occurrenceKey,
+			overdueMsg:    "scheduler: image display for alarm %q is overdue, starting now",
+			errorMsg:      "scheduler: failed to start image display for alarm %q: %v",
+			execute: func(ctx context.Context) error {
+				return s.executor.StartBoardDisplay(ctx, a)
+			},
+		},
+		{
+			enabled:       a.Sonos.Enabled,
+			fireTime:      audioFireTime,
+			deadline:      preOccurrenceDeadline(audioFireTime, occurrence),
+			fired:         fired.audio,
+			alarmID:       a.ID,
+			occurrenceKey: occurrenceKey,
+			overdueMsg:    "scheduler: audio start for alarm %q is overdue, starting now",
+			errorMsg:      "scheduler: failed to start audio for alarm %q: %v",
+			execute: func(ctx context.Context) error {
+				return s.executor.StartAudio(ctx, a)
+			},
+		},
 	}
 }
