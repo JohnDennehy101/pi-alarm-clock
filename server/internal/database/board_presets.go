@@ -269,25 +269,10 @@ func presetEntryComposition(item *yaml.Node) ([]string, error) {
 func presetEntryFromMapping(name string, value *yaml.Node) ([]string, error) {
 	switch value.Kind {
 	case yaml.ScalarNode:
-		leaf, err := scalarEntryValue("view name", value)
-		if err != nil {
-			return nil, err
-		}
-
-		// A scalar under a grouped name is the view itself: bus: map.
-		return []string{name + "." + leaf}, nil
+		return presetScalarEntry(name, value)
 
 	case yaml.MappingNode:
-		if isTimingSettingsMapping(value) {
-			entry, err := settingsEntry(name, value)
-			if err != nil {
-				return nil, err
-			}
-
-			return []string{entry}, nil
-		}
-
-		return presetGroupEntries(name, value)
+		return presetMappingEntry(name, value)
 
 	default:
 		return nil, fmt.Errorf(
@@ -295,6 +280,32 @@ func presetEntryFromMapping(name string, value *yaml.Node) ([]string, error) {
 			name,
 		)
 	}
+}
+
+// presetScalarEntry renders a scalar under a grouped name as the view
+// itself: bus: map.
+func presetScalarEntry(name string, value *yaml.Node) ([]string, error) {
+	leaf, err := scalarEntryValue("view name", value)
+	if err != nil {
+		return nil, err
+	}
+
+	return []string{name + "." + leaf}, nil
+}
+
+// presetMappingEntry renders a mapping under a grouped name: timing
+// settings produce one entry, anything else is a view group.
+func presetMappingEntry(name string, value *yaml.Node) ([]string, error) {
+	if isTimingSettingsMapping(value) {
+		entry, err := settingsEntry(name, value)
+		if err != nil {
+			return nil, err
+		}
+
+		return []string{entry}, nil
+	}
+
+	return presetGroupEntries(name, value)
 }
 
 // presetGroupEntries renders a group mapping (bus: {map: ..., schedule: ...})
