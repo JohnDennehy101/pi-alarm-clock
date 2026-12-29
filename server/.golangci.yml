@@ -14,10 +14,12 @@ linters:
   # standard: errcheck, govet, ineffassign, staticcheck, unused.
   default: standard
   enable:
+    - bodyclose
     - dupl
     - funlen
     - gocyclo
     - gosec
+    - noctx
   settings:
     dupl:
       threshold: 150
