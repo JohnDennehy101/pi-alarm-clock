@@ -92,36 +92,34 @@ func (s *SonosService) connectedClient() (sonosClient, error) {
 	return client, nil
 }
 
-// callThrough resolves a client and runs one no-argument method
-// through it, answering the resolution error when no client is
-// available. The method is passed as a method expression so each
-// delegating wrapper stays a one-liner.
+// callThrough resolves a client and runs one call through it,
+// answering the resolution error when no client is available. The
+// call closure captures the caller's context and arguments.
 func callThrough[C any](
 	resolve func() (C, error),
-	ctx context.Context,
-	call func(C, context.Context) error,
+	call func(C) error,
 ) error {
 	client, err := resolve()
 	if err != nil {
 		return err
 	}
 
-	return call(client, ctx)
+	return call(client)
 }
 
-// callThrough1 is callThrough for a method with one argument.
+// callThrough1 is callThrough for a method with one argument, passed
+// as a method expression.
 func callThrough1[C, A any](
 	resolve func() (C, error),
 	ctx context.Context,
 	arg A,
 	call func(C, context.Context, A) error,
 ) error {
-	return callThrough(resolve, ctx, func(c C, callCtx context.Context) error {
-		return call(c, callCtx, arg)
-	})
+	return callThrough(resolve, func(c C) error { return call(c, ctx, arg) })
 }
 
-// callThrough2 is callThrough for a method with two arguments.
+// callThrough2 is callThrough for a method with two arguments, passed
+// as a method expression.
 func callThrough2[C, A, B any](
 	resolve func() (C, error),
 	ctx context.Context,
@@ -129,25 +127,26 @@ func callThrough2[C, A, B any](
 	b B,
 	call func(C, context.Context, A, B) error,
 ) error {
-	return callThrough(resolve, ctx, func(c C, callCtx context.Context) error {
-		return call(c, callCtx, a, b)
-	})
+	return callThrough(resolve, func(c C) error { return call(c, ctx, a, b) })
 }
 
-// callThroughValue is callThrough for a method that answers a value;
-// the zero value is answered alongside a resolution error.
+// callThroughValue is callThrough for a method that answers a value,
+// passed as a method expression; the zero value is answered alongside
+// a resolution error.
 func callThroughValue[C, R any](
 	resolve func() (C, error),
 	ctx context.Context,
 	call func(C, context.Context) (R, error),
 ) (R, error) {
-	client, err := resolve()
-	if err != nil {
-		var zero R
-		return zero, err
-	}
+	var result R
 
-	return call(client, ctx)
+	err := callThrough(resolve, func(c C) error {
+		var err error
+		result, err = call(c, ctx)
+		return err
+	})
+
+	return result, err
 }
 
 func (s *SonosService) Discover(
@@ -361,7 +360,7 @@ func (s *SonosService) GetVolume(ctx context.Context) (int, error) {
 }
 
 func (s *SonosService) Stop(ctx context.Context) error {
-	return callThrough(s.connectedClient, ctx, sonosClient.Stop)
+	return callThrough(s.connectedClient, func(c sonosClient) error { return c.Stop(ctx) })
 }
 
 func (s *SonosService) Status() SonosStatus {
@@ -484,7 +483,7 @@ func (s *SonosService) StopGroup(
 	groupID string,
 ) error {
 	resolve := func() (*sonos.Client, error) { return s.groupClientOnly(ctx, groupID) }
-	return callThrough(resolve, ctx, (*sonos.Client).Stop)
+	return callThrough(resolve, func(c *sonos.Client) error { return c.Stop(ctx) })
 }
 
 func (s *SonosService) SetGroupVolume(
