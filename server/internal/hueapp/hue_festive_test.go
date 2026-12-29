@@ -380,7 +380,13 @@ func TestFestiveTakeoverPausesWakeUpRamp(t *testing.T) {
 
 	go func() {
 		festiveDone <- service.RunFestiveLighting(
-			context.Background(), []string{"1"}, 60, 7*time.Second, day,
+			context.Background(),
+			FestiveLightingParams{
+				LightIDs:   []string{"1"},
+				Brightness: 60,
+				Duration:   7 * time.Second,
+				Day:        day,
+			},
 		)
 	}()
 

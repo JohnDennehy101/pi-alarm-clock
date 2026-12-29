@@ -80,6 +80,16 @@ type festiveLightSnapshot struct {
 	mirek      *int
 }
 
+// FestiveLightingParams carries everything one festive ceremony needs
+// beyond the context: the lights to glow, the brightness, how long the
+// ceremony runs, and the calendar day that picks the colour.
+type FestiveLightingParams struct {
+	LightIDs   []string
+	Brightness int
+	Duration   time.Duration
+	Day        time.Time
+}
+
 // RunFestiveLighting glows the lights in the day's christmas colour for
 // the ceremony duration — one colour per calendar date, held statically —
 // then restores the prior state. Cancel the context to end early (the
@@ -91,30 +101,21 @@ type festiveLightSnapshot struct {
 // where it left off.
 func (s *HueService) RunFestiveLighting(
 	ctx context.Context,
-	lightIDs []string,
-	brightness int,
-	duration time.Duration,
-	day time.Time,
+	params FestiveLightingParams,
 ) error {
-	if len(lightIDs) == 0 {
+	if len(params.LightIDs) == 0 {
 		return fmt.Errorf("no Hue lights selected")
 	}
 
-	if brightness <= 0 {
-		brightness = festiveDefaultBrightness
-	}
+	brightness := festiveBrightness(params.Brightness)
 
-	if brightness > 100 {
-		brightness = 100
-	}
-
-	release, err := s.acquireLights(ctx, lightIDs)
+	release, err := s.acquireLights(ctx, params.LightIDs)
 	if err != nil {
 		return fmt.Errorf("waiting for Hue lights: %w", err)
 	}
 	defer release()
 
-	snaps, err := s.snapshotLights(ctx, lightIDs)
+	snaps, err := s.snapshotLights(ctx, params.LightIDs)
 	if err != nil {
 		return fmt.Errorf("snapshotting Hue lights: %w", err)
 	}
@@ -124,6 +125,45 @@ func (s *HueService) RunFestiveLighting(
 	// is allowed to write them again.
 	defer s.restoreLights(snaps)
 
+	s.applyFestiveColour(ctx, params.LightIDs, params.Day, brightness)
+
+	if params.Duration <= 0 {
+		return nil
+	}
+
+	timer := time.NewTimer(params.Duration)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+
+	return nil
+}
+
+// festiveBrightness clamps the requested brightness into the valid
+// range, defaulting when the calendar config omits one.
+func festiveBrightness(brightness int) int {
+	if brightness <= 0 {
+		return festiveDefaultBrightness
+	}
+
+	if brightness > 100 {
+		return 100
+	}
+
+	return brightness
+}
+
+// applyFestiveColour writes the day's colour to every light, falling
+// back to brightness-only for lights without a colour gamut.
+func (s *HueService) applyFestiveColour(
+	ctx context.Context,
+	lightIDs []string,
+	day time.Time,
+	brightness int,
+) {
 	colour := festiveColourForDay(day)
 	x, y := rgbToXY(colour.r, colour.g, colour.b)
 	point := hue.ColourPoint{X: x, Y: y}
@@ -139,20 +179,6 @@ func (s *HueService) RunFestiveLighting(
 			_ = s.setLightBrightness(ctx, id, brightness)
 		}
 	}
-
-	if duration <= 0 {
-		return nil
-	}
-
-	timer := time.NewTimer(duration)
-	defer timer.Stop()
-
-	select {
-	case <-ctx.Done():
-	case <-timer.C:
-	}
-
-	return nil
 }
 
 func (s *HueService) snapshotLights(

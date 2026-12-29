@@ -54,10 +54,12 @@ func (s *ChromecastService) startFestiveLighting(
 
 		if err := hue.RunFestiveLighting(
 			ctx,
-			lights,
-			brightness,
-			timeline.IntroTotal(),
-			start,
+			hueapp.FestiveLightingParams{
+				LightIDs:   lights,
+				Brightness: brightness,
+				Duration:   timeline.IntroTotal(),
+				Day:        start,
+			},
 		); err != nil {
 			log.Printf("Chromecast: festive lighting during board intro: %v", err)
 		}
