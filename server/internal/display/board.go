@@ -97,27 +97,36 @@ const (
 	PanelCalendarContent
 )
 
+// panelByAlias maps each accepted panel alias (lowercased and trimmed)
+// to its panel.
+var panelByAlias = map[string]Panel{
+	"":                   PanelWeather,
+	"weather":            PanelWeather,
+	"bus":                PanelBus,
+	"buses":              PanelBus,
+	"schedule":           PanelBus,
+	"map":                PanelBusMap,
+	"bus-map":            PanelBusMap,
+	"position":           PanelBusMap,
+	"progress":           PanelBusProgress,
+	"track":              PanelBusProgress,
+	"calendar":           PanelCalendarGrid,
+	"grid":               PanelCalendarGrid,
+	"calendar.grid":      PanelCalendarGrid,
+	"calendar.countdown": PanelCalendarCountdown,
+	"countdown":          PanelCalendarCountdown,
+	"calendar.reveal":    PanelCalendarReveal,
+	"reveal":             PanelCalendarReveal,
+	"calendar.content":   PanelCalendarContent,
+	"content":            PanelCalendarContent,
+}
+
 func ParsePanel(value string) (Panel, error) {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "", "weather":
-		return PanelWeather, nil
-	case "bus", "buses", "schedule":
-		return PanelBus, nil
-	case "map", "bus-map", "position":
-		return PanelBusMap, nil
-	case "progress", "track":
-		return PanelBusProgress, nil
-	case "calendar", "grid", "calendar.grid":
-		return PanelCalendarGrid, nil
-	case "calendar.countdown", "countdown":
-		return PanelCalendarCountdown, nil
-	case "calendar.reveal", "reveal":
-		return PanelCalendarReveal, nil
-	case "calendar.content", "content":
-		return PanelCalendarContent, nil
-	default:
-		return PanelWeather, fmt.Errorf("unknown board panel %q", value)
+	if panel, ok := panelByAlias[strings.ToLower(strings.TrimSpace(value))]; ok {
+		return panel, nil
 	}
+
+	return PanelWeather, fmt.Errorf("unknown board panel %q", value)
 }
 
 func (p Panel) String() string {
