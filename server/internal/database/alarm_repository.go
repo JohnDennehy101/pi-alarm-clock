@@ -98,27 +98,28 @@ func writeValues(row *alarmRow) []any {
 	v := reflect.ValueOf(row).Elem()
 	vals := make([]any, 0, v.NumField())
 	for i := 0; i < v.NumField(); i++ {
-		f := v.Field(i)
-		// Unwrap sql.Null* types to their underlying value or nil.
-		if f.Type() == reflect.TypeOf(sql.NullString{}) {
-			ns := f.Interface().(sql.NullString)
-			if ns.Valid {
-				vals = append(vals, ns.String)
-			} else {
-				vals = append(vals, nil)
-			}
-		} else if f.Type() == reflect.TypeOf(sql.NullInt64{}) {
-			ni := f.Interface().(sql.NullInt64)
-			if ni.Valid {
-				vals = append(vals, ni.Int64)
-			} else {
-				vals = append(vals, nil)
-			}
-		} else {
-			vals = append(vals, f.Interface())
-		}
+		vals = append(vals, writeValue(v.Field(i)))
 	}
 	return vals
+}
+
+// writeValue unwraps one alarmRow field for a write: sql.Null* types
+// become their underlying value or nil, everything else passes through.
+func writeValue(f reflect.Value) any {
+	switch value := f.Interface().(type) {
+	case sql.NullString:
+		if !value.Valid {
+			return nil
+		}
+		return value.String
+	case sql.NullInt64:
+		if !value.Valid {
+			return nil
+		}
+		return value.Int64
+	default:
+		return value
+	}
 }
 
 // placeholders returns a comma-separated list of ? placeholders matching
