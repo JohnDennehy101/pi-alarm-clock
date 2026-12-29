@@ -423,6 +423,8 @@ func importLedgerAssignments(
 func loadLedgerImport(ledgerDir string) (*adventLedgerImport, error) {
 	season := strconv.Itoa(time.Now().Year())
 
+	// #nosec G304 -- ledgerDir is the configured data dir; the filename
+	// is the current year.
 	data, err := os.ReadFile(filepath.Join(ledgerDir, season+".json"))
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -475,6 +477,8 @@ func insertCalendarAssignment(tx *sql.Tx, calendarID string, assignment Calendar
 }
 
 func loadCalendarImportFile(path string) (*calendarImportFile, error) {
+	// #nosec G304 -- path is the configured calendar import file under
+	// the data dir.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -534,6 +538,8 @@ func normalizeImportDate(what, value string) (string, error) {
 }
 
 func decodeImportImage(path string) (image.Image, error) {
+	// #nosec G304 -- path joins the configured import dir with a
+	// filename from the operator's import YAML.
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err

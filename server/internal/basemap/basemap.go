@@ -152,6 +152,9 @@ func freshDiskCache(path string) ([]byte, bool) {
 		return nil, false
 	}
 
+	// #nosec G304 -- path is the configured cache dir joined with a
+	// numeric-only key (lat/lon/zoom/size formatted); no request text
+	// reaches it.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, false
@@ -167,6 +170,8 @@ func freshDiskCache(path string) ([]byte, bool) {
 // staleDiskFallback answers a failed fetch with the stale disk cache
 // entry at path when one exists, otherwise the fetch error.
 func staleDiskFallback(path string, fetchErr error) ([]byte, error) {
+	// #nosec G304 -- same configured cache dir and numeric-only key as
+	// freshDiskCache.
 	if stale, err := os.ReadFile(path); err == nil {
 		return stale, nil
 	}

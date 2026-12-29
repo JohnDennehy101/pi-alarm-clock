@@ -171,6 +171,8 @@ func loadTimelineFilePresets(path string) ([]filePreset, error) {
 // readTimelinePresetFile reads and parses the timeline YAML, returning
 // nil when the file does not exist.
 func readTimelinePresetFile(path string) (*timelinePresetFile, error) {
+	// #nosec G304 -- path is the configured data dir joined with the
+	// fixed preset filename.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {

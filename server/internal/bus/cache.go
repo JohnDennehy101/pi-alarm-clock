@@ -10,6 +10,8 @@ import (
 )
 
 func GTFSChecksum(path string) ([32]byte, error) {
+	// #nosec G304 -- path is the GTFS dataset file ensured by the
+	// dataset manager under the configured data dir at startup.
 	file, err := os.Open(path)
 	if err != nil {
 		return [32]byte{}, err
@@ -69,6 +71,8 @@ func (t *Timetable) WriteCache(
 ) error {
 	tmpPath := path + ".tmp"
 
+	// #nosec G304 -- path is the configured data dir joined with the
+	// fixed timetable.cache name.
 	file, err := os.Create(tmpPath)
 	if err != nil {
 		return fmt.Errorf("creating timetable cache: %w", err)

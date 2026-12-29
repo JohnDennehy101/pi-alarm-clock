@@ -11,6 +11,8 @@ func loadTimetableCache(
 	path string,
 	params cacheDecodeContext,
 ) (*Timetable, error) {
+	// #nosec G304 -- path is the configured data dir joined with the
+	// fixed timetable.cache name.
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err

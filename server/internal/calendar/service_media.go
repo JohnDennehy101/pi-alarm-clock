@@ -149,6 +149,8 @@ func normaliseMediaFile(source, target string) error {
 
 	tmp := target + ".tmp"
 
+	// #nosec G304 -- target is the configured cache dir joined with a
+	// sanitized key (alphanumeric allowlist plus size/mtime).
 	file, err := os.Create(tmp)
 	if err != nil {
 		return err
@@ -171,6 +173,9 @@ func normaliseMediaFile(source, target string) error {
 }
 
 func decodeImageFile(path string) (image.Image, error) {
+	// #nosec G304 -- callers pass stored media paths from parameterized
+	// DB lookups or sanitized cache targets; no request input reaches
+	// the path.
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
