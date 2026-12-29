@@ -1124,6 +1124,12 @@ func scanRGBA(value string) (r, g, b, a uint64, err error) {
 
 // --- Media normalisation ---
 
+// fresh reports whether the cached entry still matches the source
+// file's current version: the same modification time and size.
+func (e *mediaEntry) fresh(info os.FileInfo) bool {
+	return e.modTime == info.ModTime() && e.size == info.Size()
+}
+
 // normalisedImage returns the media file decoded as a 1280x720
 // contain-fit (letterboxed) JPEG, converting once per file version into a
 // disk cache.
@@ -1139,7 +1145,7 @@ func (s *Service) normalisedImage(path string) (image.Image, error) {
 	key := mediaCacheKey(path, info)
 
 	cached, ok := s.mediaByID[key]
-	if ok && cached.modTime == info.ModTime() && cached.size == info.Size() {
+	if ok && cached.fresh(info) {
 		return decodeImageFile(cached.path)
 	}
 
