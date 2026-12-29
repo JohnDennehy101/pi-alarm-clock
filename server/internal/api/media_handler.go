@@ -31,6 +31,10 @@ func NewMediaHandler(repo media.Repository) http.Handler {
 			return
 		}
 
+		// #nosec G703 -- the served path comes from the repository's
+		// stored row (parameterized lookup by id), never from the
+		// request path; ServeFile also rejects request paths
+		// containing ".." itself.
 		http.ServeFile(w, r, filePath)
 	})
 }
