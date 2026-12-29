@@ -214,14 +214,19 @@ func importMediaFiles(tx *sql.Tx, mediaDir, imageDir string) (importedMedia, err
 // order, returning nil when the directory does not exist.
 func adventImageNames(imageDir string) ([]string, error) {
 	entries, err := os.ReadDir(imageDir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-
 		return nil, fmt.Errorf("reading advent image dir %s: %w", imageDir, err)
 	}
 
+	return sortedJPEGNames(entries), nil
+}
+
+// sortedJPEGNames filters directory entries to jpeg filenames in sorted
+// order.
+func sortedJPEGNames(entries []os.DirEntry) []string {
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		if isJPEGFile(entry) {
@@ -230,7 +235,7 @@ func adventImageNames(imageDir string) ([]string, error) {
 	}
 	sort.Strings(names)
 
-	return names, nil
+	return names
 }
 
 // isJPEGFile reports whether a directory entry is a jpeg file.
