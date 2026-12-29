@@ -630,6 +630,28 @@ func (r *CalendarRepository) DayResolution(calendarID, date string) (DayResoluti
 
 	resolution := DayResolution{Used: map[string]bool{}}
 
+	if err := r.readEntry(calendarID, date, &resolution); err != nil {
+		return DayResolution{}, err
+	}
+
+	if err := r.readAssignment(calendarID, date, &resolution); err != nil {
+		return DayResolution{}, err
+	}
+
+	if err := r.readPool(calendarID, &resolution); err != nil {
+		return DayResolution{}, err
+	}
+
+	if err := r.readUsedMedia(calendarID, &resolution); err != nil {
+		return DayResolution{}, err
+	}
+
+	return resolution, nil
+}
+
+// readEntry loads the pinned entry for a date into the resolution,
+// leaving HasEntry false when no entry is pinned.
+func (r *CalendarRepository) readEntry(calendarID, date string, resolution *DayResolution) error {
 	var mediaID sql.NullString
 	var message string
 
@@ -637,50 +659,71 @@ func (r *CalendarRepository) DayResolution(calendarID, date string) (DayResoluti
 		`SELECT media_id, message FROM calendar_entries WHERE calendar_id = ? AND date = ?`,
 		calendarID, date,
 	).Scan(&mediaID, &message)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-	case err != nil:
-		return DayResolution{}, fmt.Errorf("reading calendar entry %s: %w", date, err)
-	default:
-		resolution.Entry = CalendarEntry{
-			Date:     date,
-			MediaID:  mediaID.String,
-			HasMedia: mediaID.Valid,
-			Message:  message,
-		}
-		resolution.HasEntry = true
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("reading calendar entry %s: %w", date, err)
 	}
 
-	err = r.db.QueryRow(
+	resolution.Entry = CalendarEntry{
+		Date:     date,
+		MediaID:  mediaID.String,
+		HasMedia: mediaID.Valid,
+		Message:  message,
+	}
+	resolution.HasEntry = true
+
+	return nil
+}
+
+// readAssignment loads the existing assignment for a date into the
+// resolution, leaving HasAssignment false when none exists.
+func (r *CalendarRepository) readAssignment(calendarID, date string, resolution *DayResolution) error {
+	var mediaID sql.NullString
+
+	err := r.db.QueryRow(
 		`SELECT media_id FROM calendar_assignments WHERE calendar_id = ? AND date = ?`,
 		calendarID, date,
 	).Scan(&mediaID)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-	case err != nil:
-		return DayResolution{}, fmt.Errorf("reading calendar assignment %s: %w", date, err)
-	default:
-		resolution.Assignment = CalendarAssignment{Date: date, MediaID: mediaID.String}
-		resolution.HasAssignment = true
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("reading calendar assignment %s: %w", date, err)
 	}
 
+	resolution.Assignment = CalendarAssignment{Date: date, MediaID: mediaID.String}
+	resolution.HasAssignment = true
+
+	return nil
+}
+
+// readPool loads the calendar's ordered pool into the resolution.
+func (r *CalendarRepository) readPool(calendarID string, resolution *DayResolution) error {
 	pool, err := r.Pool(calendarID)
 	if err != nil {
-		return DayResolution{}, err
+		return err
 	}
+
 	resolution.Pool = pool
 	resolution.HasPool = len(pool) > 0
 
+	return nil
+}
+
+// readUsedMedia loads the set of media already drawn into assignments.
+func (r *CalendarRepository) readUsedMedia(calendarID string, resolution *DayResolution) error {
 	assignments, err := r.ListAssignments(calendarID)
 	if err != nil {
-		return DayResolution{}, err
+		return err
 	}
 
 	for _, assignment := range assignments {
 		resolution.Used[assignment.MediaID] = true
 	}
 
-	return resolution, nil
+	return nil
 }
 
 func (r *CalendarRepository) get(id string) (Calendar, error) {
