@@ -40,18 +40,34 @@ func (item *didlItem) UnmarshalXML(
 			return err
 		}
 
-		switch element := token.(type) {
-		case xml.StartElement:
-			if err := item.handleElement(decoder, element); err != nil {
-				return err
-			}
+		done, err := item.handleToken(decoder, token, start.Name)
+		if err != nil {
+			return err
+		}
 
-		case xml.EndElement:
-			if element.Name == start.Name {
-				return nil
-			}
+		if done {
+			return nil
 		}
 	}
+}
+
+// handleToken processes one XML token: a start element is decoded into
+// the item, and the item's own end element answers done. Any other
+// token is ignored.
+func (item *didlItem) handleToken(
+	decoder *xml.Decoder,
+	token xml.Token,
+	endName xml.Name,
+) (bool, error) {
+	switch element := token.(type) {
+	case xml.StartElement:
+		return false, item.handleElement(decoder, element)
+
+	case xml.EndElement:
+		return element.Name == endName, nil
+	}
+
+	return false, nil
 }
 
 func (item *didlItem) handleElement(decoder *xml.Decoder, element xml.StartElement) error {
