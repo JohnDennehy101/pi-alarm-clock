@@ -58,7 +58,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer app.db.Close()
+	defer func() { _ = app.db.Close() }()
 
 	app.logStartup()
 

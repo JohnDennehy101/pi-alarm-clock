@@ -157,7 +157,7 @@ func normaliseMediaFile(source, target string) error {
 	}
 
 	if err := jpeg.Encode(file, normalised, &jpeg.Options{Quality: normalisedQuality}); err != nil {
-		file.Close()
+		_ = file.Close()
 		_ = os.Remove(tmp)
 
 		return err
@@ -180,7 +180,7 @@ func decodeImageFile(path string) (image.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	img, _, err := image.Decode(file)
 

@@ -94,9 +94,11 @@ func (s *ChromecastService) CastBoard(
 		// server; log and let the display end instead.
 		defer recoverCastPanic("board cast")
 
-		defer client.Close()
+		defer func() { _ = client.Close() }()
 
-		s.refreshBoardCast(context.Background(), client, session)
+		if err := s.refreshBoardCast(context.Background(), client, session); err != nil {
+			log.Printf("Chromecast: board cast refresh failed: %v", err)
+		}
 	}()
 
 	return nil
@@ -163,7 +165,7 @@ func (s *ChromecastService) RunBoardCast(
 		return err
 	}
 
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	s.playInitialBoardVideo(ctx, client, session)
 
@@ -338,7 +340,7 @@ func (s *ChromecastService) resumeFailedLoad(
 	// again.
 	log.Printf("Chromecast: refreshing board failed: %v; resuming session", failure.err)
 
-	client.Close()
+	_ = client.Close()
 
 	reconnected, resumeErr := s.resumeBoardSession(ctx, session.deviceID, failure.url)
 	if resumeErr != nil {
@@ -539,7 +541,7 @@ func handleFailedAttempt(
 	attemptErr error,
 ) error {
 	if client != nil {
-		client.Close()
+		_ = client.Close()
 	}
 
 	if attempt >= loadRetries {
@@ -588,7 +590,7 @@ func (s *ChromecastService) StopBoard(
 		return err
 	}
 
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	return client.Stop()
 }

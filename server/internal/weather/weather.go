@@ -182,7 +182,7 @@ func (c *Client) fetch(ctx context.Context) (*Forecast, error) {
 	if err != nil {
 		return nil, fmt.Errorf("requesting weather: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("weather API returned status %s", resp.Status)

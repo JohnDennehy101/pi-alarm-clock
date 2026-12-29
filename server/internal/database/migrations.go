@@ -30,7 +30,7 @@ func applyMigrations(db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("creating migration source: %w", err)
 	}
-	defer source.Close()
+	defer func() { _ = source.Close() }()
 
 	driver, err := sqlite.WithInstance(db, &sqlite.Config{})
 	if err != nil {

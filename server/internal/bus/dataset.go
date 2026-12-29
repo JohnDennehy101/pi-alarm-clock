@@ -82,13 +82,13 @@ func (m *DatasetManager) download(
 	if err != nil {
 		return err
 	}
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 
 	tempPath, err := m.saveToTempFile(body)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(string(tempPath))
+	defer func() { _ = os.Remove(string(tempPath)) }()
 
 	return installDataset(tempPath, destination)
 }
@@ -112,7 +112,7 @@ func (m *DatasetManager) fetchDataset(ctx context.Context) (io.ReadCloser, error
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 
 		return nil, fmt.Errorf(
 			"GTFS download returned status %s",
@@ -135,14 +135,14 @@ func (m *DatasetManager) saveToTempFile(body io.Reader) (DatasetPath, error) {
 	tempPath := DatasetPath(tempFile.Name())
 
 	if _, err := io.Copy(tempFile, body); err != nil {
-		tempFile.Close()
-		os.Remove(string(tempPath))
+		_ = tempFile.Close()
+		_ = os.Remove(string(tempPath))
 
 		return "", fmt.Errorf("save GTFS dataset: %w", err)
 	}
 
 	if err := tempFile.Close(); err != nil {
-		os.Remove(string(tempPath))
+		_ = os.Remove(string(tempPath))
 
 		return "", fmt.Errorf("close GTFS dataset: %w", err)
 	}
@@ -169,7 +169,7 @@ func validateDataset(filename DatasetPath) error {
 	if err != nil {
 		return fmt.Errorf("open GTFS archive: %w", err)
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 
 	files := scanDatasetFiles(reader)
 

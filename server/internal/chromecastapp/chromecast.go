@@ -175,7 +175,7 @@ func (s *ChromecastService) verifyConnection(
 		return err
 	}
 
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	return nil
 }

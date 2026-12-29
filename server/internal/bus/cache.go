@@ -16,7 +16,7 @@ func GTFSChecksum(path string) ([32]byte, error) {
 	if err != nil {
 		return [32]byte{}, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	var sum [32]byte
 

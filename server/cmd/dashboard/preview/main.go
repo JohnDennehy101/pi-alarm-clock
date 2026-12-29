@@ -216,7 +216,7 @@ func setupPreviewCalendar(ctx context.Context, cfg *config.Config) *calendar.Ser
 		log.Printf("Calendar content unavailable: %v", err)
 		return calendar.NewService(cfg.DataDir)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	return calendar.NewServiceWithContent(
 		cfg.DataDir,

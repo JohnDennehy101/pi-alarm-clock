@@ -91,7 +91,7 @@ func readUpload(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
 
 		return nil, "", false
 	}
-	defer r.MultipartForm.RemoveAll()
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
 
 	file, header, err := r.FormFile("file")
 	if err != nil {
@@ -99,7 +99,7 @@ func readUpload(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
 
 		return nil, "", false
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	data, err := io.ReadAll(io.LimitReader(file, maxMediaUploadBytes+1))
 	if err != nil {

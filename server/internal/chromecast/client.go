@@ -213,7 +213,7 @@ func Connect(ctx context.Context, device Device) (*Client, error) {
 	app.AddMessageFunc(newReceiverEventWatcher())
 
 	if err := app.Start(device.IP, device.Port); err != nil {
-		app.Close(false)
+		_ = app.Close(false)
 		return nil, fmt.Errorf("connecting to Chromecast %q: %w", device.Name, err)
 	}
 

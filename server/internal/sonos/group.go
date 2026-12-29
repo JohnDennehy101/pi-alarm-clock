@@ -137,7 +137,7 @@ func getZoneGroupState(
 	if err != nil {
 		return "", fmt.Errorf("requesting group topology: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("topology SOAP status code: %d", resp.StatusCode)

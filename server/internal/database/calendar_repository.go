@@ -122,7 +122,7 @@ func (r *CalendarRepository) List() ([]Calendar, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listing calendars: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	calendars := make([]Calendar, 0)
 
@@ -166,7 +166,7 @@ func (r *CalendarRepository) referencingAlarms() (map[string][]CalendarAlarm, er
 	if err != nil {
 		return nil, fmt.Errorf("listing calendar references: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	alarms := map[string][]CalendarAlarm{}
 
@@ -225,7 +225,7 @@ func (r *CalendarRepository) Create(draft CalendarDraft) (Calendar, error) {
 	if err != nil {
 		return Calendar{}, fmt.Errorf("beginning calendar create: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	if err := insertCalendar(tx, id, normalized); err != nil {
 		return Calendar{}, err
@@ -262,7 +262,7 @@ func (r *CalendarRepository) Update(id string, draft CalendarDraft) (Calendar, e
 	if err != nil {
 		return Calendar{}, fmt.Errorf("beginning calendar update: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.Exec(
 		`UPDATE calendars SET name = ?, type = ?, start_date = ?, end_date = ? WHERE id = ?`,
@@ -367,7 +367,7 @@ func listCalendarContent[T any](
 	if err != nil {
 		return nil, fmt.Errorf("listing calendar %s: %w", list.noun, err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items := make([]T, 0)
 
@@ -544,7 +544,7 @@ func (r *CalendarRepository) ReplaceAssignments(calendarID string, assignments m
 	if err != nil {
 		return fmt.Errorf("beginning calendar assignment replace: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	if err := replaceAssignmentRows(tx, calendarID, dates, assignments); err != nil {
 		return err

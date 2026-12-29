@@ -62,7 +62,7 @@ func storeBoardPresets(db *sql.DB, filePresets []filePreset) error {
 	if err != nil {
 		return fmt.Errorf("beginning board preset import: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	if err := seedBuiltinBoardPresets(tx); err != nil {
 		return err

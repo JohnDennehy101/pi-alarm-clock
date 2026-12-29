@@ -61,7 +61,7 @@ func (c serviceClipCast) CastClip(
 	// Client.Close maps to go-chromecast's Close(false): it disconnects
 	// without stopping the receiver, so the clip keeps playing after
 	// the session ends.
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	if err := client.LoadVideo(ctx, castURL(videoURL)); err != nil {
 		return "", err

@@ -26,7 +26,7 @@ func OpenSQLite(
 	db.SetMaxOpenConns(1)
 
 	if err := db.PingContext(ctx); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("connecting to SQLite database: %w", err)
 	}
 

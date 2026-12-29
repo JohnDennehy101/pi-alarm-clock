@@ -66,7 +66,7 @@ func (r *MediaRepository) List() ([]MediaItem, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listing media items: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items, err := scanMediaItems(rows)
 	if err != nil {
@@ -383,7 +383,7 @@ func (r *MediaRepository) mediaReferences() (map[string][]mediaReference, error)
 	if err != nil {
 		return nil, fmt.Errorf("listing media references: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	byMedia := map[string][]mediaReference{}
 	seen := map[string]bool{}

@@ -490,7 +490,7 @@ func (r *AlarmRepository) List(
 	if err != nil {
 		return nil, fmt.Errorf("listing alarms: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	alarms := make([]alarm.Alarm, 0)
 

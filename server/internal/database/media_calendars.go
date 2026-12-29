@@ -92,7 +92,7 @@ func importMediaAndCalendars(db *sql.DB, paths migrationPaths) error {
 	if err != nil {
 		return fmt.Errorf("beginning calendar import: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	if err := importAdventContent(tx, paths, file); err != nil {
 		return err
@@ -544,7 +544,7 @@ func decodeImportImage(path string) (image.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	img, _, err := image.Decode(file)
 

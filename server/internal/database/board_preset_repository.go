@@ -46,7 +46,7 @@ func (r *BoardPresetRepository) List() ([]BoardPreset, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listing board presets: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	presets := make([]BoardPreset, 0)
 
@@ -181,7 +181,7 @@ func (r *BoardPresetRepository) NamesReferencingPreset(name string) ([]string, e
 	if err != nil {
 		return nil, fmt.Errorf("listing alarms referencing preset %q: %w", name, err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	names := make([]string, 0)
 
