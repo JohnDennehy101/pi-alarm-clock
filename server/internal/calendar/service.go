@@ -943,27 +943,48 @@ func activeThemeEntry(config *file, now time.Time) (string, themeConfig, bool) {
 // its accent, style, and background — logging and skipping any value
 // that fails to parse.
 func (s *Service) applyThemeEntry(theme *display.CalendarTheme, name string, entry themeConfig) *display.CalendarTheme {
-	if entry.Accent != "" {
-		if accent, err := parseHexColour(entry.Accent); err == nil {
-			theme.Accent = accent
-		} else {
-			log.Printf("Calendar: theme %q: %v", name, err)
-		}
-	}
-
-	if entry.Style != "" {
-		if style, err := display.ParseCalendarThemeStyle(entry.Style); err == nil {
-			theme.Style = style
-		} else {
-			log.Printf("Calendar: theme %q: %v", name, err)
-		}
-	}
+	theme.Accent = accentOr(theme.Accent, name, entry.Accent)
+	theme.Style = styleOr(theme.Style, name, entry.Style)
 
 	if entry.Background != "" {
 		theme = s.withBackground(theme, entry.Background)
 	}
 
 	return theme
+}
+
+// accentOr parses the entry's accent, keeping the current accent when
+// the value is empty or fails to parse — a bad value logs and skips.
+func accentOr(current color.RGBA, name, value string) color.RGBA {
+	if value == "" {
+		return current
+	}
+
+	accent, err := parseHexColour(value)
+	if err != nil {
+		log.Printf("Calendar: theme %q: %v", name, err)
+
+		return current
+	}
+
+	return accent
+}
+
+// styleOr parses the entry's style, keeping the current style when
+// the value is empty or fails to parse — a bad value logs and skips.
+func styleOr(current display.CalendarThemeStyle, name, value string) display.CalendarThemeStyle {
+	if value == "" {
+		return current
+	}
+
+	style, err := display.ParseCalendarThemeStyle(value)
+	if err != nil {
+		log.Printf("Calendar: theme %q: %v", name, err)
+
+		return current
+	}
+
+	return style
 }
 
 func themeActive(active []string, now time.Time) bool {
