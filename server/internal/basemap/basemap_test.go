@@ -157,7 +157,7 @@ func TestFetchBasemapServesFromDiskCache(t *testing.T) {
 
 	// Pre-seed the disk cache with a fresh file.
 	key := "mapbox-dark-53.35000--6.26000-14.0-256x256.png"
-	if err := os.WriteFile(filepath.Join(cacheDir, key), pngData, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cacheDir, key), pngData, 0o600); err != nil {
 		t.Fatalf("seeding cache: %v", err)
 	}
 
@@ -216,7 +216,7 @@ func TestFetchBasemapFallsBackToStaleDiskCache(t *testing.T) {
 	// Seed a stale disk cache entry (older than cacheMaxAge).
 	key := "mapbox-dark-53.35000--6.26000-14.0-256x256.png"
 	path := filepath.Join(cacheDir, key)
-	if err := os.WriteFile(path, pngData, 0o644); err != nil {
+	if err := os.WriteFile(path, pngData, 0o600); err != nil {
 		t.Fatalf("seeding cache: %v", err)
 	}
 

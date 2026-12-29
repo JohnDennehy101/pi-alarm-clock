@@ -46,11 +46,11 @@ func (f *fakeStoryboardEncoder) Encode(
 		return errors.New("rendered frame is not a png")
 	}
 
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 		return err
 	}
 
-	return os.WriteFile(target, []byte("fake mp4"), 0o644)
+	return os.WriteFile(target, []byte("fake mp4"), 0o600)
 }
 
 func (f *fakeStoryboardEncoder) invocations() int {
@@ -419,7 +419,9 @@ func TestFFmpegStoryboardEncodeIntegration(t *testing.T) {
 		return
 	}
 
-	probe, err := exec.Command(
+	// #nosec G204 -- test-only probe of the local ffmpeg installation.
+	probe, err := exec.CommandContext(
+		t.Context(),
 		"ffprobe",
 		"-v", "error",
 		"-select_streams", "v:0",
@@ -643,13 +645,13 @@ func TestPrewarmIgnoresStaleClipTmp(t *testing.T) {
 	}
 
 	videoDir := filepath.Join(board.boardsRoot, "videos")
-	if err := os.MkdirAll(videoDir, 0o755); err != nil {
+	if err := os.MkdirAll(videoDir, 0o750); err != nil {
 		t.Fatalf("video dir: %v", err)
 	}
 
 	// A fresh tmp: an encode is in flight, prewarm must back off.
 	freshTmp := filepath.Join(videoDir, key+".mp4.tmp")
-	if err := os.WriteFile(freshTmp, []byte("half an mp4"), 0o644); err != nil {
+	if err := os.WriteFile(freshTmp, []byte("half an mp4"), 0o600); err != nil {
 		t.Fatalf("writing fresh tmp: %v", err)
 	}
 

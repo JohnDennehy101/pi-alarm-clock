@@ -23,14 +23,14 @@ import (
 func writeCalendarConfig(t *testing.T, dataDir, content string) {
 	t.Helper()
 
-	if err := os.MkdirAll(filepath.Join(dataDir, "calendar"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dataDir, "calendar"), 0o750); err != nil {
 		t.Fatalf("creating calendar dir: %v", err)
 	}
 
 	if err := os.WriteFile(
 		filepath.Join(dataDir, "calendar", "calendar.yml"),
 		[]byte(content),
-		0o644,
+		0o600,
 	); err != nil {
 		t.Fatalf("writing calendar config: %v", err)
 	}

@@ -13,7 +13,7 @@ func TestPruneOldBoardClips(t *testing.T) {
 	boardsRoot := t.TempDir()
 	videoDir := filepath.Join(boardsRoot, "videos")
 
-	if err := os.MkdirAll(videoDir, 0o755); err != nil {
+	if err := os.MkdirAll(videoDir, 0o750); err != nil {
 		t.Fatalf("video dir: %v", err)
 	}
 
@@ -21,7 +21,7 @@ func TestPruneOldBoardClips(t *testing.T) {
 	fresh := filepath.Join(videoDir, "2026-12-14-070000-calendar.reveal-new.mp4")
 
 	for _, path := range []string{stale, fresh} {
-		if err := os.WriteFile(path, []byte("clip"), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte("clip"), 0o600); err != nil {
 			t.Fatalf("writing clip: %v", err)
 		}
 	}

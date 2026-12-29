@@ -11,11 +11,11 @@ func TestWriteFileAtomicCreatesFile(t *testing.T) {
 	path := filepath.Join(dir, "test.txt")
 	data := []byte("hello world")
 
-	if err := WriteFileAtomic(path, data, 0o644); err != nil {
+	if err := WriteFileAtomic(path, data, 0o600); err != nil {
 		t.Fatalf("WriteFileAtomic: %v", err)
 	}
 
-	got, err := os.ReadFile(path)
+	got, err := os.ReadFile(path) // #nosec G304 -- file under t.TempDir() written by this test.
 	if err != nil {
 		t.Fatalf("reading written file: %v", err)
 	}
@@ -29,16 +29,16 @@ func TestWriteFileAtomicOverwritesExisting(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.txt")
 
-	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
 		t.Fatalf("writing initial file: %v", err)
 	}
 
 	data := []byte("new content")
-	if err := WriteFileAtomic(path, data, 0o644); err != nil {
+	if err := WriteFileAtomic(path, data, 0o600); err != nil {
 		t.Fatalf("WriteFileAtomic: %v", err)
 	}
 
-	got, err := os.ReadFile(path)
+	got, err := os.ReadFile(path) // #nosec G304 -- file under t.TempDir() written by this test.
 	if err != nil {
 		t.Fatalf("reading written file: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestWriteFileAtomicNoTempFileLeftOnSuccess(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.txt")
 
-	if err := WriteFileAtomic(path, []byte("data"), 0o644); err != nil {
+	if err := WriteFileAtomic(path, []byte("data"), 0o600); err != nil {
 		t.Fatalf("WriteFileAtomic: %v", err)
 	}
 
@@ -84,7 +84,7 @@ func TestWriteFileAtomicErrorOnInvalidPath(t *testing.T) {
 	// Attempt to write to a path in a non-existent directory
 	path := filepath.Join(t.TempDir(), "nonexistent", "test.txt")
 
-	err := WriteFileAtomic(path, []byte("data"), 0o644)
+	err := WriteFileAtomic(path, []byte("data"), 0o600)
 	if err == nil {
 		t.Fatal("expected error for invalid path, got nil")
 	}

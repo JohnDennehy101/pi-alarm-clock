@@ -114,7 +114,7 @@ func TestBoardServingStoredBoardFile(t *testing.T) {
 
 	// Seed a stored board file the file server should serve.
 	png := []byte("fake-png-bytes")
-	if err := os.WriteFile(filepath.Join(boardsRoot, "session-1.png"), png, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(boardsRoot, "session-1.png"), png, 0o600); err != nil {
 		t.Fatalf("seeding board file: %v", err)
 	}
 

@@ -69,7 +69,7 @@ func TestStorePairPersistFailureRollsBack(t *testing.T) {
 	}
 
 	// Make the directory read-only so persist fails.
-	if err := os.Chmod(dir, 0o500); err != nil {
+	if err := os.Chmod(dir, 0o500); err != nil { // #nosec G302 -- deliberate: the read-only directory is the condition under test.
 		t.Fatalf("chmod: %v", err)
 	}
 	t.Cleanup(func() { os.Chmod(dir, 0o700) })
@@ -108,7 +108,7 @@ func TestStoreRevokePersistFailureKeepsDevice(t *testing.T) {
 	}
 
 	// Make the directory read-only so persist fails.
-	if err := os.Chmod(dir, 0o500); err != nil {
+	if err := os.Chmod(dir, 0o500); err != nil { // #nosec G302 -- deliberate: the read-only directory is the condition under test.
 		t.Fatalf("chmod: %v", err)
 	}
 	t.Cleanup(func() { os.Chmod(dir, 0o700) })

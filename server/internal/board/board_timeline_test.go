@@ -193,7 +193,7 @@ presets:
   default: [weather, bus.schedule]
 `
 
-	if err := os.WriteFile(path, []byte(file), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
 		t.Fatalf("write timeline file: %v", err)
 	}
 
@@ -285,7 +285,7 @@ func TestTimelineCatalogDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "board-timeline.yml")
 
 	// Order only: everything else comes from built-in defaults.
-	if err := os.WriteFile(path, []byte("order: [weather, bus.progress]\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("order: [weather, bus.progress]\n"), 0o600); err != nil {
 		t.Fatalf("write timeline file: %v", err)
 	}
 
@@ -361,7 +361,7 @@ func TestTimelineCatalogErrors(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board-timeline.yml")
-			if err := os.WriteFile(path, []byte(test.file), 0o644); err != nil {
+			if err := os.WriteFile(path, []byte(test.file), 0o600); err != nil {
 				t.Fatalf("write: %v", err)
 			}
 
@@ -375,7 +375,7 @@ func TestTimelineCatalogErrors(t *testing.T) {
 func TestTimelineCatalogUnknownResolve(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "board-timeline.yml")
 
-	if err := os.WriteFile(path, []byte("order: [weather]\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("order: [weather]\n"), 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 
@@ -736,7 +736,7 @@ func TestTimelineCatalogIntroDecode(t *testing.T) {
 	for _, test := range tests {
 		path := filepath.Join(t.TempDir(), "board-timeline.yml")
 
-		if err := os.WriteFile(path, []byte(test.file), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(test.file), 0o600); err != nil {
 			t.Fatalf("%s: write: %v", test.name, err)
 		}
 
@@ -878,7 +878,7 @@ func TestBoardServiceResolveTimelineForCast(t *testing.T) {
 
 	path := filepath.Join(t.TempDir(), "board-timeline.yml")
 
-	if err := os.WriteFile(path, []byte("intro: [weather]\norder: [bus.schedule]\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("intro: [weather]\norder: [bus.schedule]\n"), 0o600); err != nil {
 		t.Fatalf("write timeline: %v", err)
 	}
 
@@ -985,7 +985,7 @@ presets:
     - bus: map
 `
 
-	if err := os.WriteFile(path, []byte(file), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
 		t.Fatalf("write timeline file: %v", err)
 	}
 

@@ -196,7 +196,7 @@ func TestMediaAndCalendarsMigrationDown(t *testing.T) {
 	configPath := calendarConfigPath(dataDir)
 	ledgerPath := filepath.Join(calendarLedgerDir(dataDir), fmt.Sprintf("%d.json", year))
 
-	if err := os.MkdirAll(filepath.Dir(ledgerPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(ledgerPath), 0o750); err != nil {
 		t.Fatalf("creating ledger dir: %v", err)
 	}
 
@@ -204,7 +204,7 @@ func TestMediaAndCalendarsMigrationDown(t *testing.T) {
 	writeCalendarImportFile(t, dataDir, configBefore)
 
 	ledgerBefore := fmt.Sprintf(`{"season": "%d", "assignments": {}}`, year)
-	if err := os.WriteFile(ledgerPath, []byte(ledgerBefore), 0o644); err != nil {
+	if err := os.WriteFile(ledgerPath, []byte(ledgerBefore), 0o600); err != nil {
 		t.Fatalf("writing ledger: %v", err)
 	}
 
@@ -238,7 +238,7 @@ func TestMediaAndCalendarsMigrationDown(t *testing.T) {
 
 	// The import only reads the YAML and ledger files: both are untouched,
 	// and the source images stay in place.
-	configAfter, err := os.ReadFile(configPath)
+	configAfter, err := os.ReadFile(configPath) // #nosec G304 -- config under the test's temp data dir.
 	if err != nil {
 		t.Fatalf("reading calendar config after down: %v", err)
 	}
@@ -246,7 +246,7 @@ func TestMediaAndCalendarsMigrationDown(t *testing.T) {
 		t.Errorf("calendar config after down = %q, want %q", configAfter, configBefore)
 	}
 
-	ledgerAfter, err := os.ReadFile(ledgerPath)
+	ledgerAfter, err := os.ReadFile(ledgerPath) // #nosec G304 -- ledger under the test's temp data dir.
 	if err != nil {
 		t.Fatalf("reading ledger after down: %v", err)
 	}
@@ -324,14 +324,14 @@ func openImportTestDB(t *testing.T, dataDir string) *sql.DB {
 func writeCalendarImportFile(t *testing.T, dataDir, content string) {
 	t.Helper()
 
-	if err := os.MkdirAll(filepath.Join(dataDir, "calendar"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dataDir, "calendar"), 0o750); err != nil {
 		t.Fatalf("creating calendar dir: %v", err)
 	}
 
 	if err := os.WriteFile(
 		calendarConfigPath(dataDir),
 		[]byte(content),
-		0o644,
+		0o600,
 	); err != nil {
 		t.Fatalf("writing calendar config: %v", err)
 	}
@@ -340,12 +340,12 @@ func writeCalendarImportFile(t *testing.T, dataDir, content string) {
 func writeLedgerImportFile(t *testing.T, dataDir string, year int, content string) {
 	t.Helper()
 
-	if err := os.MkdirAll(calendarLedgerDir(dataDir), 0o755); err != nil {
+	if err := os.MkdirAll(calendarLedgerDir(dataDir), 0o750); err != nil {
 		t.Fatalf("creating ledger dir: %v", err)
 	}
 
 	path := filepath.Join(calendarLedgerDir(dataDir), fmt.Sprintf("%d.json", year))
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatalf("writing ledger: %v", err)
 	}
 }
@@ -361,7 +361,7 @@ func writeTestJPEG(t *testing.T, path string, width, height int) {
 		}
 	}
 
-	file, err := os.Create(path)
+	file, err := os.Create(path) // #nosec G304 -- creates an image fixture under t.TempDir().
 	if err != nil {
 		t.Fatalf("creating %s: %v", path, err)
 	}
@@ -375,7 +375,7 @@ func writeTestJPEG(t *testing.T, path string, width, height int) {
 func decodeTestImage(t *testing.T, path string) (int, int) {
 	t.Helper()
 
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- opens an image fixture under t.TempDir().
 	if err != nil {
 		t.Fatalf("opening %s: %v", path, err)
 	}

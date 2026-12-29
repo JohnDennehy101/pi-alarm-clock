@@ -44,7 +44,7 @@ func (f *fakeMediaRepository) StoredPaths(id string) (string, string, error) {
 func TestMediaHandlerServesOriginal(t *testing.T) {
 	dir := t.TempDir()
 	origPath := filepath.Join(dir, "original.jpg")
-	if err := os.WriteFile(origPath, []byte("image data"), 0o644); err != nil {
+	if err := os.WriteFile(origPath, []byte("image data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -71,7 +71,7 @@ func TestMediaHandlerServesOriginal(t *testing.T) {
 func TestMediaHandlerServesThumbnail(t *testing.T) {
 	dir := t.TempDir()
 	thumbPath := filepath.Join(dir, "thumb.jpg")
-	if err := os.WriteFile(thumbPath, []byte("thumb data"), 0o644); err != nil {
+	if err := os.WriteFile(thumbPath, []byte("thumb data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -144,7 +144,7 @@ func TestMediaHandlerRejectsNonGet(t *testing.T) {
 func TestMediaHandlerHeadOmitsBody(t *testing.T) {
 	dir := t.TempDir()
 	origPath := filepath.Join(dir, "original.jpg")
-	if err := os.WriteFile(origPath, []byte("image data"), 0o644); err != nil {
+	if err := os.WriteFile(origPath, []byte("image data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

@@ -15,7 +15,7 @@ func loadCatalogYAML(t *testing.T, content string) (*TimelineCatalog, error) {
 
 	path := filepath.Join(t.TempDir(), "board-timeline.yml")
 
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatalf("writing catalog: %v", err)
 	}
 

@@ -21,7 +21,7 @@ import (
 func writeTestJPEG(t *testing.T, path string, w, h int) {
 	t.Helper()
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatalf("creating image dir: %v", err)
 	}
 
@@ -33,7 +33,7 @@ func writeTestJPEG(t *testing.T, path string, w, h int) {
 		}
 	}
 
-	file, err := os.Create(path)
+	file, err := os.Create(path) // #nosec G304 -- creates a fixture under t.TempDir().
 	if err != nil {
 		t.Fatalf("creating %s: %v", path, err)
 	}
@@ -47,14 +47,14 @@ func writeTestJPEG(t *testing.T, path string, w, h int) {
 func writeCalendarConfig(t *testing.T, dataDir, content string) {
 	t.Helper()
 
-	if err := os.MkdirAll(filepath.Dir(filepath.Join(dataDir, "calendar", "calendar.yml")), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(dataDir, "calendar", "calendar.yml")), 0o750); err != nil {
 		t.Fatalf("creating calendar dir: %v", err)
 	}
 
 	if err := os.WriteFile(
 		filepath.Join(dataDir, "calendar", "calendar.yml"),
 		[]byte(content),
-		0o644,
+		0o600,
 	); err != nil {
 		t.Fatalf("writing calendar config: %v", err)
 	}

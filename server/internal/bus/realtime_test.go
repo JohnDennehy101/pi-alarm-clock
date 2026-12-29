@@ -7,21 +7,21 @@ import (
 )
 
 func appendStringField(msg []byte, fieldNumber int, value string) []byte {
-	msg = binary.AppendUvarint(msg, uint64(fieldNumber)<<3|2)
+	msg = binary.AppendUvarint(msg, uint64(fieldNumber)<<3|2) // #nosec G115 -- field numbers are small constants in these test helpers.
 	msg = binary.AppendUvarint(msg, uint64(len(value)))
 
 	return append(msg, value...)
 }
 
 func appendMessageField(msg []byte, fieldNumber int, value []byte) []byte {
-	msg = binary.AppendUvarint(msg, uint64(fieldNumber)<<3|2)
+	msg = binary.AppendUvarint(msg, uint64(fieldNumber)<<3|2) // #nosec G115 -- field numbers are small constants in these test helpers.
 	msg = binary.AppendUvarint(msg, uint64(len(value)))
 
 	return append(msg, value...)
 }
 
 func appendVarintField(msg []byte, fieldNumber int, value uint64) []byte {
-	msg = binary.AppendUvarint(msg, uint64(fieldNumber)<<3|0)
+	msg = binary.AppendUvarint(msg, uint64(fieldNumber)<<3) // #nosec G115 -- field numbers are small constants in these test helpers.
 
 	return binary.AppendUvarint(msg, value)
 }

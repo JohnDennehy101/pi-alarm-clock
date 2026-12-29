@@ -238,24 +238,24 @@ func TestMediaServingImportedOriginalAPI(t *testing.T) {
 	dataDir := t.TempDir()
 
 	imageDir := filepath.Join(dataDir, "advent_images")
-	if err := os.MkdirAll(imageDir, 0o755); err != nil {
+	if err := os.MkdirAll(imageDir, 0o750); err != nil {
 		t.Fatalf("images dir: %v", err)
 	}
 
 	if err := os.WriteFile(
-		filepath.Join(imageDir, "a.jpg"), encodeMediaTestJPEG(t), 0o644,
+		filepath.Join(imageDir, "a.jpg"), encodeMediaTestJPEG(t), 0o600,
 	); err != nil {
 		t.Fatalf("writing a.jpg: %v", err)
 	}
 
-	if err := os.MkdirAll(filepath.Join(dataDir, "calendar"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dataDir, "calendar"), 0o750); err != nil {
 		t.Fatalf("calendar dir: %v", err)
 	}
 
 	config := "images:\n  advent: " + imageDir + "\n"
 	if err := os.WriteFile(
 		filepath.Join(dataDir, "calendar", "calendar.yml"),
-		[]byte(config), 0o644,
+		[]byte(config), 0o600,
 	); err != nil {
 		t.Fatalf("writing calendar.yml: %v", err)
 	}

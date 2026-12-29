@@ -145,12 +145,12 @@ func TestCacheGoldenRoundTrip(t *testing.T) {
 
 	// Write the golden file if it doesn't exist yet (first run).
 	if _, err := os.Stat(goldenPath); os.IsNotExist(err) {
-		if err := os.WriteFile(goldenPath, encoded, 0o644); err != nil {
+		if err := os.WriteFile(goldenPath, encoded, 0o600); err != nil {
 			t.Fatalf("write golden: %v", err)
 		}
 	}
 
-	golden, err := os.ReadFile(goldenPath)
+	golden, err := os.ReadFile(goldenPath) // #nosec G304 -- golden written by this test under t.TempDir().
 	if err != nil {
 		t.Fatalf("read golden: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestCacheGoldenRoundTrip(t *testing.T) {
 // point in the format history.
 func TestCacheGoldenDecodeOnly(t *testing.T) {
 	goldenPath := filepath.Join("testdata", "cache_golden.bin")
-	golden, err := os.ReadFile(goldenPath)
+	golden, err := os.ReadFile(goldenPath) // #nosec G304 -- fixed golden fixture in testdata.
 	if err != nil {
 		t.Skipf("golden file not present: %v", err)
 	}

@@ -1025,12 +1025,12 @@ func TestCalendarVideoStatusAnswersCachedAlarmCastClip(t *testing.T) {
 	// Seed the cached clip the alarm's board cast rendered for this
 	// calendar, panel, and date.
 	videoDir := filepath.Join(dataDir, "boards", "videos")
-	if err := os.MkdirAll(videoDir, 0o755); err != nil {
+	if err := os.MkdirAll(videoDir, 0o750); err != nil {
 		t.Fatalf("video dir: %v", err)
 	}
 
 	if err := os.WriteFile(
-		filepath.Join(videoDir, castKey+".mp4"), []byte("fake mp4"), 0o644,
+		filepath.Join(videoDir, castKey+".mp4"), []byte("fake mp4"), 0o600,
 	); err != nil {
 		t.Fatalf("seeding cast clip: %v", err)
 	}
@@ -1089,12 +1089,12 @@ func TestCalendarVideoCastReadyClip(t *testing.T) {
 
 	// Seed the finished clip the cast resolves ready.
 	videoDir := filepath.Join(dataDir, "boards", "videos")
-	if err := os.MkdirAll(videoDir, 0o755); err != nil {
+	if err := os.MkdirAll(videoDir, 0o750); err != nil {
 		t.Fatalf("video dir: %v", err)
 	}
 
 	if err := os.WriteFile(
-		filepath.Join(videoDir, castKey+".mp4"), []byte("fake mp4"), 0o644,
+		filepath.Join(videoDir, castKey+".mp4"), []byte("fake mp4"), 0o600,
 	); err != nil {
 		t.Fatalf("seeding clip: %v", err)
 	}
@@ -1160,12 +1160,12 @@ func TestCalendarVideoCastWhileEncodingAnswersConflict(t *testing.T) {
 	// status reads that file as an encode in progress, so the cast must
 	// refuse while the clip is encoding.
 	videoDir := filepath.Join(dataDir, "boards", "videos")
-	if err := os.MkdirAll(videoDir, 0o755); err != nil {
+	if err := os.MkdirAll(videoDir, 0o750); err != nil {
 		t.Fatalf("video dir: %v", err)
 	}
 
 	if err := os.WriteFile(
-		filepath.Join(videoDir, key+".mp4.tmp"), []byte("partial"), 0o644,
+		filepath.Join(videoDir, key+".mp4.tmp"), []byte("partial"), 0o600,
 	); err != nil {
 		t.Fatalf("seeding in-flight clip: %v", err)
 	}

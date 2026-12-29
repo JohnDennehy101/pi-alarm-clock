@@ -169,17 +169,17 @@ func renderGolden(
 	path := filepath.Join(goldenDir, name+".png")
 
 	if os.Getenv("UPDATE_GOLDEN") == "1" {
-		if err := os.MkdirAll(goldenDir, 0o755); err != nil {
+		if err := os.MkdirAll(goldenDir, 0o750); err != nil {
 			t.Fatalf("mkdir golden dir: %v", err)
 		}
-		if err := os.WriteFile(path, png, 0o644); err != nil {
+		if err := os.WriteFile(path, png, 0o600); err != nil {
 			t.Fatalf("write golden %s: %v", name, err)
 		}
 		t.Logf("updated golden: %s", path)
 		return
 	}
 
-	golden, err := os.ReadFile(path)
+	golden, err := os.ReadFile(path) // #nosec G304 -- fixed golden fixture in testdata.
 	if err != nil {
 		t.Fatalf("read golden %s (run with UPDATE_GOLDEN=1 to create): %v", name, err)
 	}

@@ -229,7 +229,7 @@ func writeTimelineFile(t *testing.T, dataDir, content string) {
 	if err := os.WriteFile(
 		filepath.Join(dataDir, "board-timeline.yml"),
 		[]byte(content),
-		0o644,
+		0o600,
 	); err != nil {
 		t.Fatalf("writing timeline file: %v", err)
 	}

@@ -351,7 +351,7 @@ func TestSerializeCatalogRoundTrip(t *testing.T) {
 	}
 
 	path := filepath.Join(t.TempDir(), "board-timeline.yml")
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 
@@ -536,7 +536,7 @@ func TestSerializeCatalogGroupedEntriesWithOverrides(t *testing.T) {
 	}
 
 	path := filepath.Join(t.TempDir(), "board-timeline.yml")
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 
@@ -675,7 +675,7 @@ func TestLoadTimelineCatalogWithoutActivePreset(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "board-timeline.yml")
 
 	data := []byte("order:\n  - weather\n  - bus.progress\n")
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 
@@ -780,7 +780,7 @@ func TestBoardServiceTimelineSettingsViewPreviewsWithoutBaseURL(t *testing.T) {
 func mustReadFile(t *testing.T, path string) []byte {
 	t.Helper()
 
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- helper reads fixtures under t.TempDir().
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}

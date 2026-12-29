@@ -58,8 +58,8 @@ func decodeCacheFromBytesForTest(
 		for i := range entries {
 			b := data[base+int64(i)*8 : base+int64(i)*8+8]
 			entries[i] = stopDeparture{
-				TripIndex: int32(binary.LittleEndian.Uint32(b)),
-				Seconds:   int32(binary.LittleEndian.Uint32(b[4:])),
+				TripIndex: int32(binary.LittleEndian.Uint32(b)),     // #nosec G115 -- mirrors the codec's two's-complement word reinterpretation.
+				Seconds:   int32(binary.LittleEndian.Uint32(b[4:])), // #nosec G115 -- mirrors the codec's two's-complement word reinterpretation.
 			}
 		}
 
@@ -105,7 +105,7 @@ func TestCacheRoundTrip(t *testing.T) {
 			name: "level2-mmap",
 			load: func() (*Timetable, error) {
 				path := filepath.Join(t.TempDir(), "timetable.cache")
-				if err := os.WriteFile(path, data, 0o644); err != nil {
+				if err := os.WriteFile(path, data, 0o600); err != nil {
 					t.Fatalf("write cache: %v", err)
 				}
 
@@ -326,7 +326,7 @@ func TestCacheTruncated(t *testing.T) {
 	data := buf.Bytes()
 
 	for _, cut := range []int{5, 50, len(data) / 2, len(data) - 3} {
-		if err := os.WriteFile(path, data[:cut], 0o644); err != nil {
+		if err := os.WriteFile(path, data[:cut], 0o600); err != nil {
 			t.Fatalf("write truncated cache: %v", err)
 		}
 
