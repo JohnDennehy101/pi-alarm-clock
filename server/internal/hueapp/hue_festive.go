@@ -177,7 +177,7 @@ func (s *HueService) applyFestiveColour(
 				err,
 			)
 
-			_ = s.setLightBrightness(ctx, id, brightness)
+			_ = callLight(s, ctx, id, brightness, hueBridge.SetLightBrightness)
 		}
 	}
 }
@@ -271,7 +271,7 @@ func (s *HueService) restoreLights(snaps []festiveLightSnapshot) {
 
 	for _, snap := range snaps {
 		if !snap.on {
-			_ = s.setLightPower(ctx, snap.id, false)
+			_ = callLight(s, ctx, snap.id, false, hueBridge.SetLightPower)
 
 			continue
 		}
@@ -289,11 +289,11 @@ func (s *HueService) restoreLights(snaps []festiveLightSnapshot) {
 
 		case snap.mirek != nil:
 			kelvin := clampKelvin(1000000 / *snap.mirek)
-			_ = s.setLightColourTemperature(ctx, snap.id, kelvin)
-			_ = s.setLightBrightness(ctx, snap.id, int(snap.brightness))
+			_ = callLight(s, ctx, snap.id, kelvin, hueBridge.SetLightColourTemperature)
+			_ = callLight(s, ctx, snap.id, int(snap.brightness), hueBridge.SetLightBrightness)
 
 		default:
-			_ = s.setLightBrightness(ctx, snap.id, int(snap.brightness))
+			_ = callLight(s, ctx, snap.id, int(snap.brightness), hueBridge.SetLightBrightness)
 		}
 	}
 }
@@ -337,29 +337,19 @@ func (s *HueService) runLightCall(
 	return call(client)
 }
 
-func (s *HueService) setLightPower(ctx context.Context, lightID string, on bool) error {
-	return s.runLightCall(func(client hueBridge) error {
-		return client.SetLightPower(ctx, lightID, on)
-	})
-}
-
-func (s *HueService) setLightBrightness(
+// callLight runs one single-argument bridge call for a light through
+// the connected client, answering the connection error when Hue is not
+// connected. The bridge method is passed as a method expression, so
+// each call site names the operation directly.
+func callLight[A any](
+	s *HueService,
 	ctx context.Context,
 	lightID string,
-	brightness int,
+	arg A,
+	call func(hueBridge, context.Context, string, A) error,
 ) error {
 	return s.runLightCall(func(client hueBridge) error {
-		return client.SetLightBrightness(ctx, lightID, brightness)
-	})
-}
-
-func (s *HueService) setLightColourTemperature(
-	ctx context.Context,
-	lightID string,
-	temperature int,
-) error {
-	return s.runLightCall(func(client hueBridge) error {
-		return client.SetLightColourTemperature(ctx, lightID, temperature)
+		return call(client, ctx, lightID, arg)
 	})
 }
 
