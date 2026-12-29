@@ -545,7 +545,13 @@ func TestCalendarDeleteAPI(t *testing.T) {
 
 	item := insertCalendarTestMedia(t, db, "santa.jpg")
 
-	summer, err := db.CalendarRepository.Create("Summer", "standard", "2026-07-01", "2026-07-14", []string{item.ID})
+	summer, err := db.CalendarRepository.Create(database.CalendarDraft{
+		Name:      "Summer",
+		Type:      "standard",
+		StartDate: "2026-07-01",
+		EndDate:   "2026-07-14",
+		Pool:      []string{item.ID},
+	})
 	if err != nil {
 		t.Fatalf("Create Summer: %v", err)
 	}
@@ -617,12 +623,24 @@ func TestCalendarContentAPI(t *testing.T) {
 	itemA := insertCalendarTestMedia(t, db, "a.jpg")
 	itemB := insertCalendarTestMedia(t, db, "b.jpg")
 
-	calendarA, err := db.CalendarRepository.Create("A", "standard", "2025-12-01", "2025-12-24", []string{itemA.ID})
+	calendarA, err := db.CalendarRepository.Create(database.CalendarDraft{
+		Name:      "A",
+		Type:      "standard",
+		StartDate: "2025-12-01",
+		EndDate:   "2025-12-24",
+		Pool:      []string{itemA.ID},
+	})
 	if err != nil {
 		t.Fatalf("Create A: %v", err)
 	}
 
-	calendarB, err := db.CalendarRepository.Create("B", "standard", "2025-12-01", "2025-12-24", []string{itemB.ID})
+	calendarB, err := db.CalendarRepository.Create(database.CalendarDraft{
+		Name:      "B",
+		Type:      "standard",
+		StartDate: "2025-12-01",
+		EndDate:   "2025-12-24",
+		Pool:      []string{itemB.ID},
+	})
 	if err != nil {
 		t.Fatalf("Create B: %v", err)
 	}
@@ -729,10 +747,13 @@ func TestCalendarDayWouldDrawAPI(t *testing.T) {
 	itemA := insertCalendarTestMedia(t, db, "a.jpg")
 	itemB := insertCalendarTestMedia(t, db, "b.jpg")
 
-	calendar, err := db.CalendarRepository.Create(
-		"A", "standard", "2025-12-01", "2025-12-24",
-		[]string{itemA.ID, itemB.ID},
-	)
+	calendar, err := db.CalendarRepository.Create(database.CalendarDraft{
+		Name:      "A",
+		Type:      "standard",
+		StartDate: "2025-12-01",
+		EndDate:   "2025-12-24",
+		Pool:      []string{itemA.ID, itemB.ID},
+	})
 	if err != nil {
 		t.Fatalf("Create A: %v", err)
 	}
@@ -810,10 +831,13 @@ func TestCalendarRandomProposalsAPI(t *testing.T) {
 	itemA := insertCalendarTestMedia(t, db, "a.jpg")
 	itemB := insertCalendarTestMedia(t, db, "b.jpg")
 
-	calendar, err := db.CalendarRepository.Create(
-		"A", "advent", "2025-12-01", "2025-12-02",
-		[]string{itemA.ID, itemB.ID},
-	)
+	calendar, err := db.CalendarRepository.Create(database.CalendarDraft{
+		Name:      "A",
+		Type:      "advent",
+		StartDate: "2025-12-01",
+		EndDate:   "2025-12-02",
+		Pool:      []string{itemA.ID, itemB.ID},
+	})
 	if err != nil {
 		t.Fatalf("Create A: %v", err)
 	}

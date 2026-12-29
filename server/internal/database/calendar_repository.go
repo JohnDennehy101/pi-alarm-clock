@@ -54,6 +54,17 @@ type Calendar struct {
 	Summary   CalendarSummary
 }
 
+// CalendarDraft is the writable content of a calendar: its name, type,
+// date range, and ordered media pool. Create and Update carry it as one
+// value instead of a long argument list.
+type CalendarDraft struct {
+	Name      string
+	Type      string
+	StartDate string
+	EndDate   string
+	Pool      []string
+}
+
 // CalendarEntry is a pinned entry for one date. An entry's media link
 // is optional: an entry naming a missing image keeps its message with
 // no media.
@@ -197,15 +208,10 @@ func (r *CalendarRepository) Get(id string) (Calendar, error) {
 	return calendar, nil
 }
 
-// Create inserts a calendar of the given type with its ordered media
+// Create inserts a calendar of the draft's type with its ordered media
 // pool.
-func (r *CalendarRepository) Create(
-	name, calendarType, startDate, endDate string,
-	pool []string,
-) (Calendar, error) {
-	name, calendarType, startDate, endDate, err := normalizeCalendar(
-		name, calendarType, startDate, endDate,
-	)
+func (r *CalendarRepository) Create(draft CalendarDraft) (Calendar, error) {
+	normalized, err := normalizeCalendar(draft)
 	if err != nil {
 		return Calendar{}, err
 	}
@@ -221,11 +227,11 @@ func (r *CalendarRepository) Create(
 	}
 	defer tx.Rollback()
 
-	if err := insertCalendar(tx, id, name, calendarType, startDate, endDate); err != nil {
+	if err := insertCalendar(tx, id, normalized); err != nil {
 		return Calendar{}, err
 	}
 
-	if err := replacePool(tx, id, pool); err != nil {
+	if err := replacePool(tx, id, normalized.Pool); err != nil {
 		return Calendar{}, err
 	}
 
@@ -242,17 +248,12 @@ func (r *CalendarRepository) Create(
 }
 
 // Update replaces a calendar's name, type, range, and pool.
-func (r *CalendarRepository) Update(
-	id, name, calendarType, startDate, endDate string,
-	pool []string,
-) (Calendar, error) {
+func (r *CalendarRepository) Update(id string, draft CalendarDraft) (Calendar, error) {
 	if _, err := r.get(id); err != nil {
 		return Calendar{}, err
 	}
 
-	name, calendarType, startDate, endDate, err := normalizeCalendar(
-		name, calendarType, startDate, endDate,
-	)
+	normalized, err := normalizeCalendar(draft)
 	if err != nil {
 		return Calendar{}, err
 	}
@@ -265,12 +266,12 @@ func (r *CalendarRepository) Update(
 
 	if _, err := tx.Exec(
 		`UPDATE calendars SET name = ?, type = ?, start_date = ?, end_date = ? WHERE id = ?`,
-		name, calendarType, startDate, endDate, id,
+		normalized.Name, normalized.Type, normalized.StartDate, normalized.EndDate, id,
 	); err != nil {
 		return Calendar{}, calendarWriteError(err, "updating calendar")
 	}
 
-	if err := replacePool(tx, id, pool); err != nil {
+	if err := replacePool(tx, id, normalized.Pool); err != nil {
 		return Calendar{}, err
 	}
 
@@ -687,10 +688,10 @@ func (r *CalendarRepository) ensureExists(id string) error {
 
 // insertCalendar inserts one calendar row, mapping a duplicate name to
 // ErrCalendarNameTaken.
-func insertCalendar(tx *sql.Tx, id, name, calendarType, startDate, endDate string) error {
+func insertCalendar(tx *sql.Tx, id string, draft CalendarDraft) error {
 	if _, err := tx.Exec(
 		`INSERT INTO calendars (id, name, type, start_date, end_date) VALUES (?, ?, ?, ?, ?)`,
-		id, name, calendarType, startDate, endDate,
+		id, draft.Name, draft.Type, draft.StartDate, draft.EndDate,
 	); err != nil {
 		return calendarWriteError(err, "creating calendar")
 	}
@@ -733,35 +734,38 @@ func calendarWriteError(err error, what string) error {
 	}
 }
 
-// normalizeCalendar trims and validates a calendar's name, type, and
-// range.
-func normalizeCalendar(name, calendarType, startDate, endDate string) (string, string, string, string, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return "", "", "", "", ErrCalendarEmptyName
+// normalizeCalendar trims and validates a draft's name, type, and
+// range, passing the pool through unchanged.
+func normalizeCalendar(draft CalendarDraft) (CalendarDraft, error) {
+	draft.Name = strings.TrimSpace(draft.Name)
+	if draft.Name == "" {
+		return CalendarDraft{}, ErrCalendarEmptyName
 	}
 
-	switch calendarType {
+	switch draft.Type {
 	case CalendarTypeAdvent, CalendarTypeStandard:
 	default:
-		return "", "", "", "", ErrCalendarInvalidType
+		return CalendarDraft{}, ErrCalendarInvalidType
 	}
 
-	start, err := normalizeCalendarDate("start date", startDate)
+	start, err := normalizeCalendarDate("start date", draft.StartDate)
 	if err != nil {
-		return "", "", "", "", err
+		return CalendarDraft{}, err
 	}
 
-	end, err := normalizeCalendarDate("end date", endDate)
+	end, err := normalizeCalendarDate("end date", draft.EndDate)
 	if err != nil {
-		return "", "", "", "", err
+		return CalendarDraft{}, err
 	}
 
 	if start > end {
-		return "", "", "", "", ErrCalendarInvalidRange
+		return CalendarDraft{}, ErrCalendarInvalidRange
 	}
 
-	return name, calendarType, start, end, nil
+	draft.StartDate = start
+	draft.EndDate = end
+
+	return draft, nil
 }
 
 func normalizeCalendarDate(what, value string) (string, error) {

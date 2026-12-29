@@ -39,7 +39,13 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 		t.Fatalf("Insert second: %v", err)
 	}
 
-	summer, err := repo.Create("Summer", CalendarTypeStandard, "2026-07-01", "2026-07-14", []string{second.ID, first.ID})
+	summer, err := repo.Create(CalendarDraft{
+		Name:      "Summer",
+		Type:      CalendarTypeStandard,
+		StartDate: "2026-07-01",
+		EndDate:   "2026-07-14",
+		Pool:      []string{second.ID, first.ID},
+	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -79,7 +85,13 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 
 	// Update replaces the name, type, range, and pool; the type
 	// round-trips through the update.
-	updated, err := repo.Update(summer.ID, "Summer 2027", CalendarTypeAdvent, "2027-07-01", "2027-07-14", []string{first.ID})
+	updated, err := repo.Update(summer.ID, CalendarDraft{
+		Name:      "Summer 2027",
+		Type:      CalendarTypeAdvent,
+		StartDate: "2027-07-01",
+		EndDate:   "2027-07-14",
+		Pool:      []string{first.ID},
+	})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -159,31 +171,31 @@ func TestCalendarRepositoryCRUD(t *testing.T) {
 
 	// Validation refuses an empty name, an unknown type, a malformed
 	// date, an inverted range, a taken name, and unknown media.
-	if _, err := repo.Create("  ", CalendarTypeStandard, "2026-07-01", "2026-07-14", nil); !errors.Is(err, ErrCalendarEmptyName) {
+	if _, err := repo.Create(CalendarDraft{Name: "  ", Type: CalendarTypeStandard, StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarEmptyName) {
 		t.Errorf("Create with empty name = %v, want ErrCalendarEmptyName", err)
 	}
-	if _, err := repo.Create("Bad", "bogus", "2026-07-01", "2026-07-14", nil); !errors.Is(err, ErrCalendarInvalidType) {
+	if _, err := repo.Create(CalendarDraft{Name: "Bad", Type: "bogus", StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarInvalidType) {
 		t.Errorf("Create with unknown type = %v, want ErrCalendarInvalidType", err)
 	}
-	if _, err := repo.Create("Bad", "", "2026-07-01", "2026-07-14", nil); !errors.Is(err, ErrCalendarInvalidType) {
+	if _, err := repo.Create(CalendarDraft{Name: "Bad", Type: "", StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarInvalidType) {
 		t.Errorf("Create with empty type = %v, want ErrCalendarInvalidType", err)
 	}
-	if _, err := repo.Create("Bad", CalendarTypeStandard, "not-a-date", "2026-07-14", nil); err == nil {
+	if _, err := repo.Create(CalendarDraft{Name: "Bad", Type: CalendarTypeStandard, StartDate: "not-a-date", EndDate: "2026-07-14"}); err == nil {
 		t.Error("Create with malformed date succeeded, want error")
 	}
-	if _, err := repo.Create("Inverted", CalendarTypeStandard, "2026-07-14", "2026-07-01", nil); !errors.Is(err, ErrCalendarInvalidRange) {
+	if _, err := repo.Create(CalendarDraft{Name: "Inverted", Type: CalendarTypeStandard, StartDate: "2026-07-14", EndDate: "2026-07-01"}); !errors.Is(err, ErrCalendarInvalidRange) {
 		t.Errorf("Create with inverted range = %v, want ErrCalendarInvalidRange", err)
 	}
-	if _, err := repo.Create("Advent", CalendarTypeStandard, "2026-07-01", "2026-07-14", nil); !errors.Is(err, ErrCalendarNameTaken) {
+	if _, err := repo.Create(CalendarDraft{Name: "Advent", Type: CalendarTypeStandard, StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarNameTaken) {
 		t.Errorf("Create with taken name = %v, want ErrCalendarNameTaken", err)
 	}
-	if _, err := repo.Create("Ghost", CalendarTypeStandard, "2026-07-01", "2026-07-14", []string{"no-such-media"}); !errors.Is(err, ErrCalendarUnknownMedia) {
+	if _, err := repo.Create(CalendarDraft{Name: "Ghost", Type: CalendarTypeStandard, StartDate: "2026-07-01", EndDate: "2026-07-14", Pool: []string{"no-such-media"}}); !errors.Is(err, ErrCalendarUnknownMedia) {
 		t.Errorf("Create with unknown media = %v, want ErrCalendarUnknownMedia", err)
 	}
 	if err := repo.Delete("no-such-id"); !errors.Is(err, ErrCalendarNotFound) {
 		t.Errorf("Delete unknown = %v, want ErrCalendarNotFound", err)
 	}
-	if _, err := repo.Update("no-such-id", "X", CalendarTypeStandard, "2026-07-01", "2026-07-14", nil); !errors.Is(err, ErrCalendarNotFound) {
+	if _, err := repo.Update("no-such-id", CalendarDraft{Name: "X", Type: CalendarTypeStandard, StartDate: "2026-07-01", EndDate: "2026-07-14"}); !errors.Is(err, ErrCalendarNotFound) {
 		t.Errorf("Update unknown = %v, want ErrCalendarNotFound", err)
 	}
 }
@@ -211,8 +223,13 @@ func TestCalendarRepositoryContent(t *testing.T) {
 	}
 
 	if _, err := db.CalendarRepository.Update(
-		calendarID, calendars[0].Name, calendars[0].Type, calendars[0].StartDate, calendars[0].EndDate,
-		[]string{first.ID, second.ID},
+		calendarID, CalendarDraft{
+			Name:      calendars[0].Name,
+			Type:      calendars[0].Type,
+			StartDate: calendars[0].StartDate,
+			EndDate:   calendars[0].EndDate,
+			Pool:      []string{first.ID, second.ID},
+		},
 	); err != nil {
 		t.Fatalf("Update pool: %v", err)
 	}

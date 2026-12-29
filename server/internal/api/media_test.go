@@ -118,9 +118,13 @@ func TestMediaListAPI(t *testing.T) {
 		t.Fatalf("Insert aurora: %v", err)
 	}
 
-	if _, err := db.CalendarRepository.Create(
-		"Summer", "standard", "2026-06-01", "2026-06-30", []string{santa.ID},
-	); err != nil {
+	if _, err := db.CalendarRepository.Create(database.CalendarDraft{
+		Name:      "Summer",
+		Type:      "standard",
+		StartDate: "2026-06-01",
+		EndDate:   "2026-06-30",
+		Pool:      []string{santa.ID},
+	}); err != nil {
 		t.Fatalf("Create Summer: %v", err)
 	}
 
@@ -473,9 +477,13 @@ func TestMediaDeleteReferencedItem(t *testing.T) {
 		t.Fatalf("Insert santa: %v", err)
 	}
 
-	if _, err := db.CalendarRepository.Create(
-		"Summer", "standard", "2026-06-01", "2026-06-30", []string{item.ID},
-	); err != nil {
+	if _, err := db.CalendarRepository.Create(database.CalendarDraft{
+		Name:      "Summer",
+		Type:      "standard",
+		StartDate: "2026-06-01",
+		EndDate:   "2026-06-30",
+		Pool:      []string{item.ID},
+	}); err != nil {
 		t.Fatalf("Create Summer: %v", err)
 	}
 

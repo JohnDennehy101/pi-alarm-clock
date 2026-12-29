@@ -43,13 +43,7 @@ func (a *repositoryAdapter) Get(id CalendarID) (Calendar, error) {
 }
 
 func (a *repositoryAdapter) Create(draft CalendarDraft) (Calendar, error) {
-	c, err := a.repo.Create(
-		draft.Name,
-		string(draft.Type),
-		string(draft.StartDate),
-		string(draft.EndDate),
-		mediaStringsOf(draft.Pool),
-	)
+	c, err := a.repo.Create(toDBDraft(draft))
 	if err != nil {
 		return Calendar{}, adaptError(err)
 	}
@@ -58,14 +52,7 @@ func (a *repositoryAdapter) Create(draft CalendarDraft) (Calendar, error) {
 }
 
 func (a *repositoryAdapter) Update(id CalendarID, draft CalendarDraft) (Calendar, error) {
-	c, err := a.repo.Update(
-		string(id),
-		draft.Name,
-		string(draft.Type),
-		string(draft.StartDate),
-		string(draft.EndDate),
-		mediaStringsOf(draft.Pool),
-	)
+	c, err := a.repo.Update(string(id), toDBDraft(draft))
 	if err != nil {
 		return Calendar{}, adaptError(err)
 	}
@@ -181,6 +168,18 @@ func NewContentPort(repo *database.MediaRepository) ContentStore {
 
 func (a *contentAdapter) StoredPaths(id MediaID) (original, thumbnail string, err error) {
 	return a.repo.StoredPaths(string(id))
+}
+
+// toDBDraft converts the port's calendar draft to the database
+// repository's draft, mirroring fromDB's row conversion.
+func toDBDraft(draft CalendarDraft) database.CalendarDraft {
+	return database.CalendarDraft{
+		Name:      draft.Name,
+		Type:      string(draft.Type),
+		StartDate: string(draft.StartDate),
+		EndDate:   string(draft.EndDate),
+		Pool:      mediaStringsOf(draft.Pool),
+	}
 }
 
 func fromDB(c database.Calendar) Calendar {

@@ -123,9 +123,13 @@ func createCalendar(
 ) database.Calendar {
 	t.Helper()
 
-	calendar, err := db.CalendarRepository.Create(
-		name, database.CalendarTypeStandard, start, end, pool,
-	)
+	calendar, err := db.CalendarRepository.Create(database.CalendarDraft{
+		Name:      name,
+		Type:      database.CalendarTypeStandard,
+		StartDate: start,
+		EndDate:   end,
+		Pool:      pool,
+	})
 	if err != nil {
 		t.Fatalf("creating calendar %q: %v", name, err)
 	}

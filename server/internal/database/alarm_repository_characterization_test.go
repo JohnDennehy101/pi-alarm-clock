@@ -569,9 +569,12 @@ func TestAlarmRepoCalendarFKConstraint(t *testing.T) {
 	}
 	defer db.Close()
 
-	calendar, err := db.CalendarRepository.Create(
-		"FK Test", CalendarTypeStandard, "2026-01-01", "2026-01-31", nil,
-	)
+	calendar, err := db.CalendarRepository.Create(CalendarDraft{
+		Name:      "FK Test",
+		Type:      CalendarTypeStandard,
+		StartDate: "2026-01-01",
+		EndDate:   "2026-01-31",
+	})
 	if err != nil {
 		t.Fatalf("create calendar: %v", err)
 	}

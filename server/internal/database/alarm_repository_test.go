@@ -388,9 +388,12 @@ func TestChromecastCalendarIDRepoRoundTrip(t *testing.T) {
 
 	// The alarm reference is a foreign key into calendars, so the
 	// referenced calendar must exist first.
-	calendar, err := db.CalendarRepository.Create(
-		"Winter", CalendarTypeStandard, "2026-12-01", "2026-12-24", nil,
-	)
+	calendar, err := db.CalendarRepository.Create(CalendarDraft{
+		Name:      "Winter",
+		Type:      CalendarTypeStandard,
+		StartDate: "2026-12-01",
+		EndDate:   "2026-12-24",
+	})
 	if err != nil {
 		t.Fatalf("create calendar: %v", err)
 	}
@@ -421,9 +424,12 @@ func TestChromecastCalendarIDRepoRoundTrip(t *testing.T) {
 	}
 
 	// An update repoints the reference; the update path stores it too.
-	repointed, err := db.CalendarRepository.Create(
-		"Spring", CalendarTypeStandard, "2027-03-01", "2027-03-24", nil,
-	)
+	repointed, err := db.CalendarRepository.Create(CalendarDraft{
+		Name:      "Spring",
+		Type:      CalendarTypeStandard,
+		StartDate: "2027-03-01",
+		EndDate:   "2027-03-24",
+	})
 	if err != nil {
 		t.Fatalf("create repointed calendar: %v", err)
 	}
