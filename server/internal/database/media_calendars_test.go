@@ -13,7 +13,13 @@ import (
 	"time"
 )
 
-func TestMediaAndCalendarsMigrationUp(t *testing.T) {
+// importFixture builds the media-and-calendars import scenario — two
+// images, a calendar config with two entries, and a ledger with one
+// valid and one missing assignment — migrated and seeded. It answers
+// the database, the year, and the import paths.
+func importFixture(t *testing.T) (*sql.DB, int, migrationPaths) {
+	t.Helper()
+
 	dataDir := t.TempDir()
 	imageDir := t.TempDir()
 	year := time.Now().Year()
@@ -46,7 +52,7 @@ entries:
 }`, year, year, year))
 
 	db := openImportTestDB(t, dataDir)
-	defer func() { _ = db.Close() }()
+	t.Cleanup(func() { _ = db.Close() })
 
 	paths := importTestPaths(dataDir)
 
@@ -57,9 +63,51 @@ entries:
 		t.Fatalf("seedDatabase: %v", err)
 	}
 
+	return db, year, paths
+}
+
+// mediaItemsByName indexes the queried media rows by name.
+func mediaItemsByName(items []testMediaItem) map[string]testMediaItem {
+	byName := make(map[string]testMediaItem, len(items))
+	for _, item := range items {
+		byName[item.name] = item
+	}
+
+	return byName
+}
+
+// assertImportedMedia checks one imported media row's files on disk:
+// the stored file exists with the row's byte size, and the thumbnail
+// decodes at the library-grid size.
+func assertImportedMedia(t *testing.T, item testMediaItem) {
+	t.Helper()
+
+	source, err := os.Stat(item.filePath)
+	if err != nil {
+		t.Errorf("media %q file path %q missing: %v", item.name, item.filePath, err)
+
+		return
+	}
+
+	if item.byteSize != source.Size() {
+		t.Errorf("media %q byte size = %d, want %d", item.name, item.byteSize, source.Size())
+	}
+
+	width, height := decodeTestImage(t, item.thumb)
+	if width != thumbnailWidth || height != thumbnailHeight {
+		t.Errorf(
+			"media %q thumbnail = %dx%d, want %dx%d",
+			item.name, width, height, thumbnailWidth, thumbnailHeight,
+		)
+	}
+}
+
+func TestMediaAndCalendarsMigrationImportsCalendar(t *testing.T) {
+	db, year, _ := importFixture(t)
+
 	// The imported Advent calendar carries the configured range and the
 	// advent type.
-	calendarID, name, calendarType, start, end := queryCalendar(t, db)
+	_, name, calendarType, start, end := queryCalendar(t, db)
 	if name != "Advent" {
 		t.Errorf("calendar name = %q, want %q", name, "Advent")
 	}
@@ -72,6 +120,10 @@ entries:
 	if want := fmt.Sprintf("%d-12-27", year); end != want {
 		t.Errorf("calendar end = %q, want %q", end, want)
 	}
+}
+
+func TestMediaAndCalendarsMigrationImportsMedia(t *testing.T) {
+	db, _, _ := importFixture(t)
 
 	// Every image file became a media row with a thumbnail on disk.
 	media := queryMediaItems(t, db)
@@ -79,11 +131,7 @@ entries:
 		t.Fatalf("media_items holds %d rows, want 2", len(media))
 	}
 
-	byName := map[string]testMediaItem{}
-	for _, item := range media {
-		byName[item.name] = item
-	}
-
+	byName := mediaItemsByName(media)
 	for _, name := range []string{"aurora.jpg", "three wise men.jpeg"} {
 		item, ok := byName[name]
 		if !ok {
@@ -92,32 +140,19 @@ entries:
 			continue
 		}
 
-		source, err := os.Stat(item.filePath)
-		if err != nil {
-			t.Errorf("media %q file path %q missing: %v", name, item.filePath, err)
-
-			continue
-		}
-
-		if item.byteSize != source.Size() {
-			t.Errorf("media %q byte size = %d, want %d", name, item.byteSize, source.Size())
-		}
-
-		width, height := decodeTestImage(t, item.thumb)
-		if width != thumbnailWidth || height != thumbnailHeight {
-			t.Errorf(
-				"media %q thumbnail = %dx%d, want %dx%d",
-				name, width, height, thumbnailWidth, thumbnailHeight,
-			)
-		}
+		assertImportedMedia(t, item)
 	}
+}
 
-	auroraID := byName["aurora.jpg"].id
-	wiseMenID := byName["three wise men.jpeg"].id
+func TestMediaAndCalendarsMigrationImportsPool(t *testing.T) {
+	db, _, _ := importFixture(t)
+
+	calendarID, _, _, _, _ := queryCalendar(t, db)
+	byName := mediaItemsByName(queryMediaItems(t, db))
 
 	// The pool holds the imported images in sorted filename order.
 	pool := queryPool(t, db, calendarID)
-	wantPool := []string{auroraID, wiseMenID}
+	wantPool := []string{byName["aurora.jpg"].id, byName["three wise men.jpeg"].id}
 	if len(pool) != len(wantPool) {
 		t.Fatalf("pool holds %d rows, want %d", len(pool), len(wantPool))
 	}
@@ -126,6 +161,13 @@ entries:
 			t.Errorf("pool position %d = %q, want %q", i, id, wantPool[i])
 		}
 	}
+}
+
+func TestMediaAndCalendarsMigrationImportsEntries(t *testing.T) {
+	db, year, _ := importFixture(t)
+
+	calendarID, _, _, _, _ := queryCalendar(t, db)
+	wiseMenID := mediaItemsByName(queryMediaItems(t, db))["three wise men.jpeg"].id
 
 	// The YAML entry with a matching image keeps its media link, and the
 	// message-only entry keeps its message with no media link.
@@ -151,6 +193,13 @@ entries:
 			wiseMenID, "Wisemen",
 		)
 	}
+}
+
+func TestMediaAndCalendarsMigrationImportsAssignments(t *testing.T) {
+	db, year, _ := importFixture(t)
+
+	calendarID, _, _, _, _ := queryCalendar(t, db)
+	auroraID := mediaItemsByName(queryMediaItems(t, db))["aurora.jpg"].id
 
 	// The current season's ledger imported with its media link; the
 	// assignment naming a missing file was skipped.
@@ -168,6 +217,10 @@ entries:
 	if _, err := db.ExecContext(context.Background(), `DELETE FROM media_items WHERE id = ?`, auroraID); err == nil {
 		t.Error("deleting referenced media item succeeded, want foreign key refusal")
 	}
+}
+
+func TestMediaAndCalendarsMigrationRerunIsNoOp(t *testing.T) {
+	db, _, paths := importFixture(t)
 
 	// The import is a no-op once rows exist: a second run leaves the
 	// tables untouched.

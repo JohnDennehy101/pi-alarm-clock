@@ -12,7 +12,12 @@ import (
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 )
 
-func TestBoardPresetsMigrationUp(t *testing.T) {
+// boardPresetsFixture builds the legacy board-presets scenario: a
+// timeline file with a default and a morning preset, five legacy alarms
+// covering each reference shape, migrated and seeded.
+func boardPresetsFixture(t *testing.T) *sql.DB {
+	t.Helper()
+
 	dataDir := t.TempDir()
 	writeTimelineFile(t, dataDir, `
 presets:
@@ -28,7 +33,7 @@ presets:
 `)
 
 	db := openLegacyDB(t, dataDir)
-	defer func() { _ = db.Close() }()
+	t.Cleanup(func() { _ = db.Close() })
 
 	insertLegacyAlarm(t, db, "preset-alarm", "default")
 	insertLegacyAlarm(t, db, "builtin-alarm", "bus-focus")
@@ -44,36 +49,48 @@ presets:
 		t.Fatalf("seedDatabase: %v", err)
 	}
 
-	// A file preset wins over a same-named built-in, keeping the built-in
-	// flag with the name.
-	composition, builtIn, ok := queryPreset(t, db, "default")
-	if !ok || composition != "weather,bus.map" || !builtIn {
-		t.Errorf("preset default = (%q, %t, %t), want (%q, true, true)", composition, builtIn, ok, "weather,bus.map")
-	}
+	return db
+}
 
-	// Built-ins for names the file did not import are seeded.
-	composition, builtIn, ok = queryPreset(t, db, "bus-focus")
-	if !ok || composition != "bus.map,bus.schedule,bus.progress,weather" || !builtIn {
-		t.Errorf("preset bus-focus = (%q, %t, %t), want seeded built-in", composition, builtIn, ok)
-	}
+// assertPreset checks one stored preset's composition, built-in flag,
+// and presence.
+func assertPreset(t *testing.T, db *sql.DB, name, wantComposition string, wantBuiltIn bool) {
+	t.Helper()
 
-	composition, builtIn, ok = queryPreset(t, db, "interleaved")
-	if !ok || composition != "weather,bus.map,weather,bus.schedule,weather,bus.progress" || !builtIn {
-		t.Errorf("preset interleaved = (%q, %t, %t), want seeded built-in", composition, builtIn, ok)
-	}
+	composition, builtIn, ok := queryPreset(t, db, name)
+	if !ok {
+		t.Errorf("preset %s was not stored", name)
 
-	if _, _, ok := queryPreset(t, db, "advent"); !ok {
-		t.Error("preset advent was not seeded")
+		return
 	}
-	if _, _, ok := queryPreset(t, db, "advent-intro"); !ok {
-		t.Error("preset advent-intro was not seeded")
+	if composition != wantComposition || builtIn != wantBuiltIn {
+		t.Errorf("preset %s = (%q, %t), want (%q, %t)", name, composition, builtIn, wantComposition, wantBuiltIn)
 	}
+}
+
+func TestBoardPresetsMigrationImportsFilePresets(t *testing.T) {
+	db := boardPresetsFixture(t)
+
+	// A file preset wins over a same-named built-in, keeping the
+	// built-in flag with the name.
+	assertPreset(t, db, "default", "weather,bus.map", true)
 
 	// The imported file preset carries its rendered composition.
-	composition, builtIn, ok = queryPreset(t, db, "morning")
-	if !ok || composition != "calendar.countdown:2m:1m,bus.schedule:45s" || builtIn {
-		t.Errorf("preset morning = (%q, %t, %t), want (calendar.countdown:2m:1m,bus.schedule:45s, false, true)", composition, builtIn, ok)
-	}
+	assertPreset(t, db, "morning", "calendar.countdown:2m:1m,bus.schedule:45s", false)
+}
+
+func TestBoardPresetsMigrationSeedsMissingBuiltins(t *testing.T) {
+	db := boardPresetsFixture(t)
+
+	// Built-ins for names the file did not import are seeded.
+	assertPreset(t, db, "bus-focus", "bus.map,bus.schedule,bus.progress,weather", true)
+	assertPreset(t, db, "interleaved", "weather,bus.map,weather,bus.schedule,weather,bus.progress", true)
+	assertPreset(t, db, "advent", "weather,bus.schedule,calendar.grid,calendar.content", true)
+	assertPreset(t, db, "advent-intro", "calendar.countdown,calendar.reveal,calendar.content", true)
+}
+
+func TestBoardPresetsMigrationBackfillsAlarmReferences(t *testing.T) {
+	db := boardPresetsFixture(t)
 
 	// The backfill moves expressions that exactly match a preset name and
 	// clears the expression column for those rows.
@@ -84,6 +101,10 @@ presets:
 	// Unmatched expressions are left alone.
 	assertAlarmBoardTimeline(t, db, "custom-alarm", "weather,bus.map", "")
 	assertAlarmBoardTimeline(t, db, "unknown-alarm", "no-such-preset", "")
+}
+
+func TestBoardPresetsMigrationEnforcesReferences(t *testing.T) {
+	db := boardPresetsFixture(t)
 
 	// The reference is enforced: deleting a referenced preset is refused,
 	// deleting an unreferenced one succeeds.

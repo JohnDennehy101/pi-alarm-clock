@@ -4,19 +4,22 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+
+	"github.com/golang-migrate/migrate/v4"
 )
 
-// TestCalendarTypeAndAlarmReferenceMigration walks the stored schema
-// across migration 000012 the way an existing deployment meets it: the
-// pre-change schema holds the calendars (the imported "Advent" one
-// among them) and the active pointer row. The up migration types the
-// Advent calendar advent, defaults every other calendar to standard,
-// adds the alarms' nullable calendar reference behind a RESTRICT
-// foreign key, and drops the settings table; the down migration
-// recreates the settings table empty and removes both added columns.
-func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
+// calendarTypeFixture walks the stored schema to version 12 the way an
+// existing deployment meets it: the pre-change schema holds the
+// calendars (the imported "Advent" one among them) and the active
+// pointer row, then the up migration types the Advent calendar advent,
+// defaults every other calendar to standard, adds the alarms' nullable
+// calendar reference behind a RESTRICT foreign key, and drops the
+// settings table. It answers the database and the migrator.
+func calendarTypeFixture(t *testing.T) (*sql.DB, *migrate.Migrate) {
+	t.Helper()
+
 	db := openImportTestDB(t, t.TempDir())
-	defer func() { _ = db.Close() }()
+	t.Cleanup(func() { _ = db.Close() })
 
 	m := newMigrator(t, db)
 	if err := m.Migrate(11); err != nil {
@@ -28,6 +31,12 @@ func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 	if err := m.Migrate(12); err != nil {
 		t.Fatalf("migrating up to version 12: %v", err)
 	}
+
+	return db, m
+}
+
+func TestCalendarTypeMigrationTypesCalendars(t *testing.T) {
+	db, _ := calendarTypeFixture(t)
 
 	// The imported Advent calendar is typed advent; every other
 	// calendar keeps the standard default.
@@ -47,6 +56,10 @@ func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 	if tableExists(t, db, "calendar_settings") {
 		t.Error("calendar_settings still exists after the up migration")
 	}
+}
+
+func TestCalendarAlarmReferenceMigration(t *testing.T) {
+	db, _ := calendarTypeFixture(t)
 
 	// The alarm reference is nullable: an alarm without one stores no
 	// reference, and one naming a calendar round-trips.
@@ -73,13 +86,18 @@ func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 	if _, err := db.ExecContext(context.Background(), `DELETE FROM calendars WHERE id = 'birthday-1'`); err == nil {
 		t.Error("deleting a referenced calendar succeeded, want RESTRICT refusal")
 	}
+}
+
+// TestCalendarTypeAndAlarmReferenceMigrationDown walks back to version
+// 11: the down migration recreates the settings table empty and removes
+// both added columns; the calendar rows survive.
+func TestCalendarTypeAndAlarmReferenceMigrationDown(t *testing.T) {
+	db, m := calendarTypeFixture(t)
 
 	if err := m.Migrate(11); err != nil {
 		t.Fatalf("migrating down to version 11: %v", err)
 	}
 
-	// The down migration recreates the settings table empty and removes
-	// both added columns; the calendar rows survive.
 	if !tableExists(t, db, "calendar_settings") {
 		t.Error("calendar_settings missing after the down migration")
 	}
