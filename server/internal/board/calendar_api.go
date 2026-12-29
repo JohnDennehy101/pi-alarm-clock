@@ -157,26 +157,37 @@ func (b *BoardService) StartPreviewVideoRender(
 		release: func() { b.video.releaseEncode(key) },
 	}
 
-	go func() {
-		defer cancel()
-
-		if err := b.video.acquirePrewarmSlot(encodeCtx); err != nil {
-			log.Printf("Calendar: starting preview video render: %v", err)
-			claim.release()
-
-			return
-		}
-
-		defer b.video.releasePrewarmSlot()
-
-		if _, err := b.boardVideoURLForTimeline(encodeCtx, req, true, claim); err != nil {
-			log.Printf("Calendar: preview video render failed: %v", err)
-		}
-	}()
+	go b.runPreviewEncode(encodeCtx, cancel, req, claim)
 
 	status.State = "encoding"
 
 	return status, nil
+}
+
+// runPreviewEncode performs one claimed preview encode on the detached
+// context, logging failures instead of answering them to a caller that
+// has already moved on. The prewarm slot gates the encode behind the
+// same concurrency limit as alarm prewarms.
+func (b *BoardService) runPreviewEncode(
+	ctx context.Context,
+	cancel context.CancelFunc,
+	req BoardRenderRequest,
+	claim *videoEncodeClaim,
+) {
+	defer cancel()
+
+	if err := b.video.acquirePrewarmSlot(ctx); err != nil {
+		log.Printf("Calendar: starting preview video render: %v", err)
+		claim.release()
+
+		return
+	}
+
+	defer b.video.releasePrewarmSlot()
+
+	if _, err := b.boardVideoURLForTimeline(ctx, req, true, claim); err != nil {
+		log.Printf("Calendar: preview video render failed: %v", err)
+	}
 }
 
 // VideoPreviewStatus reports the state of the addressed calendar's

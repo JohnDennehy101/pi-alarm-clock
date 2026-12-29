@@ -227,105 +227,72 @@ func TestAlarmAPICalendarReferenceUnknownRejected(t *testing.T) {
 	}
 }
 
-func TestAlarmAPIBoardTimelinePresetRoundTrip(t *testing.T) {
-	fake := newFakeAlarmService()
-	handler := newAlarmTestAPI(fake)
-
-	created := performJSONRequest(
-		t, handler, "POST", "/api/v1/alarms",
-		boardAlarmBody("morning", ""),
-	)
-
-	if created.Code != http.StatusCreated {
-		t.Fatalf("create = %d, want 201: %s", created.Code, created.Body)
+// TestAlarmAPIBoardTimelineRoundTrip covers both board timeline
+// variants — a stored preset reference and a custom order expression —
+// creating an alarm with each and reading the chromecast fields back.
+func TestAlarmAPIBoardTimelineRoundTrip(t *testing.T) {
+	tests := []struct {
+		name       string
+		preset     string
+		order      string
+		wantPreset string
+		wantOrder  string
+	}{
+		{name: "preset reference", preset: "morning", wantPreset: "morning"},
+		{name: "custom order", order: "weather:30s,bus.map", wantOrder: "weather:30s,bus.map"},
 	}
 
-	var createResponse struct {
-		Alarm map[string]any `json:"alarm"`
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := newFakeAlarmService()
+			handler := newAlarmTestAPI(fake)
 
-	if err := json.Unmarshal(created.Body.Bytes(), &createResponse); err != nil {
-		t.Fatalf("decoding create response: %v", err)
-	}
+			created := performJSONRequest(
+				t, handler, "POST", "/api/v1/alarms",
+				boardAlarmBody(tt.preset, tt.order),
+			)
 
-	id, _ := createResponse.Alarm["id"].(string)
+			if created.Code != http.StatusCreated {
+				t.Fatalf("create = %d, want 201: %s", created.Code, created.Body)
+			}
 
-	fetched := performJSONRequest(t, handler, "GET", "/api/v1/alarms/"+id, "")
+			var createResponse struct {
+				Alarm map[string]any `json:"alarm"`
+			}
 
-	if fetched.Code != http.StatusOK {
-		t.Fatalf("get = %d, want 200: %s", fetched.Code, fetched.Body)
-	}
+			if err := json.Unmarshal(created.Body.Bytes(), &createResponse); err != nil {
+				t.Fatalf("decoding create response: %v", err)
+			}
 
-	var getResponse struct {
-		Alarm struct {
-			Chromecast struct {
-				BoardTimeline       string `json:"boardTimeline"`
-				BoardTimelinePreset string `json:"boardTimelinePreset"`
-			} `json:"chromecast"`
-		} `json:"alarm"`
-	}
+			id, _ := createResponse.Alarm["id"].(string)
 
-	if err := json.Unmarshal(fetched.Body.Bytes(), &getResponse); err != nil {
-		t.Fatalf("decoding get response: %v", err)
-	}
+			fetched := performJSONRequest(t, handler, "GET", "/api/v1/alarms/"+id, "")
 
-	if getResponse.Alarm.Chromecast.BoardTimelinePreset != "morning" {
-		t.Errorf("boardTimelinePreset = %q, want %q", getResponse.Alarm.Chromecast.BoardTimelinePreset, "morning")
-	}
+			if fetched.Code != http.StatusOK {
+				t.Fatalf("get = %d, want 200: %s", fetched.Code, fetched.Body)
+			}
 
-	if getResponse.Alarm.Chromecast.BoardTimeline != "" {
-		t.Errorf("boardTimeline = %q, want empty", getResponse.Alarm.Chromecast.BoardTimeline)
-	}
-}
+			var getResponse struct {
+				Alarm struct {
+					Chromecast struct {
+						BoardTimeline       string `json:"boardTimeline"`
+						BoardTimelinePreset string `json:"boardTimelinePreset"`
+					} `json:"chromecast"`
+				} `json:"alarm"`
+			}
 
-func TestAlarmAPIBoardTimelineCustomOrderRoundTrip(t *testing.T) {
-	fake := newFakeAlarmService()
-	handler := newAlarmTestAPI(fake)
+			if err := json.Unmarshal(fetched.Body.Bytes(), &getResponse); err != nil {
+				t.Fatalf("decoding get response: %v", err)
+			}
 
-	created := performJSONRequest(
-		t, handler, "POST", "/api/v1/alarms",
-		boardAlarmBody("", "weather:30s,bus.map"),
-	)
+			if getResponse.Alarm.Chromecast.BoardTimelinePreset != tt.wantPreset {
+				t.Errorf("boardTimelinePreset = %q, want %q", getResponse.Alarm.Chromecast.BoardTimelinePreset, tt.wantPreset)
+			}
 
-	if created.Code != http.StatusCreated {
-		t.Fatalf("create = %d, want 201: %s", created.Code, created.Body)
-	}
-
-	var createResponse struct {
-		Alarm map[string]any `json:"alarm"`
-	}
-
-	if err := json.Unmarshal(created.Body.Bytes(), &createResponse); err != nil {
-		t.Fatalf("decoding create response: %v", err)
-	}
-
-	id, _ := createResponse.Alarm["id"].(string)
-
-	fetched := performJSONRequest(t, handler, "GET", "/api/v1/alarms/"+id, "")
-
-	if fetched.Code != http.StatusOK {
-		t.Fatalf("get = %d, want 200: %s", fetched.Code, fetched.Body)
-	}
-
-	var getResponse struct {
-		Alarm struct {
-			Chromecast struct {
-				BoardTimeline       string `json:"boardTimeline"`
-				BoardTimelinePreset string `json:"boardTimelinePreset"`
-			} `json:"chromecast"`
-		} `json:"alarm"`
-	}
-
-	if err := json.Unmarshal(fetched.Body.Bytes(), &getResponse); err != nil {
-		t.Fatalf("decoding get response: %v", err)
-	}
-
-	if getResponse.Alarm.Chromecast.BoardTimeline != "weather:30s,bus.map" {
-		t.Errorf("boardTimeline = %q, want %q", getResponse.Alarm.Chromecast.BoardTimeline, "weather:30s,bus.map")
-	}
-
-	if getResponse.Alarm.Chromecast.BoardTimelinePreset != "" {
-		t.Errorf("boardTimelinePreset = %q, want empty", getResponse.Alarm.Chromecast.BoardTimelinePreset)
+			if getResponse.Alarm.Chromecast.BoardTimeline != tt.wantOrder {
+				t.Errorf("boardTimeline = %q, want %q", getResponse.Alarm.Chromecast.BoardTimeline, tt.wantOrder)
+			}
+		})
 	}
 }
 

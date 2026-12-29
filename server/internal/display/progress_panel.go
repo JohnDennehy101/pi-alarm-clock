@@ -97,26 +97,7 @@ func (r *BoardRenderer) drawProgressTrack(
 	dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
 	dc.DrawStringAnchored("route start", x1, progressTrackY+26, 0, 0.5)
 
-	dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
-	dc.SetLineWidth(3)
-	dc.DrawRectangle(x2-9, progressTrackY-9, 18, 18)
-	dc.Stroke()
-
-	dc.SetColor(color.RGBA{R: 20, G: 23, B: 30, A: 235})
-	dc.DrawRoundedRectangle(x2-70, progressTrackY-58, 140, 34, 8)
-	dc.Fill()
-
-	dc.SetFontFace(r.face(24))
-	dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
-	dc.DrawStringAnchored(
-		fmt.Sprintf("Stop %s", progress.StopNumber),
-		x2,
-		progressTrackY-41,
-		1,
-		0.5,
-	)
-
-	dc.DrawStringAnchored("your stop", x2, progressTrackY+26, 1, 0.5)
+	r.drawProgressStopBadge(dc, x2, progress.StopNumber)
 
 	previousX := x1 + width*previous
 	dc.SetColor(color.RGBA{R: 96, G: 165, B: 250, A: 90})
@@ -142,6 +123,32 @@ func (r *BoardRenderer) drawProgressTrack(
 	dc.SetColor(color.RGBA{R: 13, G: 15, B: 20, A: 255})
 	dc.DrawCircle(currentX, progressTrackY, 3)
 	dc.Fill()
+}
+
+// drawProgressStopBadge draws the destination marker at the track's end
+// x: the stop square on the line, the "Stop N" chip above it, and the
+// "your stop" caption below.
+func (r *BoardRenderer) drawProgressStopBadge(dc *gg.Context, x float64, stopNumber string) {
+	dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
+	dc.SetLineWidth(3)
+	dc.DrawRectangle(x-9, progressTrackY-9, 18, 18)
+	dc.Stroke()
+
+	dc.SetColor(color.RGBA{R: 20, G: 23, B: 30, A: 235})
+	dc.DrawRoundedRectangle(x-70, progressTrackY-58, 140, 34, 8)
+	dc.Fill()
+
+	dc.SetFontFace(r.face(24))
+	dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
+	dc.DrawStringAnchored(
+		fmt.Sprintf("Stop %s", stopNumber),
+		x,
+		progressTrackY-41,
+		1,
+		0.5,
+	)
+
+	dc.DrawStringAnchored("your stop", x, progressTrackY+26, 1, 0.5)
 }
 
 func (r *BoardRenderer) drawProgressReadout(
