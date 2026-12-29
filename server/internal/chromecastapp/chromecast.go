@@ -624,7 +624,7 @@ func (s *ChromecastService) refreshBoundary(
 	// so the media session reports PLAYING between refreshes and the
 	// receiver holds the board without periodic app restarts.
 	if slot.Kind == board.StepKindVideo &&
-		s.loadBoardVideo(ctx, client, session.start, now, session.timeline, session.calendarID) {
+		s.loadBoardVideo(ctx, client, session, now) {
 		return client
 	}
 
@@ -726,10 +726,8 @@ func (s *ChromecastService) playInitialBoardVideo(
 func (s *ChromecastService) loadBoardVideo(
 	ctx context.Context,
 	client boardSessionClient,
-	start time.Time,
+	session boardCastSession,
 	now time.Time,
-	timeline *board.Timeline,
-	calendarID string,
 ) bool {
 	s.mu.Lock()
 	provider := s.boardProvider
@@ -740,10 +738,10 @@ func (s *ChromecastService) loadBoardVideo(
 	}
 
 	videoURL, err := provider.BoardVideoURLForTimeline(ctx, board.BoardRenderRequest{
-		SessionStart: start,
+		SessionStart: session.start,
 		RenderTime:   now,
-		Timeline:     timeline,
-		CalendarID:   calendar.CalendarID(calendarID),
+		Timeline:     session.timeline,
+		CalendarID:   calendar.CalendarID(session.calendarID),
 	})
 	if err != nil {
 		// Sentinels are logged too (see playInitialBoardVideo): a
