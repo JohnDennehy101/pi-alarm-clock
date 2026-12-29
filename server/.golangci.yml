@@ -17,6 +17,7 @@ linters:
     - dupl
     - funlen
     - gocyclo
+    - gosec
   settings:
     dupl:
       threshold: 150
