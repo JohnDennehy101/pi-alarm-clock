@@ -78,16 +78,76 @@ func NewSonosServiceWithClient(
 	}
 }
 
-func (s *SonosService) withClient(fn func(c sonosClient) error) error {
+// connectedClient answers the connected speaker client, or an error
+// when no speaker is connected.
+func (s *SonosService) connectedClient() (sonosClient, error) {
 	s.mu.Lock()
 	client := s.client
 	s.mu.Unlock()
 
 	if client == nil {
-		return fmt.Errorf("no Sonos speaker connected")
+		return nil, fmt.Errorf("no Sonos speaker connected")
 	}
 
-	return fn(client)
+	return client, nil
+}
+
+// callThrough resolves a client and runs one no-argument method
+// through it, answering the resolution error when no client is
+// available. The method is passed as a method expression so each
+// delegating wrapper stays a one-liner.
+func callThrough[C any](
+	resolve func() (C, error),
+	ctx context.Context,
+	call func(C, context.Context) error,
+) error {
+	client, err := resolve()
+	if err != nil {
+		return err
+	}
+
+	return call(client, ctx)
+}
+
+// callThrough1 is callThrough for a method with one argument.
+func callThrough1[C, A any](
+	resolve func() (C, error),
+	ctx context.Context,
+	arg A,
+	call func(C, context.Context, A) error,
+) error {
+	return callThrough(resolve, ctx, func(c C, callCtx context.Context) error {
+		return call(c, callCtx, arg)
+	})
+}
+
+// callThrough2 is callThrough for a method with two arguments.
+func callThrough2[C, A, B any](
+	resolve func() (C, error),
+	ctx context.Context,
+	a A,
+	b B,
+	call func(C, context.Context, A, B) error,
+) error {
+	return callThrough(resolve, ctx, func(c C, callCtx context.Context) error {
+		return call(c, callCtx, a, b)
+	})
+}
+
+// callThroughValue is callThrough for a method that answers a value;
+// the zero value is answered alongside a resolution error.
+func callThroughValue[C, R any](
+	resolve func() (C, error),
+	ctx context.Context,
+	call func(C, context.Context) (R, error),
+) (R, error) {
+	client, err := resolve()
+	if err != nil {
+		var zero R
+		return zero, err
+	}
+
+	return call(client, ctx)
 }
 
 func (s *SonosService) Discover(
@@ -273,57 +333,35 @@ func (s *SonosService) PlayURI(
 	uri string,
 	metadata string,
 ) error {
-	return s.withClient(func(c sonosClient) error {
-		return c.PlayURI(ctx, uri, metadata)
-	})
+	return callThrough2(s.connectedClient, ctx, uri, metadata, sonosClient.PlayURI)
 }
 
 func (s *SonosService) PlayRadioStation(
 	ctx context.Context,
 	name string,
 ) error {
-	return s.withClient(func(c sonosClient) error {
-		return c.PlayRadioStation(ctx, name)
-	})
+	return callThrough1(s.connectedClient, ctx, name, sonosClient.PlayRadioStation)
 }
 
 func (s *SonosService) GetRadioStations(
 	ctx context.Context,
 ) ([]sonos.RadioStation, error) {
-	var stations []sonos.RadioStation
-	err := s.withClient(func(c sonosClient) error {
-		var err error
-		stations, err = c.GetRadioStations(ctx)
-		return err
-	})
-	return stations, err
+	return callThroughValue(s.connectedClient, ctx, sonosClient.GetRadioStations)
 }
 
 func (s *SonosService) SetVolume(
 	ctx context.Context,
 	volume int,
 ) error {
-	return s.withClient(func(c sonosClient) error {
-		return c.SetVolume(ctx, volume)
-	})
+	return callThrough1(s.connectedClient, ctx, volume, sonosClient.SetVolume)
 }
 
 func (s *SonosService) GetVolume(ctx context.Context) (int, error) {
-	var volume int
-
-	err := s.withClient(func(c sonosClient) error {
-		var err error
-		volume, err = c.GetVolume(ctx)
-		return err
-	})
-
-	return volume, err
+	return callThroughValue(s.connectedClient, ctx, sonosClient.GetVolume)
 }
 
 func (s *SonosService) Stop(ctx context.Context) error {
-	return s.withClient(func(c sonosClient) error {
-		return c.Stop(ctx)
-	})
+	return callThrough(s.connectedClient, ctx, sonosClient.Stop)
 }
 
 func (s *SonosService) Status() SonosStatus {
@@ -372,6 +410,16 @@ func (s *SonosService) groupClient(
 	return client, group, nil
 }
 
+// groupClientOnly answers the group's client, dropping the group, so
+// group wrappers can resolve through the callThrough helpers.
+func (s *SonosService) groupClientOnly(
+	ctx context.Context,
+	groupID string,
+) (*sonos.Client, error) {
+	client, _, err := s.groupClient(ctx, groupID)
+	return client, err
+}
+
 func (s *SonosService) groupDetails(
 	ctx context.Context,
 	groupID string,
@@ -410,9 +458,8 @@ func (s *SonosService) PlayGroupURI(
 	uri string,
 	metadata string,
 ) error {
-	return s.withGroupClient(ctx, groupID, func(c *sonos.Client) error {
-		return c.PlayURI(ctx, uri, metadata)
-	})
+	resolve := func() (*sonos.Client, error) { return s.groupClientOnly(ctx, groupID) }
+	return callThrough2(resolve, ctx, uri, metadata, (*sonos.Client).PlayURI)
 }
 
 func (s *SonosService) PlayGroupRadioStation(
@@ -420,33 +467,24 @@ func (s *SonosService) PlayGroupRadioStation(
 	groupID string,
 	name string,
 ) error {
-	return s.withGroupClient(ctx, groupID, func(c *sonos.Client) error {
-		return c.PlayRadioStation(ctx, name)
-	})
+	resolve := func() (*sonos.Client, error) { return s.groupClientOnly(ctx, groupID) }
+	return callThrough1(resolve, ctx, name, (*sonos.Client).PlayRadioStation)
 }
 
 func (s *SonosService) GetGroupRadioStations(
 	ctx context.Context,
 	groupID string,
 ) ([]sonos.RadioStation, error) {
-	var stations []sonos.RadioStation
-
-	err := s.withGroupClient(ctx, groupID, func(c *sonos.Client) error {
-		var err error
-		stations, err = c.GetRadioStations(ctx)
-		return err
-	})
-
-	return stations, err
+	resolve := func() (*sonos.Client, error) { return s.groupClientOnly(ctx, groupID) }
+	return callThroughValue(resolve, ctx, (*sonos.Client).GetRadioStations)
 }
 
 func (s *SonosService) StopGroup(
 	ctx context.Context,
 	groupID string,
 ) error {
-	return s.withGroupClient(ctx, groupID, func(c *sonos.Client) error {
-		return c.Stop(ctx)
-	})
+	resolve := func() (*sonos.Client, error) { return s.groupClientOnly(ctx, groupID) }
+	return callThrough(resolve, ctx, (*sonos.Client).Stop)
 }
 
 func (s *SonosService) SetGroupVolume(
@@ -504,9 +542,8 @@ func (s *SonosService) PlaySpeakerURI(
 	uri string,
 	metadata string,
 ) error {
-	return s.withSpeakerClient(ctx, speakerID, func(c *sonos.Client) error {
-		return c.PlayURI(ctx, uri, metadata)
-	})
+	resolve := func() (*sonos.Client, error) { return s.speakerClient(ctx, speakerID) }
+	return callThrough2(resolve, ctx, uri, metadata, (*sonos.Client).PlayURI)
 }
 
 func (s *SonosService) PlaySpeakerRadioStation(
@@ -514,9 +551,8 @@ func (s *SonosService) PlaySpeakerRadioStation(
 	speakerID string,
 	name string,
 ) error {
-	return s.withSpeakerClient(ctx, speakerID, func(c *sonos.Client) error {
-		return c.PlayRadioStation(ctx, name)
-	})
+	resolve := func() (*sonos.Client, error) { return s.speakerClient(ctx, speakerID) }
+	return callThrough1(resolve, ctx, name, (*sonos.Client).PlayRadioStation)
 }
 
 func (s *SonosService) SetSpeakerVolume(
@@ -524,9 +560,8 @@ func (s *SonosService) SetSpeakerVolume(
 	speakerID string,
 	volume int,
 ) error {
-	return s.withSpeakerClient(ctx, speakerID, func(c *sonos.Client) error {
-		return c.SetVolume(ctx, volume)
-	})
+	resolve := func() (*sonos.Client, error) { return s.speakerClient(ctx, speakerID) }
+	return callThrough1(resolve, ctx, volume, (*sonos.Client).SetVolume)
 }
 
 func (s *SonosService) SetTargetVolume(
@@ -595,32 +630,6 @@ func (s *SonosService) RunGradualVolume(
 	}
 
 	return nil
-}
-
-func (s *SonosService) withGroupClient(
-	ctx context.Context,
-	groupID string,
-	fn func(*sonos.Client) error,
-) error {
-	client, _, err := s.groupClient(ctx, groupID)
-	if err != nil {
-		return err
-	}
-
-	return fn(client)
-}
-
-func (s *SonosService) withSpeakerClient(
-	ctx context.Context,
-	speakerID string,
-	fn func(*sonos.Client) error,
-) error {
-	client, err := s.speakerClient(ctx, speakerID)
-	if err != nil {
-		return err
-	}
-
-	return fn(client)
 }
 
 func (s *SonosService) speakerClient(
