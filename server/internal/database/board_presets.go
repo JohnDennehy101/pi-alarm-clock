@@ -388,45 +388,68 @@ func isTimingSettingsMapping(node *yaml.Node) bool {
 // settingsEntry renders view timing settings as an expression entry
 // (view[:duration[:refresh]]).
 func settingsEntry(name string, node *yaml.Node) (string, error) {
-	var duration, refresh *time.Duration
+	var settings timingSettings
 
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key := strings.TrimSpace(node.Content[i].Value)
 		raw := strings.TrimSpace(node.Content[i+1].Value)
 
-		switch key {
-		case "duration":
-			parsed, err := parseEntryDuration(name, raw)
-			if err != nil {
-				return "", err
-			}
-
-			duration = &parsed
-		case "refresh":
-			parsed, err := parseEntryDuration(name, raw)
-			if err != nil {
-				return "", err
-			}
-
-			refresh = &parsed
-		case "kind":
-			// Preset compositions carry no kind; the timeline loader
-			// ignores it on preset entries too.
-		default:
-			return "", fmt.Errorf("view %q: unknown setting %q", name, key)
+		if err := settings.set(key, name, raw); err != nil {
+			return "", err
 		}
 	}
 
-	if duration == nil && refresh == nil {
+	return settings.entry(name)
+}
+
+// timingSettings collects a view entry's duration and refresh settings
+// while its settings mapping is walked.
+type timingSettings struct {
+	duration *time.Duration
+	refresh  *time.Duration
+}
+
+// set applies one settings mapping pair: duration and refresh parse as
+// durations, kind is ignored, anything else is rejected.
+func (s *timingSettings) set(key, name, raw string) error {
+	var target **time.Duration
+
+	switch key {
+	case "duration":
+		target = &s.duration
+	case "refresh":
+		target = &s.refresh
+	case "kind":
+		// Preset compositions carry no kind; the timeline loader
+		// ignores it on preset entries too.
+		return nil
+	default:
+		return fmt.Errorf("view %q: unknown setting %q", name, key)
+	}
+
+	parsed, err := parseEntryDuration(name, raw)
+	if err != nil {
+		return err
+	}
+
+	*target = &parsed
+
+	return nil
+}
+
+// entry renders the collected settings as an expression entry
+// (view[:duration[:refresh]]).
+func (s *timingSettings) entry(name string) (string, error) {
+	if s.duration == nil && s.refresh == nil {
 		return "", fmt.Errorf("view %q: expected duration and/or refresh settings", name)
 	}
 
 	entry := name
-	if duration != nil {
-		entry += ":" + renderDuration(*duration)
+	if s.duration != nil {
+		entry += ":" + renderDuration(*s.duration)
 	}
-	if refresh != nil {
-		entry += ":" + renderDuration(*refresh)
+	if s.refresh != nil {
+		entry += ":" + renderDuration(*s.refresh)
 	}
 
 	return entry, nil
