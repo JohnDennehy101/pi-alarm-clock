@@ -3,8 +3,10 @@ package bus
 import (
 	"archive/zip"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"path"
 	"sort"
@@ -15,18 +17,18 @@ import (
 
 type Timetable struct {
 	location   *time.Location
-	stopIDs    map[string]string
-	stopPlaces map[string]stopPosition
-	departures map[string][]stopDeparture
-	calendars  map[string]serviceCalendar
-	exceptions map[string]map[string]int
-	tripIndex  map[string]int
+	stopIDs    map[StopNumber]StopID
+	stopPlaces map[StopID]stopPosition
+	departures map[StopID][]stopDeparture
+	calendars  map[ServiceID]serviceCalendar
+	exceptions map[ServiceID]map[string]int
+	tripIndex  map[TripID]int
 	tripInfos  []tripInfo
-	focusTrips map[string]*focusTrip
+	focusTrips map[TripID]*focusTrip
 	cacheMmap  []byte
 }
 
-func (t *Timetable) stopID(stopNumber string) (string, error) {
+func (t *Timetable) stopID(stopNumber StopNumber) (StopID, error) {
 	stopID, ok := t.stopIDs[stopNumber]
 	if !ok {
 		return "", fmt.Errorf("unknown bus stop number %q", stopNumber)
@@ -37,26 +39,26 @@ func (t *Timetable) stopID(stopNumber string) (string, error) {
 func NewTimetable(
 	zipPath string,
 	location *time.Location,
-	focusStopNumbers ...string,
+	focusStopNumbers ...StopNumber,
 ) (*Timetable, error) {
 	if location == nil {
-		return nil, fmt.Errorf("timezone is required")
+		return nil, errors.New("timezone is required")
 	}
 
 	reader, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return nil, fmt.Errorf("open GTFS dataset: %w", err)
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 
 	timetable := &Timetable{
 		location:   location,
-		stopIDs:    make(map[string]string),
-		stopPlaces: make(map[string]stopPosition),
-		departures: make(map[string][]stopDeparture),
-		calendars:  make(map[string]serviceCalendar),
-		exceptions: make(map[string]map[string]int),
-		tripIndex:  make(map[string]int),
+		stopIDs:    make(map[StopNumber]StopID),
+		stopPlaces: make(map[StopID]stopPosition),
+		departures: make(map[StopID][]stopDeparture),
+		calendars:  make(map[ServiceID]serviceCalendar),
+		exceptions: make(map[ServiceID]map[string]int),
+		tripIndex:  make(map[TripID]int),
 	}
 
 	if err := timetable.loadStops(&reader.Reader); err != nil {
@@ -82,74 +84,138 @@ func NewTimetable(
 	return timetable, nil
 }
 
+// gtfsFileName identifies a CSV member of the GTFS archive, such as
+// "stops.txt".
+type gtfsFileName string
+
+// csvColumn identifies a column of a GTFS CSV file by its header name.
+type csvColumn string
+
 func (t *Timetable) streamCSV(
 	reader *zip.Reader,
-	name string,
+	name gtfsFileName,
 	rowFn func(record []string, headers map[string]int) error,
 ) error {
+	file := findCSVFile(reader, name)
+	if file == nil {
+		return nil
+	}
+
+	return streamCSVFile(file, name, rowFn)
+}
+
+// findCSVFile returns the first archive member whose base name
+// matches, or nil when the archive has no such file.
+func findCSVFile(reader *zip.Reader, name gtfsFileName) *zip.File {
 	for _, file := range reader.File {
-		if path.Base(file.Name) != name {
-			continue
-		}
-
-		rc, err := file.Open()
-		if err != nil {
-			return fmt.Errorf("open %s: %w", name, err)
-		}
-		defer rc.Close()
-
-		csvReader := csv.NewReader(rc)
-		csvReader.FieldsPerRecord = -1
-		csvReader.ReuseRecord = true
-
-		record, err := csvReader.Read()
-		if err != nil {
-			if err == io.EOF {
-				return nil
-			}
-
-			return fmt.Errorf("read %s header: %w", name, err)
-		}
-
-		headers := make(map[string]int, len(record))
-		for i, header := range record {
-			headers[strings.TrimPrefix(
-				strings.TrimSpace(header),
-				"\ufeff",
-			)] = i
-		}
-
-		for {
-			record, err := csvReader.Read()
-			if err == io.EOF {
-				return nil
-			}
-			if err != nil {
-				return fmt.Errorf("read %s: %w", name, err)
-			}
-
-			if err := rowFn(record, headers); err != nil {
-				return err
-			}
+		if path.Base(file.Name) == string(name) {
+			return file
 		}
 	}
 
 	return nil
 }
 
-func field(record []string, headers map[string]int, name string) string {
-	index, ok := headers[name]
-	if !ok || index >= len(record) || index < 0 {
+// streamCSVFile streams one CSV member, invoking rowFn for each data
+// record with the column index built from the header row.
+func streamCSVFile(
+	file *zip.File,
+	name gtfsFileName,
+	rowFn func(record []string, headers map[string]int) error,
+) error {
+	rc, err := file.Open()
+	if err != nil {
+		return fmt.Errorf("open %s: %w", name, err)
+	}
+	defer func() { _ = rc.Close() }()
+
+	csvReader := csv.NewReader(rc)
+	csvReader.FieldsPerRecord = -1
+	csvReader.ReuseRecord = true
+
+	headers, err := readCSVHeaders(csvReader, name)
+	if errors.Is(err, errEmptyGTFSFile) {
+		// Empty file: no header row, no records.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	return streamCSVRows(csvReader, name, func(record []string) error {
+		return rowFn(record, headers)
+	})
+}
+
+// errEmptyGTFSFile signals that a GTFS CSV file is empty — no header
+// row and no records — so the streaming load has nothing to read.
+var errEmptyGTFSFile = errors.New("empty GTFS file")
+
+// readCSVHeaders reads the header record and builds the column index,
+// trimming whitespace and a leading byte-order mark. An empty file
+// yields errEmptyGTFSFile.
+func readCSVHeaders(csvReader *csv.Reader, name gtfsFileName) (map[string]int, error) {
+	record, err := csvReader.Read()
+	if err != nil {
+		if err == io.EOF {
+			return nil, errEmptyGTFSFile
+		}
+
+		return nil, fmt.Errorf("read %s header: %w", name, err)
+	}
+
+	headers := make(map[string]int, len(record))
+	for i, header := range record {
+		headers[strings.TrimPrefix(
+			strings.TrimSpace(header),
+			"\ufeff",
+		)] = i
+	}
+
+	return headers, nil
+}
+
+// streamCSVRows invokes rowFn for each data record until EOF.
+func streamCSVRows(
+	csvReader *csv.Reader,
+	name gtfsFileName,
+	rowFn func(record []string) error,
+) error {
+	for {
+		record, err := csvReader.Read()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read %s: %w", name, err)
+		}
+
+		if err := rowFn(record); err != nil {
+			return err
+		}
+	}
+}
+
+func field(record []string, headers map[string]int, name csvColumn) string {
+	index, ok := headers[string(name)]
+	if !usableFieldIndex(index, ok, len(record)) {
 		return ""
 	}
 
 	return record[index]
 }
 
+// usableFieldIndex reports whether a header lookup result addresses
+// a field within the record: the column exists and its index falls
+// inside the record's fields.
+func usableFieldIndex(index int, ok bool, recordLen int) bool {
+	return ok && index >= 0 && index < recordLen
+}
+
 func (t *Timetable) loadStops(reader *zip.Reader) error {
 	return t.streamCSV(reader, "stops.txt", func(record []string, headers map[string]int) error {
-		stopNumber := field(record, headers, "stop_code")
-		stopID := field(record, headers, "stop_id")
+		stopNumber := StopNumber(field(record, headers, "stop_code"))
+		stopID := StopID(field(record, headers, "stop_id"))
 		if stopNumber == "" || stopID == "" {
 			return nil
 		}
@@ -188,7 +254,7 @@ func (t *Timetable) loadRoutesAndTrips(reader *zip.Reader) error {
 	}
 
 	return t.streamCSV(reader, "trips.txt", func(record []string, headers map[string]int) error {
-		tripID := field(record, headers, "trip_id")
+		tripID := TripID(field(record, headers, "trip_id"))
 		if tripID == "" {
 			return nil
 		}
@@ -196,7 +262,7 @@ func (t *Timetable) loadRoutesAndTrips(reader *zip.Reader) error {
 		t.tripIndex[tripID] = len(t.tripInfos)
 		t.tripInfos = append(t.tripInfos, tripInfo{
 			TripID:      tripID,
-			ServiceID:   field(record, headers, "service_id"),
+			ServiceID:   ServiceID(field(record, headers, "service_id")),
 			Route:       routes[field(record, headers, "route_id")],
 			Destination: field(record, headers, "trip_headsign"),
 			ShapeID:     field(record, headers, "shape_id"),
@@ -218,7 +284,7 @@ func (t *Timetable) loadCalendars(reader *zip.Reader) error {
 			return fmt.Errorf("parse calendar end date: %w", err)
 		}
 
-		t.calendars[field(record, headers, "service_id")] = serviceCalendar{
+		t.calendars[ServiceID(field(record, headers, "service_id"))] = serviceCalendar{
 			StartDate: startDate,
 			EndDate:   endDate,
 			Weekdays: [7]bool{
@@ -238,7 +304,7 @@ func (t *Timetable) loadCalendars(reader *zip.Reader) error {
 	}
 
 	return t.streamCSV(reader, "calendar_dates.txt", func(record []string, headers map[string]int) error {
-		serviceID := field(record, headers, "service_id")
+		serviceID := ServiceID(field(record, headers, "service_id"))
 
 		date, err := parseGTFSDate(field(record, headers, "date"), t.location)
 		if err != nil {
@@ -267,7 +333,7 @@ func (t *Timetable) loadStopTimes(reader *zip.Reader) error {
 			return nil
 		}
 
-		tripIndex, ok := t.tripIndex[record[tripKey]]
+		tripIndex, ok := t.tripIndex[TripID(record[tripKey])]
 		if !ok {
 			return nil
 		}
@@ -284,16 +350,20 @@ func (t *Timetable) loadStopTimes(reader *zip.Reader) error {
 
 		departure, err := parseGTFSTime(departureValue)
 		if err != nil {
+			// GTFS feeds carry occasional malformed rows; skip the
+			// record rather than aborting the whole load.
+			log.Printf("bus: skipping departures row with unparseable time %q: %v", departureValue, err)
+
 			return nil
 		}
 
-		stopID := record[stopKey]
+		stopID := StopID(record[stopKey])
 
 		t.departures[stopID] = append(
 			t.departures[stopID],
 			stopDeparture{
-				TripIndex: int32(tripIndex),
-				Seconds:   int32(departure / time.Second),
+				TripIndex: int32(tripIndex),               // #nosec G115 -- trip index bounded by the trip slice length
+				Seconds:   int32(departure / time.Second), // #nosec G115 -- seconds within the service day, far below the int32 max
 			},
 		)
 
@@ -301,8 +371,8 @@ func (t *Timetable) loadStopTimes(reader *zip.Reader) error {
 	})
 }
 
-func headerField(headers map[string]int, name string) (int, bool) {
-	index, ok := headers[name]
+func headerField(headers map[string]int, name csvColumn) (int, bool) {
+	index, ok := headers[string(name)]
 
 	return index, ok
 }
@@ -312,27 +382,14 @@ func parseGTFSDate(value string, location *time.Location) (time.Time, error) {
 }
 
 func parseGTFSTime(value string) (time.Duration, error) {
-	parts := strings.Split(value, ":")
-	if len(parts) != 3 {
-		return 0, fmt.Errorf("invalid GTFS time %q", value)
-	}
-
-	hours, err := strconv.Atoi(parts[0])
+	fields, err := parseGTFSTimeFields(value)
 	if err != nil {
 		return 0, err
 	}
 
-	minutes, err := strconv.Atoi(parts[1])
-	if err != nil {
-		return 0, err
-	}
+	hours, minutes, seconds := fields[0], fields[1], fields[2]
 
-	seconds, err := strconv.Atoi(parts[2])
-	if err != nil {
-		return 0, err
-	}
-
-	if hours < 0 || minutes < 0 || minutes > 59 || seconds < 0 || seconds > 59 {
+	if invalidGTFSTimeFields(hours, minutes, seconds) {
 		return 0, fmt.Errorf("invalid GTFS time %q", value)
 	}
 
@@ -341,8 +398,37 @@ func parseGTFSTime(value string) (time.Duration, error) {
 		time.Duration(seconds)*time.Second, nil
 }
 
+// parseGTFSTimeFields splits a GTFS time into its hour, minute, and
+// second components, parsing each as an integer.
+func parseGTFSTimeFields(value string) ([3]int, error) {
+	parts := strings.Split(value, ":")
+	if len(parts) != 3 {
+		return [3]int{}, fmt.Errorf("invalid GTFS time %q", value)
+	}
+
+	var fields [3]int
+	for i, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return [3]int{}, err
+		}
+
+		fields[i] = n
+	}
+
+	return fields, nil
+}
+
+// invalidGTFSTimeFields reports whether the parsed time fields fall
+// outside their valid ranges: negative values anywhere, or minutes
+// or seconds above 59. Hours are unbounded above because GTFS times
+// past midnight run past 24.
+func invalidGTFSTimeFields(hours, minutes, seconds int) bool {
+	return hours < 0 || minutes < 0 || minutes > 59 || seconds < 0 || seconds > 59
+}
+
 func (t *Timetable) GetDepartures(
-	stopNumber string,
+	stopNumber StopNumber,
 	now time.Time,
 	limit int,
 ) ([]Departure, error) {
@@ -386,9 +472,9 @@ func (t *Timetable) GetDepartures(
 			))
 
 			results = append(results, Departure{
-				StopNumber:    stopNumber,
-				StopID:        stopID,
-				TripID:        info.TripID,
+				StopNumber:    string(stopNumber),
+				StopID:        string(stopID),
+				TripID:        string(info.TripID),
 				Route:         info.Route,
 				Destination:   info.Destination,
 				ScheduledTime: departureTime,
@@ -410,7 +496,7 @@ func (t *Timetable) GetDepartures(
 	return results, nil
 }
 
-func (t *Timetable) isServiceActive(serviceID string, date time.Time) bool {
+func (t *Timetable) isServiceActive(serviceID ServiceID, date time.Time) bool {
 	dateKey := date.Format("20060102")
 
 	// Calendar exceptions override the normal weekly calendar.

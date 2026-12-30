@@ -1,9 +1,8 @@
 package display
 
 import (
-	"fmt"
 	"image/color"
-	"time"
+	"strconv"
 
 	"github.com/fogleman/gg"
 )
@@ -53,7 +52,6 @@ func calendarDoorRect(day int) (x, y, w, h float64) {
 
 func (r *BoardRenderer) drawCalendarScene(
 	dc *gg.Context,
-	now time.Time,
 	view *CalendarView,
 ) {
 	theme := view.theme()
@@ -103,7 +101,7 @@ func (r *BoardRenderer) drawCalendarFinalCount(
 	dc.SetFontFace(r.face(340))
 	dc.SetColor(theme.Accent)
 	dc.DrawStringAnchored(
-		fmt.Sprintf("%d", numeral),
+		strconv.Itoa(numeral),
 		BoardWidth/2,
 		numeralY,
 		0.5,
@@ -168,7 +166,7 @@ func (r *BoardRenderer) drawCalendarDoorsFocus(
 	dc.SetFontFace(r.face(44))
 	dc.SetColor(theme.Accent)
 	dc.DrawStringAnchored(
-		fmt.Sprintf("%d", today),
+		strconv.Itoa(today),
 		x+w/2,
 		y+h/2,
 		0.5,
@@ -197,7 +195,7 @@ func (r *BoardRenderer) drawCalendarDoorsOpen(
 	x, y, w, h := calendarDoorRect(today)
 	progress := easeOutProgress(view.Progress)
 
-	drawCoverImage(dc, reveal.Image, x, y, w, h)
+	drawCoverImage(dc, reveal.Image, drawRect{x, y, w, h})
 
 	edge := x + w*(1-progress)
 

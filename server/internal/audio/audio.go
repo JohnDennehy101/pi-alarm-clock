@@ -2,6 +2,7 @@ package audio
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net"
@@ -20,8 +21,16 @@ func Handler() http.Handler {
 	return http.FileServer(http.FS(subFS))
 }
 
+// interfaceLister abstracts net.Interfaces so tests can inject a fake
+// set of network interfaces.
+type interfaceLister func() ([]net.Interface, error)
+
+// listInterfaces is the production default; tests swap it via
+// setInterfaceLister.
+var listInterfaces interfaceLister = net.Interfaces
+
 func GetLocalIP() (string, error) {
-	interfaces, err := net.Interfaces()
+	interfaces, err := listInterfaces()
 	if err != nil {
 		return "", fmt.Errorf("getting network interfaces: %w", err)
 	}
@@ -36,7 +45,7 @@ func GetLocalIP() (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("no private IPv4 address found")
+	return "", errors.New("no private IPv4 address found")
 }
 
 func isInterfaceValid(iface net.Interface) bool {

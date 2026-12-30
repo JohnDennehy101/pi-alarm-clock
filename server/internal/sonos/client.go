@@ -3,6 +3,7 @@ package sonos
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -33,6 +34,18 @@ const (
 var sonosHTTPClient = &http.Client{
 	Timeout: sonosHTTPTimeout,
 }
+
+// httpDoer is the subset of http.Client used by the Sonos SOAP calls, so
+// tests can inject a fake transport.
+type httpDoer interface {
+	Do(req *http.Request) (*http.Response, error)
+}
+
+// soapClient performs the raw HTTP SOAP calls against a speaker. The
+// package-level sonosHTTPClient is the production default; tests inject
+// a fake via the package-level setter or by calling the parse functions
+// directly.
+var soapHTTPClient httpDoer = sonosHTTPClient
 
 type Speaker struct {
 	ID               string `json:"id"`
@@ -81,7 +94,7 @@ func DiscoverSpeakers(ctx context.Context) ([]Speaker, error) {
 	}
 
 	if len(speakers) == 0 {
-		return nil, fmt.Errorf("no Sonos speakers found")
+		return nil, errors.New("no Sonos speakers found")
 	}
 
 	sort.Slice(speakers, func(i, j int) bool {
@@ -102,48 +115,76 @@ func parseDevice(
 	ctx context.Context,
 	device goupnp.MaybeRootDevice,
 ) (Speaker, bool) {
-	if device.Err != nil {
-		return Speaker{}, false
-	}
-	if device.Root == nil ||
-		device.Location == nil {
+	udn, ok := deviceUDN(device)
+	if !ok {
 		return Speaker{}, false
 	}
 
 	upnpDevice := device.Root.Device
 
-	if upnpDevice.UDN == "" {
+	ipStr, ok := resolveHostIP(ctx, device.Location.Hostname())
+	if !ok {
 		return Speaker{}, false
 	}
 
-	host := device.Location.Hostname()
-	ip := net.ParseIP(host)
-
-	if ip == nil {
-		resolved, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-		if err != nil || len(resolved) == 0 {
-			return Speaker{}, false
-		}
-
-		ip = resolved[0].IP
-	}
-
-	ipStr := ip.String()
-
-	roomName, err := getSonosRoomName(ctx, ipStr)
-	if err != nil || roomName == "" {
-		roomName = upnpDevice.FriendlyName
-	}
-
 	return Speaker{
-		ID:               upnpDevice.UDN,
-		Name:             roomName,
+		ID:               udn,
+		Name:             sonosRoomName(ctx, ipStr, upnpDevice.FriendlyName),
 		IP:               ipStr,
 		Manufacturer:     upnpDevice.Manufacturer,
 		ModelName:        upnpDevice.ModelName,
 		ModelNumber:      upnpDevice.ModelNumber,
 		ModelDescription: upnpDevice.ModelDescription,
 	}, true
+}
+
+// deviceUDN answers the device's UDN when the discovery answer is
+// usable, or false when it errored, lacks a root device or location,
+// or carries no UDN.
+func deviceUDN(device goupnp.MaybeRootDevice) (string, bool) {
+	if device.Err != nil {
+		return "", false
+	}
+
+	if device.Root == nil || device.Location == nil {
+		return "", false
+	}
+
+	udn := device.Root.Device.UDN
+	if udn == "" {
+		return "", false
+	}
+
+	return udn, true
+}
+
+// resolveHostIP answers the host's IP as a string, resolving via DNS
+// when the host is not already a literal IP. It answers false when
+// the host cannot be resolved.
+func resolveHostIP(ctx context.Context, host string) (string, bool) {
+	ip := net.ParseIP(host)
+	if ip == nil {
+		resolved, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+		if err != nil || len(resolved) == 0 {
+			return "", false
+		}
+
+		ip = resolved[0].IP
+	}
+
+	return ip.String(), true
+}
+
+// sonosRoomName answers the speaker's zone name, falling back to the
+// UPnP friendly name when the zone attributes call fails or returns
+// an empty name.
+func sonosRoomName(ctx context.Context, ip, friendlyName string) string {
+	roomName, err := getSonosRoomName(ctx, ip)
+	if err != nil || roomName == "" {
+		return friendlyName
+	}
+
+	return roomName
 }
 
 func NewClient(ctx context.Context, speakerIP string) (*Client, error) {
@@ -192,7 +233,7 @@ func initServiceClient[T any](
 
 	if len(clients) == 0 {
 		var zero T
-		return zero, fmt.Errorf("speaker does not expose service")
+		return zero, errors.New("speaker does not expose service")
 	}
 
 	return clients[0], nil
@@ -235,7 +276,7 @@ func (c *Client) PlayURI(
 	metadata string,
 ) error {
 	if uri == "" {
-		return fmt.Errorf("audio URI cannot be empty")
+		return errors.New("audio URI cannot be empty")
 	}
 
 	if err := c.avTransport.SetAVTransportURICtx(
@@ -263,7 +304,7 @@ func (c *Client) SetVolume(
 	volume int,
 ) error {
 	if volume < 0 || volume > 100 {
-		return fmt.Errorf("volume must be between 0 and 100")
+		return errors.New("volume must be between 0 and 100")
 	}
 
 	return c.rendering.SetVolumeCtx(
@@ -319,11 +360,11 @@ func getSonosRoomName(ctx context.Context, ip string) (string, error) {
 	req.Header.Set("Content-Type", "text/xml; charset=\"utf-8\"")
 	req.Header.Set("SOAPAction", devicePropertiesSOAPAction)
 
-	resp, err := sonosHTTPClient.Do(req)
+	resp, err := soapHTTPClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("calling GetZoneAttributes: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("soap status code: %d", resp.StatusCode)
@@ -339,7 +380,7 @@ func getSonosRoomName(ctx context.Context, ip string) (string, error) {
 	)
 
 	if roomName == "" {
-		return "", fmt.Errorf("empty zone name returned")
+		return "", errors.New("empty zone name returned")
 	}
 
 	return roomName, nil
@@ -373,7 +414,7 @@ func FindSpeaker(
 	}
 
 	return Speaker{}, fmt.Errorf(
-		"Sonos speaker %q not found",
+		"sonos speaker %q not found",
 		speakerID,
 	)
 }

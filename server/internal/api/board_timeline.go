@@ -1,23 +1,20 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/board"
 )
 
 func (a *API) getBoardTimeline(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, a.services.Board.TimelineSettings())
+	writeJSON(w, http.StatusOK, a.services.Board.TimelineSettings(r.Context()))
 }
 
 func (a *API) updateBoardTimelineView(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		DurationSeconds *int64 `json:"durationSeconds"`
-		RefreshSeconds  *int64 `json:"refreshSeconds"`
-	}
+	var request boardTimelineViewRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -37,13 +34,11 @@ func (a *API) updateBoardTimelineView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, a.services.Board.TimelineSettings())
+	writeJSON(w, http.StatusOK, a.services.Board.TimelineSettings(r.Context()))
 }
 
 func (a *API) setBoardTimelineOrder(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Order json.RawMessage `json:"order"`
-	}
+	var request boardTimelineOrderRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -56,14 +51,14 @@ func (a *API) setBoardTimelineOrder(w http.ResponseWriter, r *http.Request) {
 
 	var viewList []string
 	if err := json.Unmarshal(request.Order, &viewList); err == nil {
-		a.applyTimelineOrderViews(w, viewList)
+		a.applyTimelineOrderViews(w, r, viewList)
 		return
 	}
 
-	a.applyTimelineOrderPreset(w, request.Order)
+	a.applyTimelineOrderPreset(w, r, request.Order)
 }
 
-func (a *API) applyTimelineOrderViews(w http.ResponseWriter, views []string) {
+func (a *API) applyTimelineOrderViews(w http.ResponseWriter, r *http.Request, views []string) {
 	if len(views) == 0 {
 		writeError(w, http.StatusBadRequest, "order must contain at least one view")
 		return
@@ -74,10 +69,10 @@ func (a *API) applyTimelineOrderViews(w http.ResponseWriter, views []string) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, a.services.Board.TimelineSettings())
+	writeJSON(w, http.StatusOK, a.services.Board.TimelineSettings(r.Context()))
 }
 
-func (a *API) applyTimelineOrderPreset(w http.ResponseWriter, rawOrder json.RawMessage) {
+func (a *API) applyTimelineOrderPreset(w http.ResponseWriter, r *http.Request, rawOrder json.RawMessage) {
 	var expr string
 	if err := json.Unmarshal(rawOrder, &expr); err != nil {
 		writeError(w, http.StatusBadRequest, "order must be a preset name or a list of view names")
@@ -94,13 +89,11 @@ func (a *API) applyTimelineOrderPreset(w http.ResponseWriter, rawOrder json.RawM
 		return
 	}
 
-	writeJSON(w, http.StatusOK, a.services.Board.TimelineSettings())
+	writeJSON(w, http.StatusOK, a.services.Board.TimelineSettings(r.Context()))
 }
 
 func (a *API) setBoardTimelineIntro(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Intro *[]string `json:"intro"`
-	}
+	var request boardTimelineIntroRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -116,20 +109,17 @@ func (a *API) setBoardTimelineIntro(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, a.services.Board.TimelineSettings())
+	writeJSON(w, http.StatusOK, a.services.Board.TimelineSettings(r.Context()))
 }
 
 func (a *API) listBoardTimelinePresets(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"presets": a.services.Board.ListPresets(),
+	writeJSON(w, http.StatusOK, boardTimelinePresetsResponse{
+		Presets: a.services.Board.ListPresets(r.Context()),
 	})
 }
 
 func (a *API) createBoardTimelinePreset(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Name  string   `json:"name"`
-		Order []string `json:"order"`
-	}
+	var request boardTimelinePresetCreateRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -140,7 +130,7 @@ func (a *API) createBoardTimelinePreset(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	a.saveBoardTimelinePreset(w, presetWriteRequest{
+	a.saveBoardTimelinePreset(w, r, presetWriteRequest{
 		name:       request.Name,
 		order:      request.Order,
 		statusCode: http.StatusCreated,
@@ -148,7 +138,7 @@ func (a *API) createBoardTimelinePreset(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *API) getBoardTimelinePreset(w http.ResponseWriter, r *http.Request) {
-	preset, err := a.services.Board.GetPreset(r.PathValue("name"))
+	preset, err := a.services.Board.GetPreset(r.Context(), r.PathValue("name"))
 	if err != nil {
 		writeBoardError(w, err)
 		return
@@ -158,15 +148,13 @@ func (a *API) getBoardTimelinePreset(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) updateBoardTimelinePreset(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Order []string `json:"order"`
-	}
+	var request boardTimelinePresetUpdateRequest
 
 	if !decodeBody(w, r, &request) {
 		return
 	}
 
-	a.saveBoardTimelinePreset(w, presetWriteRequest{
+	a.saveBoardTimelinePreset(w, r, presetWriteRequest{
 		name:       r.PathValue("name"),
 		order:      request.Order,
 		statusCode: http.StatusOK,
@@ -181,20 +169,21 @@ type presetWriteRequest struct {
 
 func (a *API) saveBoardTimelinePreset(
 	w http.ResponseWriter,
+	r *http.Request,
 	req presetWriteRequest,
-	save func(name string, order []string) error,
+	save func(ctx context.Context, name string, order []string) error,
 ) {
 	if len(req.order) == 0 {
 		writeError(w, http.StatusBadRequest, "order is required")
 		return
 	}
 
-	if err := save(req.name, req.order); err != nil {
+	if err := save(r.Context(), req.name, req.order); err != nil {
 		writeBoardError(w, err)
 		return
 	}
 
-	preset, err := a.services.Board.GetPreset(req.name)
+	preset, err := a.services.Board.GetPreset(r.Context(), req.name)
 	if err != nil {
 		writeBoardError(w, err)
 		return
@@ -204,7 +193,7 @@ func (a *API) saveBoardTimelinePreset(
 }
 
 func (a *API) deleteBoardTimelinePreset(w http.ResponseWriter, r *http.Request) {
-	if err := a.services.Board.DeletePreset(r.PathValue("name")); err != nil {
+	if err := a.services.Board.DeletePreset(r.Context(), r.PathValue("name")); err != nil {
 		writeBoardError(w, err)
 		return
 	}
@@ -213,15 +202,12 @@ func (a *API) deleteBoardTimelinePreset(w http.ResponseWriter, r *http.Request) 
 }
 
 func writeBoardError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, app.ErrBoardTimelinePresetExists),
-		errors.Is(err, app.ErrBoardTimelinePresetInUse):
-		writeError(w, http.StatusConflict, err.Error())
-
-	case errors.Is(err, app.ErrBoardTimelinePresetNotFound):
-		writeError(w, http.StatusNotFound, err.Error())
-
-	default:
-		writeError(w, http.StatusBadRequest, err.Error())
-	}
+	writeMappedError(w, err, errorTranslation{
+		mappings: []errorMapping{
+			{err: board.ErrBoardTimelinePresetExists, status: http.StatusConflict},
+			{err: board.ErrBoardTimelinePresetInUse, status: http.StatusConflict},
+			{err: board.ErrBoardTimelinePresetNotFound, status: http.StatusNotFound},
+		},
+		fallbackStatus: http.StatusBadRequest,
+	})
 }

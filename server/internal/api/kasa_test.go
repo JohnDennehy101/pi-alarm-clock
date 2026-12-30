@@ -9,55 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasa"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/kasaapp"
 )
 
-// fakeKasaClient implements the app package's kasaClient interface
-// (structurally: Go interfaces are satisfied by method sets, so this
-// package can inject a fake into app.NewKasaService without seeing
-// the unexported interface type). It records switch calls so handler
-// tests can assert dispatch without hardware.
-type fakeKasaClient struct {
-	plugs    []kasa.Plug
-	discover error
-
-	switchedOn  []string
-	switchedOff []string
-	setError    error
-}
-
-func (f *fakeKasaClient) Discover(ctx context.Context) ([]kasa.Plug, error) {
-	if f.discover != nil {
-		return nil, f.discover
-	}
-
-	return f.plugs, nil
-}
-
-func (f *fakeKasaClient) SetRelayState(
-	ctx context.Context,
-	plug kasa.Plug,
-	on bool,
-) error {
-	if f.setError != nil {
-		return f.setError
-	}
-
-	if on {
-		f.switchedOn = append(f.switchedOn, plug.ID)
-	} else {
-		f.switchedOff = append(f.switchedOff, plug.ID)
-	}
-
-	return nil
-}
-
-func newKasaTestAPI(t *testing.T, client *fakeKasaClient) (*app.KasaService, http.Handler) {
-	t.Helper()
-
-	service := app.NewKasaService(client)
-	a := &API{services: &app.Services{Kasa: service}}
+func newKasaTestAPI(kasa *fakeKasaController) http.Handler {
+	a := &API{services: &Services{Kasa: kasa}}
 
 	mux := http.NewServeMux()
 
@@ -67,7 +24,7 @@ func newKasaTestAPI(t *testing.T, client *fakeKasaClient) (*app.KasaService, htt
 	mux.HandleFunc("POST /api/v1/devices/kasa/plugs/on", a.turnKasaPlugOn)
 	mux.HandleFunc("POST /api/v1/devices/kasa/plugs/off", a.turnKasaPlugOff)
 
-	return service, mux
+	return mux
 }
 
 func performJSONRequest(
@@ -79,7 +36,7 @@ func performJSONRequest(
 ) *httptest.ResponseRecorder {
 	t.Helper()
 
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req := httptest.NewRequestWithContext(context.Background(), method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 
 	rec := httptest.NewRecorder()
@@ -89,10 +46,12 @@ func performJSONRequest(
 }
 
 func TestKasaAPIStatus(t *testing.T) {
-	client := &fakeKasaClient{}
-	_, handler := newKasaTestAPI(t, client)
+	fake := &fakeKasaController{
+		status: kasaapp.KasaStatus{Connected: true},
+	}
+	handler := newKasaTestAPI(fake)
 
-	// Before any discovery: not available, but the client exists.
+	// Before any discovery: not available, but connected.
 	rec := performJSONRequest(
 		t, handler, http.MethodGet, "/api/v1/devices/kasa", "",
 	)
@@ -100,7 +59,7 @@ func TestKasaAPIStatus(t *testing.T) {
 		t.Fatalf("GET status = %d, body %s", rec.Code, rec.Body)
 	}
 
-	var status app.KasaStatus
+	var status kasaapp.KasaStatus
 	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
 		t.Fatalf("decode status: %v", err)
 	}
@@ -110,7 +69,11 @@ func TestKasaAPIStatus(t *testing.T) {
 	}
 
 	// A failed discovery marks the service unavailable with the error.
-	client.discover = errors.New("network unreachable")
+	fake.discoverErr = errors.New("network unreachable")
+	fake.status = kasaapp.KasaStatus{
+		Connected: true,
+		Error:     "network unreachable",
+	}
 	rec = performJSONRequest(
 		t, handler, http.MethodPost, "/api/v1/devices/kasa/connect", "",
 	)
@@ -122,7 +85,7 @@ func TestKasaAPIStatus(t *testing.T) {
 		t, handler, http.MethodGet, "/api/v1/devices/kasa", "",
 	)
 
-	var failedStatus app.KasaStatus
+	var failedStatus kasaapp.KasaStatus
 	if err := json.Unmarshal(rec.Body.Bytes(), &failedStatus); err != nil {
 		t.Fatalf("decode status: %v", err)
 	}
@@ -136,9 +99,12 @@ func TestKasaAPIStatus(t *testing.T) {
 	}
 
 	// A successful discovery marks the service available and clears
-	// the error. Decode into a fresh variable: the error field is
-	// omitempty, so Unmarshal would not clear a stale one.
-	client.discover = nil
+	// the error.
+	fake.discoverErr = nil
+	fake.status = kasaapp.KasaStatus{
+		Available: true,
+		Connected: true,
+	}
 	rec = performJSONRequest(
 		t, handler, http.MethodPost, "/api/v1/devices/kasa/connect", "",
 	)
@@ -146,7 +112,7 @@ func TestKasaAPIStatus(t *testing.T) {
 		t.Fatalf("connect = %d, body %s", rec.Code, rec.Body)
 	}
 
-	var connectedStatus app.KasaStatus
+	var connectedStatus kasaapp.KasaStatus
 	if err := json.Unmarshal(rec.Body.Bytes(), &connectedStatus); err != nil {
 		t.Fatalf("decode status: %v", err)
 	}
@@ -157,19 +123,13 @@ func TestKasaAPIStatus(t *testing.T) {
 }
 
 func TestKasaAPIPlugs(t *testing.T) {
-	client := &fakeKasaClient{
+	fake := &fakeKasaController{
 		plugs: []kasa.Plug{
 			{ID: "plug-1", Alias: "Christmas Lights", Model: "HS100", IP: "10.0.0.11", On: true},
 			{ID: "plug-2", Alias: "Bedroom TV", Model: "HS110", IP: "10.0.0.12"},
 		},
 	}
-	service, handler := newKasaTestAPI(t, client)
-
-	// Seed the service cache through the service itself, the same
-	// path the connect endpoint takes.
-	if err := service.Discover(context.Background()); err != nil {
-		t.Fatalf("seed discovery failed: %v", err)
-	}
+	handler := newKasaTestAPI(fake)
 
 	rec := performJSONRequest(t, handler, http.MethodGet, "/api/v1/devices/kasa/plugs", "")
 	if rec.Code != http.StatusOK {
@@ -194,8 +154,8 @@ func TestKasaAPIPlugs(t *testing.T) {
 		t.Errorf("plug 1 = %+v, want the discovered Bedroom TV, off", plugs[1])
 	}
 
-	// With no discovery yet, the list is empty and not an error.
-	_, fresh := newKasaTestAPI(t, &fakeKasaClient{})
+	// With no plugs, the list is empty and not an error.
+	fresh := newKasaTestAPI(&fakeKasaController{})
 	rec = performJSONRequest(t, fresh, http.MethodGet, "/api/v1/devices/kasa/plugs", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET empty plugs = %d, body %s", rec.Code, rec.Body)
@@ -207,16 +167,12 @@ func TestKasaAPIPlugs(t *testing.T) {
 }
 
 func TestKasaAPISwitchOnOff(t *testing.T) {
-	client := &fakeKasaClient{
+	fake := &fakeKasaController{
 		plugs: []kasa.Plug{
 			{ID: "plug-1", Alias: "Christmas Lights", Model: "HS100", IP: "10.0.0.11"},
 		},
 	}
-	service, handler := newKasaTestAPI(t, client)
-
-	if err := service.Discover(context.Background()); err != nil {
-		t.Fatalf("seed discovery failed: %v", err)
-	}
+	handler := newKasaTestAPI(fake)
 
 	rec := performJSONRequest(
 		t, handler, http.MethodPost, "/api/v1/devices/kasa/plugs/on",
@@ -234,26 +190,22 @@ func TestKasaAPISwitchOnOff(t *testing.T) {
 		t.Fatalf("switch off = %d, body %s", rec.Code, rec.Body)
 	}
 
-	if len(client.switchedOn) != 1 || client.switchedOn[0] != "plug-1" {
-		t.Errorf("switchedOn = %v, want [plug-1]", client.switchedOn)
+	if len(fake.switchedOn) != 1 || fake.switchedOn[0] != "plug-1" {
+		t.Errorf("switchedOn = %v, want [plug-1]", fake.switchedOn)
 	}
 
-	if len(client.switchedOff) != 1 || client.switchedOff[0] != "plug-1" {
-		t.Errorf("switchedOff = %v, want [plug-1]", client.switchedOff)
+	if len(fake.switchedOff) != 1 || fake.switchedOff[0] != "plug-1" {
+		t.Errorf("switchedOff = %v, want [plug-1]", fake.switchedOff)
 	}
 }
 
 func TestKasaAPISwitchUnknownPlug(t *testing.T) {
-	client := &fakeKasaClient{
+	fake := &fakeKasaController{
 		plugs: []kasa.Plug{
 			{ID: "plug-1", Alias: "Christmas Lights", Model: "HS100", IP: "10.0.0.11"},
 		},
 	}
-	service, handler := newKasaTestAPI(t, client)
-
-	if err := service.Discover(context.Background()); err != nil {
-		t.Fatalf("seed discovery failed: %v", err)
-	}
+	handler := newKasaTestAPI(fake)
 
 	for _, path := range []string{
 		"/api/v1/devices/kasa/plugs/on",
@@ -269,14 +221,13 @@ func TestKasaAPISwitchUnknownPlug(t *testing.T) {
 		}
 	}
 
-	if len(client.switchedOn) != 0 || len(client.switchedOff) != 0 {
+	if len(fake.switchedOn) != 0 || len(fake.switchedOff) != 0 {
 		t.Errorf("unknown plug reached the client: on=%v off=%v",
-			client.switchedOn, client.switchedOff)
+			fake.switchedOn, fake.switchedOff)
 	}
 
-	// A switch failure other than not-found surfaces as 503, like the
-	// Hue handlers report unreachable devices.
-	client.setError = errors.New("connection refused")
+	// A switch failure other than not-found surfaces as 503.
+	fake.switchOnErr = errors.New("connection refused")
 	rec := performJSONRequest(
 		t, handler, http.MethodPost, "/api/v1/devices/kasa/plugs/on",
 		`{"plugId":"plug-1"}`,

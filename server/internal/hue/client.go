@@ -2,6 +2,7 @@ package hue
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -14,18 +15,36 @@ import (
 // call: a busy bridge usually recovers immediately.
 const hueBridgeRetryDelay = 500 * time.Millisecond
 
+// hueBridge is the subset of openhue.Home used by the client, so tests
+// can inject a fake bridge.
+type hueBridge interface {
+	GetLights(ctx context.Context) (map[string]openhue.LightGet, error)
+	UpdateLight(ctx context.Context, lightID string, body openhue.LightPut) error
+}
+
+// sleeper pauses between retry attempts; tests inject a no-op.
+type sleeper func(d time.Duration)
+
+// ColourPoint is a CIE xy gamut position for the bridge's colour
+// lights. It groups the coordinates so colour updates take one value
+// instead of a long argument list.
+type ColourPoint struct {
+	X, Y float64
+}
+
 // requireLightID validates a light ID before any bridge call. Guard lives
 // here so future stricter ID validation happens in one place.
 func requireLightID(lightID string) error {
 	if strings.TrimSpace(lightID) == "" {
-		return fmt.Errorf("Hue light ID is required")
+		return errors.New("hue light ID is required")
 	}
 	return nil
 }
 
 type Client struct {
-	home *openhue.Home
-	ip   string
+	home  hueBridge
+	ip    string
+	sleep sleeper
 
 	// mu serialises every bridge request: the Hue v2 bridge handles one
 	// request at a time and starts timing out under concurrent load (for
@@ -45,14 +64,22 @@ func (c *Client) bridgeCall(ctx context.Context, call func() error) error {
 		return err
 	}
 
-	time.Sleep(hueBridgeRetryDelay)
+	c.sleepForRetry()
 
 	return call()
 }
 
+func (c *Client) sleepForRetry() {
+	if c.sleep != nil {
+		c.sleep(hueBridgeRetryDelay)
+		return
+	}
+	time.Sleep(hueBridgeRetryDelay)
+}
+
 func NewClient(ctx context.Context, apiKey string) (*Client, error) {
 	if apiKey == "" {
-		return nil, fmt.Errorf("Hue API key is required")
+		return nil, errors.New("hue API key is required")
 	}
 
 	discovery, err := openhue.NewBridgeDiscovery(
@@ -74,7 +101,19 @@ func NewClient(ctx context.Context, apiKey string) (*Client, error) {
 	return &Client{
 		home: home,
 		ip:   discovery.IpAddress,
+		sleep: func(d time.Duration) {
+			time.Sleep(d)
+		},
 	}, nil
+}
+
+// newTestClient constructs a Client with a fake bridge and no-op sleeper
+// for tests.
+func newTestClient(bridge hueBridge) *Client {
+	return &Client{
+		home:  bridge,
+		sleep: func(d time.Duration) {},
+	}
 }
 
 func (c *Client) IP() string {
@@ -134,7 +173,7 @@ func (c *Client) SetLightBrightness(
 	}
 
 	if brightness < 0 || brightness > 100 {
-		return fmt.Errorf("brightness must be between 0 and 100")
+		return errors.New("brightness must be between 0 and 100")
 	}
 
 	if brightness == 0 {
@@ -158,53 +197,47 @@ func (c *Client) SetLightBrightness(
 	return nil
 }
 
-func (c *Client) SetBrightness(ctx context.Context, brightness int) error {
-	if brightness < 1 || brightness > 100 {
-		return fmt.Errorf("brightness must be between 1 and 100")
-	}
-
+// forEachLight applies one per-light update to every light on the
+// bridge, stopping at the first failure. The lights are fetched once
+// up front, so all updates address the same snapshot.
+func (c *Client) forEachLight(
+	ctx context.Context,
+	update func(ctx context.Context, lightID string) error,
+) error {
 	lights, err := c.GetLights(ctx)
 	if err != nil {
 		return err
 	}
 
 	for _, light := range lights {
-		if err := c.SetLightBrightness(ctx, light.Id, brightness); err != nil {
+		if err := update(ctx, light.Id); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func (c *Client) SetBrightness(ctx context.Context, brightness int) error {
+	if brightness < 1 || brightness > 100 {
+		return errors.New("brightness must be between 1 and 100")
+	}
+
+	return c.forEachLight(ctx, func(ctx context.Context, lightID string) error {
+		return c.SetLightBrightness(ctx, lightID, brightness)
+	})
 }
 
 func (c *Client) TurnOn(ctx context.Context) error {
-	lights, err := c.GetLights(ctx)
-	if err != nil {
-		return err
-	}
-
-	for _, light := range lights {
-		if err := c.SetLightPower(ctx, light.Id, true); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return c.forEachLight(ctx, func(ctx context.Context, lightID string) error {
+		return c.SetLightPower(ctx, lightID, true)
+	})
 }
 
 func (c *Client) TurnOff(ctx context.Context) error {
-	lights, err := c.GetLights(ctx)
-	if err != nil {
-		return err
-	}
-
-	for _, light := range lights {
-		if err := c.SetLightPower(ctx, light.Id, false); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return c.forEachLight(ctx, func(ctx context.Context, lightID string) error {
+		return c.SetLightPower(ctx, lightID, false)
+	})
 }
 
 func (c *Client) SetLightColourTemperature(
@@ -217,7 +250,7 @@ func (c *Client) SetLightColourTemperature(
 	}
 
 	if temperature < 2000 || temperature > 6500 {
-		return fmt.Errorf("colour temperature must be between 2000 and 6500 Kelvin")
+		return errors.New("colour temperature must be between 2000 and 6500 Kelvin")
 	}
 
 	mirek := 1000000 / temperature
@@ -242,7 +275,7 @@ func (c *Client) SetLightColourTemperature(
 func (c *Client) SetLightColourXY(
 	ctx context.Context,
 	lightID string,
-	x, y float64,
+	point ColourPoint,
 	brightness int,
 ) error {
 	if err := requireLightID(lightID); err != nil {
@@ -250,7 +283,7 @@ func (c *Client) SetLightColourXY(
 	}
 
 	if brightness < 0 || brightness > 100 {
-		return fmt.Errorf("brightness must be between 0 and 100")
+		return errors.New("brightness must be between 0 and 100")
 	}
 
 	put := openhue.LightPut{
@@ -259,8 +292,8 @@ func (c *Client) SetLightColourXY(
 		},
 		Color: &openhue.Color{
 			Xy: openhue.GamutPosition{
-				X: float32(x),
-				Y: float32(y),
+				X: float32(point.X),
+				Y: float32(point.Y),
 			},
 		},
 	}

@@ -75,15 +75,7 @@ type Client struct {
 // It fails when nothing answers, so a plug that is off the network
 // surfaces as an error rather than a silently empty list.
 func (c *Client) Discover(ctx context.Context) ([]Plug, error) {
-	target := c.discoveryTarget
-	if target == "" {
-		target = discoveryTarget
-	}
-
-	wait := c.discoveryWait
-	if wait == 0 {
-		wait = discoveryTimeout
-	}
+	target, wait := c.discoveryParams()
 
 	found, err := tplink.KasaDiscover(ctx, target, wait)
 	if err != nil {
@@ -93,24 +85,9 @@ func (c *Client) Discover(ctx context.Context) ([]Plug, error) {
 	plugs := map[string]Plug{}
 
 	for _, device := range found {
-		if !isKasaPlug(device.Sysinfo) {
+		plug, ok := plugFromDevice(device)
+		if !ok {
 			continue
-		}
-
-		plug := Plug{
-			ID:    jsonString(device.Sysinfo["deviceId"]),
-			Alias: jsonString(device.Sysinfo["alias"]),
-			Model: jsonString(device.Sysinfo["model"]),
-			IP:    hostOf(device.Addr),
-			port:  portOf(device.Addr),
-		}
-
-		if plug.ID == "" {
-			continue
-		}
-
-		if state, ok := device.Sysinfo["relay_state"].(float64); ok {
-			plug.On = state == 1
 		}
 
 		// One entry per device: a plug answering several probes
@@ -129,6 +106,50 @@ func (c *Client) Discover(ctx context.Context) ([]Plug, error) {
 	}
 
 	return sortedPlugs(plugs), nil
+}
+
+// discoveryParams resolves the broadcast target and wait window,
+// falling back to the package defaults when the client does not
+// override them (tests point both at a loopback simulator).
+func (c *Client) discoveryParams() (string, time.Duration) {
+	target := c.discoveryTarget
+	if target == "" {
+		target = discoveryTarget
+	}
+
+	wait := c.discoveryWait
+	if wait == 0 {
+		wait = discoveryTimeout
+	}
+
+	return target, wait
+}
+
+// plugFromDevice converts one discovery answer into a Plug. It
+// answers false when the answer is not a plug (a bulb or light
+// strip) or carries no deviceId, so the caller skips it.
+func plugFromDevice(device tplink.Found) (Plug, bool) {
+	if !isKasaPlug(device.Sysinfo) {
+		return Plug{}, false
+	}
+
+	plug := Plug{
+		ID:    jsonString(device.Sysinfo["deviceId"]),
+		Alias: jsonString(device.Sysinfo["alias"]),
+		Model: jsonString(device.Sysinfo["model"]),
+		IP:    hostOf(device.Addr),
+		port:  portOf(device.Addr),
+	}
+
+	if plug.ID == "" {
+		return Plug{}, false
+	}
+
+	if state, ok := device.Sysinfo["relay_state"].(float64); ok {
+		plug.On = state == 1
+	}
+
+	return plug, true
 }
 
 // sortedPlugs turns the device-keyed map into a slice ordered by ID,
@@ -179,7 +200,7 @@ func SetRelayState(ctx context.Context, plug Plug, on bool) error {
 // per-command connection setup cost is irrelevant.
 func kasaDevice(plug Plug) (*tplink.KasaDevice, error) {
 	if plug.IP == "" {
-		return nil, fmt.Errorf("Kasa plug %s has no IP to talk to", plug.ID)
+		return nil, fmt.Errorf("kasa plug %s has no IP to talk to", plug.ID)
 	}
 
 	port := plug.port

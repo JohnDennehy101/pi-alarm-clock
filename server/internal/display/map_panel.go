@@ -9,17 +9,20 @@ import (
 	"time"
 
 	"github.com/fogleman/gg"
+	"golang.org/x/image/font"
 )
 
+// BasemapRequest describes one basemap fetch: the map centre, zoom
+// level, and pixel dimensions of the image to return.
+type BasemapRequest struct {
+	Center MapPoint
+	Zoom   float64
+	Width  int
+	Height int
+}
+
 type BasemapProvider interface {
-	FetchBasemap(
-		ctx context.Context,
-		lat float64,
-		lon float64,
-		zoom float64,
-		width int,
-		height int,
-	) (image.Image, error)
+	FetchBasemap(ctx context.Context, req BasemapRequest) (image.Image, error)
 }
 
 type MapPoint struct {
@@ -48,13 +51,12 @@ type MapBoard struct {
 }
 
 type mapProjection struct {
-	zoom         float64
-	centerLat    float64
-	lon          float64
-	centerX      float64
-	centerY      float64
-	worldPixels  float64
-	pixelPadding float64
+	zoom        float64
+	centerLat   float64
+	lon         float64
+	centerX     float64
+	centerY     float64
+	worldPixels float64
 }
 
 const (
@@ -69,18 +71,22 @@ const (
 	minutesLabelOffset = 18.0
 )
 
+// mapViewport is the pixel dimensions of the map panel.
+type mapViewport struct {
+	width, height float64
+}
+
 func newMapProjection(
 	center MapPoint,
 	points []MapPoint,
-	width float64,
-	height float64,
+	viewport mapViewport,
 ) *mapProjection {
 	zoom := 15.0
 	if len(points) > 0 {
 		for candidate := mapMaxZoom; candidate >= mapMinZoom; candidate -= mapZoomStep {
 			zoom = candidate
 
-			if fitsMapPoints(center, points, candidate, width, height) {
+			if fitsMapPoints(center, points, candidate, viewport) {
 				break
 			}
 		}
@@ -114,15 +120,14 @@ func fitsMapPoints(
 	center MapPoint,
 	points []MapPoint,
 	zoom float64,
-	width float64,
-	height float64,
+	viewport mapViewport,
 ) bool {
 	world := worldPixelsAt(zoom)
 
 	cx, cy := mercatorAt(center.Lat, center.Lon, world)
 
-	maxDX := math.Min(width/2-70, 460)
-	maxDY := height/2 - 70
+	maxDX := math.Min(viewport.width/2-70, 460)
+	maxDY := viewport.height/2 - 70
 
 	for _, point := range points {
 		px, py := mercatorAt(point.Lat, point.Lon, world)
@@ -172,8 +177,7 @@ func (r *BoardRenderer) drawBusMap(
 	projection := newMapProjection(
 		board.StopPosition,
 		points,
-		BoardWidth,
-		BoardHeight,
+		mapViewport{width: BoardWidth, height: BoardHeight},
 	)
 
 	if !r.drawBasemap(ctx, dc, board, projection) {
@@ -210,14 +214,12 @@ func (r *BoardRenderer) drawBasemap(
 		return false
 	}
 
-	basemap, err := r.basemap.FetchBasemap(
-		ctx,
-		board.StopPosition.Lat,
-		board.StopPosition.Lon,
-		projection.zoom,
-		BoardWidth,
-		BoardHeight,
-	)
+	basemap, err := r.basemap.FetchBasemap(ctx, BasemapRequest{
+		Center: board.StopPosition,
+		Zoom:   projection.zoom,
+		Width:  BoardWidth,
+		Height: BoardHeight,
+	})
 	if err != nil || basemap == nil {
 		return false
 	}
@@ -259,23 +261,29 @@ func (r *BoardRenderer) drawMapRoutes(
 
 		drawn[trip.ShapeID] = true
 
-		dc.SetColor(color.RGBA{R: 70, G: 78, B: 95, A: 200})
-		dc.SetLineWidth(4)
+		drawMapRoute(dc, trip, projection)
+	}
+}
 
-		first := true
-		for _, point := range trip.Polyline {
-			x, y := projection.project(point)
-			if first {
-				dc.MoveTo(x, y)
-				first = false
-				continue
-			}
+// drawMapRoute strokes one trip's polyline; the caller skips trips
+// already drawn or with fewer than two points.
+func drawMapRoute(dc *gg.Context, trip MapTrip, projection *mapProjection) {
+	dc.SetColor(color.RGBA{R: 70, G: 78, B: 95, A: 200})
+	dc.SetLineWidth(4)
 
-			dc.LineTo(x, y)
+	first := true
+	for _, point := range trip.Polyline {
+		x, y := projection.project(point)
+		if first {
+			dc.MoveTo(x, y)
+			first = false
+			continue
 		}
 
-		dc.Stroke()
+		dc.LineTo(x, y)
 	}
+
+	dc.Stroke()
 }
 
 func (r *BoardRenderer) drawMapStops(
@@ -367,6 +375,171 @@ func (r mapRect) overlaps(other mapRect) bool {
 		r.y0 < other.y1 && r.y1 > other.y0
 }
 
+// pixelPoint is a projected screen position on the map panel.
+type pixelPoint struct {
+	x, y float64
+}
+
+// drawMapBusGhost draws the dashed trail from the previous position to
+// the current position, plus a faded circle at the previous position.
+func (r *BoardRenderer) drawMapBusGhost(dc *gg.Context, prev, cur pixelPoint, ghostColor color.RGBA) {
+	if cur.x == prev.x && cur.y == prev.y {
+		return
+	}
+
+	dc.SetColor(ghostColor)
+	dc.SetLineWidth(2)
+	dc.SetDash(6, 5)
+	dc.DrawLine(prev.x, prev.y, cur.x, cur.y)
+	dc.Stroke()
+	dc.SetDash()
+
+	dc.SetColor(ghostColor)
+	dc.DrawCircle(prev.x, prev.y, 7)
+	dc.Fill()
+}
+
+// placeMapBusBadge finds a non-overlapping rect for the route badge,
+// trying progressively larger vertical offsets. Returns the chosen rect.
+func placeMapBusBadge(
+	x, y float64,
+	badgeWidth float64,
+	placed []mapRect,
+) mapRect {
+	var chosenRect mapRect
+
+	for attempt := range badgeMaxAttempts {
+		candidate := badgeRectAt(x, y, badgeWidth, badgeOffset(attempt))
+		chosenRect = candidate
+
+		if rectFree(candidate, placed) {
+			break
+		}
+	}
+
+	return chosenRect
+}
+
+// badgeOffset returns the vertical offset for a placement attempt:
+// zero for the first, then alternating above and below in growing steps.
+func badgeOffset(attempt int) float64 {
+	if attempt == 0 {
+		return 0
+	}
+
+	offset := float64((attempt+1)/2) * badgeHStep
+	if attempt%2 == 0 {
+		offset = -offset
+	}
+
+	return offset
+}
+
+// badgeRectAt builds the badge rect at a vertical offset.
+func badgeRectAt(x, y, badgeWidth, offset float64) mapRect {
+	return mapRect{
+		x0: x - badgeWidth/2,
+		y0: y + offset - badgeHeight/2 - badgeStandoff,
+		x1: x + badgeWidth/2,
+		y1: y + offset + badgeHeight/2 - badgeStandoff,
+	}
+}
+
+// rectFree reports whether candidate overlaps none of the placed rects.
+func rectFree(candidate mapRect, placed []mapRect) bool {
+	for _, taken := range placed {
+		if candidate.overlaps(taken) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// busBadge carries everything one bus's badge draws with beyond the
+// device context and the trip: the bus's projected position, the placed
+// badge rect and its width, and the marker colour and route face.
+type busBadge struct {
+	anchor      pixelPoint
+	rect        mapRect
+	width       float64
+	markerColor color.RGBA
+	routeFace   font.Face
+}
+
+// drawMapBusBadge draws the leader line, badge background, and route text
+// for a single bus.
+func (r *BoardRenderer) drawMapBusBadge(
+	dc *gg.Context,
+	trip MapTrip,
+	badge busBadge,
+) {
+	badgeX := (badge.rect.x0 + badge.rect.x1) / 2
+	badgeY := (badge.rect.y0 + badge.rect.y1) / 2
+
+	leaderY := badge.rect.y1
+	if badgeY < badge.anchor.y {
+		leaderY = badge.rect.y0
+	}
+
+	if leaderY != badge.anchor.y {
+		dc.SetColor(color.RGBA{R: 154, G: 164, B: 178, A: 200})
+		dc.SetLineWidth(2)
+		dc.DrawLine(badge.anchor.x, badge.anchor.y, badgeX, leaderY)
+		dc.Stroke()
+	}
+
+	dc.SetColor(badge.markerColor)
+	dc.DrawRoundedRectangle(
+		badge.rect.x0,
+		badge.rect.y0,
+		badge.width,
+		badgeHeight,
+		7,
+	)
+	dc.Fill()
+
+	dc.SetFontFace(badge.routeFace)
+	dc.SetColor(color.RGBA{R: 13, G: 15, B: 20, A: 255})
+	dc.DrawStringAnchored(trip.Route, badgeX, badgeY, 0.5, 0.46)
+}
+
+// drawMapBusMinutes draws the minutes-away label above or below the badge.
+func (r *BoardRenderer) drawMapBusMinutes(
+	dc *gg.Context,
+	trip MapTrip,
+	badge busBadge,
+) {
+	badgeY := (badge.rect.y0 + badge.rect.y1) / 2
+	badgeX := (badge.rect.x0 + badge.rect.x1) / 2
+
+	label := "due"
+	if trip.MinutesToStop > 0 {
+		label = fmt.Sprintf("%d min", trip.MinutesToStop)
+	}
+
+	dc.SetFontFace(r.face(26))
+	dc.SetColor(color.RGBA{R: 154, G: 164, B: 178, A: 255})
+
+	if badgeY < badge.anchor.y {
+		dc.DrawStringAnchored(
+			label,
+			badgeX,
+			badge.rect.y0-minutesLabelOffset,
+			0.5,
+			0.5,
+		)
+	} else {
+		dc.DrawStringAnchored(
+			label,
+			badgeX,
+			badge.rect.y1+minutesLabelOffset,
+			0.5,
+			0.5,
+		)
+	}
+}
+
 func (r *BoardRenderer) drawMapBuses(
 	dc *gg.Context,
 	trips []MapTrip,
@@ -389,18 +562,7 @@ func (r *BoardRenderer) drawMapBuses(
 		markerColor := status.statusColor()
 		ghostColor := withAlpha(markerColor, 90)
 
-		if x != prevX || y != prevY {
-			dc.SetColor(ghostColor)
-			dc.SetLineWidth(2)
-			dc.SetDash(6, 5)
-			dc.DrawLine(prevX, prevY, x, y)
-			dc.Stroke()
-			dc.SetDash()
-
-			dc.SetColor(ghostColor)
-			dc.DrawCircle(prevX, prevY, 7)
-			dc.Fill()
-		}
+		r.drawMapBusGhost(dc, pixelPoint{prevX, prevY}, pixelPoint{x, y}, ghostColor)
 
 		dc.SetColor(markerColor)
 		dc.DrawCircle(x, y, 5)
@@ -414,98 +576,19 @@ func (r *BoardRenderer) drawMapBuses(
 			textWidth+22,
 		)
 
-		var chosenRect mapRect
-
-		for attempt := 0; attempt < badgeMaxAttempts; attempt++ {
-			offset := 0.0
-			if attempt > 0 {
-				offset = float64((attempt+1)/2) * badgeHStep
-				if attempt%2 == 0 {
-					offset = -offset
-				}
-			}
-
-			candidate := mapRect{
-				x0: x - badgeWidth/2,
-				y0: y + offset - badgeHeight/2 - badgeStandoff,
-				x1: x + badgeWidth/2,
-				y1: y + offset + badgeHeight/2 - badgeStandoff,
-			}
-
-			free := true
-			for _, taken := range placed {
-				if candidate.overlaps(taken) {
-					free = false
-					break
-				}
-			}
-
-			if free {
-				chosenRect = candidate
-				break
-			}
-
-			if attempt == badgeMaxAttempts-1 {
-				chosenRect = candidate
-			}
-		}
-
+		chosenRect := placeMapBusBadge(x, y, badgeWidth, placed)
 		placed = append(placed, chosenRect)
 
-		badgeX := (chosenRect.x0 + chosenRect.x1) / 2
-		badgeY := (chosenRect.y0 + chosenRect.y1) / 2
-
-		leaderY := chosenRect.y1
-		if badgeY < y {
-			leaderY = chosenRect.y0
+		badge := busBadge{
+			anchor:      pixelPoint{x, y},
+			rect:        chosenRect,
+			width:       badgeWidth,
+			markerColor: markerColor,
+			routeFace:   routeFace,
 		}
 
-		if leaderY != y {
-			dc.SetColor(color.RGBA{R: 154, G: 164, B: 178, A: 200})
-			dc.SetLineWidth(2)
-			dc.DrawLine(x, y, badgeX, leaderY)
-			dc.Stroke()
-		}
-
-		dc.SetColor(markerColor)
-		dc.DrawRoundedRectangle(
-			chosenRect.x0,
-			chosenRect.y0,
-			badgeWidth,
-			badgeHeight,
-			7,
-		)
-		dc.Fill()
-
-		dc.SetFontFace(routeFace)
-		dc.SetColor(color.RGBA{R: 13, G: 15, B: 20, A: 255})
-		dc.DrawStringAnchored(trip.Route, badgeX, badgeY, 0.5, 0.46)
-
-		label := "due"
-		if trip.MinutesToStop > 0 {
-			label = fmt.Sprintf("%d min", trip.MinutesToStop)
-		}
-
-		dc.SetFontFace(r.face(26))
-		dc.SetColor(color.RGBA{R: 154, G: 164, B: 178, A: 255})
-
-		if badgeY < y {
-			dc.DrawStringAnchored(
-				label,
-				badgeX,
-				chosenRect.y0-minutesLabelOffset,
-				0.5,
-				0.5,
-			)
-		} else {
-			dc.DrawStringAnchored(
-				label,
-				badgeX,
-				chosenRect.y1+minutesLabelOffset,
-				0.5,
-				0.5,
-			)
-		}
+		r.drawMapBusBadge(dc, trip, badge)
+		r.drawMapBusMinutes(dc, trip, badge)
 	}
 }
 

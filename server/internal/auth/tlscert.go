@@ -109,6 +109,9 @@ func generateServerCert(certFile, keyFile, serverHostname string) error {
 }
 
 func fingerprintCertFile(certFile string) (string, error) {
+	// #nosec G304 -- certFile is the operator-configured data directory
+	// joined with the fixed name "server.crt" at startup
+	// (cmd/api/main.go); no request input reaches it.
 	pemBytes, err := os.ReadFile(certFile)
 	if err != nil {
 		return "", fmt.Errorf("reading TLS certificate: %w", err)
@@ -193,15 +196,15 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer func() { _ = os.Remove(tmp.Name()) }()
 
 	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return err
 	}
 
 	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return err
 	}
 

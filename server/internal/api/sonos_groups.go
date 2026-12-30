@@ -13,16 +13,11 @@ func (a *API) getSonosGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"groups": groups,
-	})
+	writeJSON(w, http.StatusOK, sonosGroupsResponse{Groups: groups})
 }
 
 func (a *API) playSonosGroup(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		URI      string `json:"uri"`
-		Metadata string `json:"metadata"`
-	}
+	var request sonosGroupPlayRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -50,9 +45,7 @@ func (a *API) playSonosGroup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) playSonosGroupRadio(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Name string `json:"name"`
-	}
+	var request sonosGroupRadioRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -84,13 +77,11 @@ func (a *API) getSonosGroupRadioStations(w http.ResponseWriter, r *http.Request)
 		sonosGroupID(r),
 	)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"stations": stations,
-	})
+	writeJSON(w, http.StatusOK, sonosRadioStationsResponse{Stations: stations})
 }
 
 func (a *API) stopSonosGroup(w http.ResponseWriter, r *http.Request) {
@@ -120,13 +111,13 @@ func (a *API) setSonosGroupVolume(w http.ResponseWriter, r *http.Request) {
 		sonosGroupID(r),
 		request.Volume,
 	); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"message": "group volume updated",
-		"volume":  request.Volume,
+	writeJSON(w, http.StatusOK, sonosGroupVolumeResponse{
+		Message: "group volume updated",
+		Volume:  request.Volume,
 	})
 }
 
@@ -142,11 +133,9 @@ func (a *API) sonosGroupAction(
 	action func(context.Context, string) error,
 ) {
 	if err := action(r.Context(), groupID); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{
-		"message": message,
-	})
+	writeJSON(w, http.StatusOK, messageResponse{Message: message})
 }

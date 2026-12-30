@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"errors"
@@ -14,9 +15,8 @@ import (
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
 
-// migrationPaths names the file-state locations the migration-time
-// imports read. Each import runs after every migration and is a no-op
-// once its table holds rows.
+// migrationPaths names the file-state locations the data-seed imports
+// read. Each import is a no-op once its table holds rows.
 type migrationPaths struct {
 	boardTimeline     string
 	calendarConfig    string
@@ -24,12 +24,14 @@ type migrationPaths struct {
 	mediaDir          string
 }
 
-func applyMigrations(db *sql.DB, paths migrationPaths) error {
+// applyMigrations runs the SQL schema migrations only. Data-seed imports
+// are separate — see seedDatabase.
+func applyMigrations(db *sql.DB) error {
 	source, err := iofs.New(migrationFiles, "migrations")
 	if err != nil {
 		return fmt.Errorf("creating migration source: %w", err)
 	}
-	defer source.Close()
+	defer func() { _ = source.Close() }()
 
 	driver, err := sqlite.WithInstance(db, &sqlite.Config{})
 	if err != nil {
@@ -50,11 +52,18 @@ func applyMigrations(db *sql.DB, paths migrationPaths) error {
 		return fmt.Errorf("applying migrations: %w", err)
 	}
 
-	if err := importBoardPresets(db, paths.boardTimeline); err != nil {
+	return nil
+}
+
+// seedDatabase runs the data-seed imports after the schema migrations.
+// Each import is a no-op once its table holds rows, so a failed import
+// leaves the tables empty and retries on the next start.
+func seedDatabase(ctx context.Context, db *sql.DB, paths migrationPaths) error {
+	if err := importBoardPresets(ctx, db, paths.boardTimeline); err != nil {
 		return err
 	}
 
-	if err := importMediaAndCalendars(db, paths); err != nil {
+	if err := importMediaAndCalendars(ctx, db, paths); err != nil {
 		return err
 	}
 

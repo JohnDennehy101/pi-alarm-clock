@@ -2,6 +2,7 @@ package database
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/display"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/files"
 )
 
 var (
@@ -57,37 +59,40 @@ func NewMediaRepository(db *sql.DB, mediaDir string) *MediaRepository {
 }
 
 // List returns every media item with the calendars referencing it.
-func (r *MediaRepository) List() ([]MediaItem, error) {
-	rows, err := r.db.Query(
+func (r *MediaRepository) List(ctx context.Context) ([]MediaItem, error) {
+	rows, err := r.db.QueryContext(ctx,
 		`SELECT id, name, file_path, thumb_path, byte_size, created_at
 		 FROM media_items ORDER BY created_at DESC, name`,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("listing media items: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
+	items, err := scanMediaItems(rows)
+	if err != nil {
+		return nil, err
+	}
+
+	refByMedia, err := r.mediaReferences(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	attachMediaReferences(items, refByMedia)
+
+	return items, nil
+}
+
+// scanMediaItems scans the media_items rows into items.
+func scanMediaItems(rows *sql.Rows) ([]MediaItem, error) {
 	items := make([]MediaItem, 0)
 
 	for rows.Next() {
-		var item MediaItem
-		var thumb sql.NullString
-		var createdAt string
-
-		if err := rows.Scan(
-			&item.ID, &item.Name, &item.FilePath, &thumb,
-			&item.ByteSize, &createdAt,
-		); err != nil {
-			return nil, fmt.Errorf("scanning media item: %w", err)
+		item, err := scanMediaItem(rows)
+		if err != nil {
+			return nil, err
 		}
-
-		item.ThumbPath = thumb.String
-
-		if item.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt); err != nil {
-			return nil, fmt.Errorf("parsing media created_at %q: %w", createdAt, err)
-		}
-
-		item.ReferencedBy = make([]string, 0)
 
 		items = append(items, item)
 	}
@@ -96,11 +101,39 @@ func (r *MediaRepository) List() ([]MediaItem, error) {
 		return nil, fmt.Errorf("iterating media items: %w", err)
 	}
 
-	refByMedia, err := r.mediaReferences()
-	if err != nil {
-		return nil, err
+	return items, nil
+}
+
+// scanMediaItem scans one media_items row, parsing its created_at
+// timestamp and starting its reference list empty.
+func scanMediaItem(rows *sql.Rows) (MediaItem, error) {
+	var item MediaItem
+	var thumb sql.NullString
+	var createdAt string
+
+	if err := rows.Scan(
+		&item.ID, &item.Name, &item.FilePath, &thumb,
+		&item.ByteSize, &createdAt,
+	); err != nil {
+		return MediaItem{}, fmt.Errorf("scanning media item: %w", err)
 	}
 
+	item.ThumbPath = thumb.String
+
+	parsed, err := time.Parse(time.RFC3339Nano, createdAt)
+	if err != nil {
+		return MediaItem{}, fmt.Errorf("parsing media created_at %q: %w", createdAt, err)
+	}
+	item.CreatedAt = parsed
+
+	item.ReferencedBy = make([]string, 0)
+
+	return item, nil
+}
+
+// attachMediaReferences fills each item's ReferencedBy from the
+// reference map, keeping each media's references in the map's order.
+func attachMediaReferences(items []MediaItem, refByMedia map[string][]mediaReference) {
 	indexByID := make(map[string]int, len(items))
 	for i, item := range items {
 		indexByID[item.ID] = i
@@ -113,15 +146,13 @@ func (r *MediaRepository) List() ([]MediaItem, error) {
 			}
 		}
 	}
-
-	return items, nil
 }
 
 // Insert stores source as a normalised 1280x720 original with a
 // generated thumbnail under the media data directory, then registers the
 // media row. The stored files are re-encoded JPEGs regardless of the
 // source format.
-func (r *MediaRepository) Insert(name string, source []byte) (MediaItem, error) {
+func (r *MediaRepository) Insert(ctx context.Context, name string, source []byte) (MediaItem, error) {
 	img, _, err := image.Decode(bytes.NewReader(source))
 	if err != nil {
 		return MediaItem{}, fmt.Errorf(
@@ -134,61 +165,89 @@ func (r *MediaRepository) Insert(name string, source []byte) (MediaItem, error) 
 		return MediaItem{}, fmt.Errorf("generating media id: %w", err)
 	}
 
+	original, thumb, err := encodeMediaImages(name, img)
+	if err != nil {
+		return MediaItem{}, err
+	}
+
+	item := MediaItem{
+		ID:           id,
+		Name:         name,
+		FilePath:     filepath.Join(r.mediaDir, id+".jpg"),
+		ThumbPath:    filepath.Join(r.mediaDir, "thumbs", id+".jpg"),
+		ByteSize:     int64(len(original)),
+		ReferencedBy: make([]string, 0),
+	}
+
+	if err := r.storeMediaFiles(item, original, thumb); err != nil {
+		return MediaItem{}, err
+	}
+
+	item.CreatedAt = time.Now().UTC()
+
+	if err := r.insertMediaRow(ctx, item); err != nil {
+		return MediaItem{}, err
+	}
+
+	return item, nil
+}
+
+// encodeMediaImages encodes the normalised board-canvas original and
+// the library thumbnail.
+func encodeMediaImages(name string, img image.Image) ([]byte, []byte, error) {
 	original, err := encodeMediaJPEG(img, display.BoardWidth, display.BoardHeight, storedMediaQuality)
 	if err != nil {
-		return MediaItem{}, fmt.Errorf("normalising media image %q: %w", name, err)
+		return nil, nil, fmt.Errorf("normalising media image %q: %w", name, err)
 	}
 
 	thumb, err := encodeMediaJPEG(img, thumbnailWidth, thumbnailHeight, thumbnailQuality)
 	if err != nil {
-		return MediaItem{}, fmt.Errorf("generating thumbnail for media image %q: %w", name, err)
+		return nil, nil, fmt.Errorf("generating thumbnail for media image %q: %w", name, err)
 	}
 
-	filePath := filepath.Join(r.mediaDir, id+".jpg")
-	thumbPath := filepath.Join(r.mediaDir, "thumbs", id+".jpg")
+	return original, thumb, nil
+}
 
-	thumbDir := filepath.Dir(thumbPath)
-	if err := os.MkdirAll(r.mediaDir, 0o755); err != nil {
-		return MediaItem{}, fmt.Errorf("creating media dir: %w", err)
+// storeMediaFiles writes the item's original and thumbnail under the
+// media directory, removing the original when the thumbnail write fails.
+func (r *MediaRepository) storeMediaFiles(item MediaItem, original, thumb []byte) error {
+	if err := os.MkdirAll(r.mediaDir, 0o750); err != nil {
+		return fmt.Errorf("creating media dir: %w", err)
 	}
 
-	if err := os.MkdirAll(thumbDir, 0o755); err != nil {
-		return MediaItem{}, fmt.Errorf("creating thumbnail dir: %w", err)
+	if err := os.MkdirAll(filepath.Dir(item.ThumbPath), 0o750); err != nil {
+		return fmt.Errorf("creating thumbnail dir: %w", err)
 	}
 
-	if err := writeFileAtomic(filePath, original, 0o644); err != nil {
-		return MediaItem{}, fmt.Errorf("storing media image %q: %w", name, err)
+	if err := files.WriteFileAtomic(item.FilePath, original, 0o600); err != nil {
+		return fmt.Errorf("storing media image %q: %w", item.Name, err)
 	}
 
-	if err := writeFileAtomic(thumbPath, thumb, 0o644); err != nil {
-		_ = os.Remove(filePath)
+	if err := files.WriteFileAtomic(item.ThumbPath, thumb, 0o600); err != nil {
+		_ = os.Remove(item.FilePath)
 
-		return MediaItem{}, fmt.Errorf("storing thumbnail for media image %q: %w", name, err)
+		return fmt.Errorf("storing thumbnail for media image %q: %w", item.Name, err)
 	}
 
-	now := time.Now().UTC()
-	createdAt := now.Format(time.RFC3339Nano)
+	return nil
+}
 
-	if _, err := r.db.Exec(
+// insertMediaRow registers the item's row, removing its stored files
+// when the insert fails.
+func (r *MediaRepository) insertMediaRow(ctx context.Context, item MediaItem) error {
+	if _, err := r.db.ExecContext(ctx,
 		`INSERT INTO media_items (id, name, file_path, thumb_path, byte_size, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?)`,
-		id, name, filePath, thumbPath, int64(len(original)), createdAt,
+		item.ID, item.Name, item.FilePath, item.ThumbPath, item.ByteSize,
+		item.CreatedAt.Format(time.RFC3339Nano),
 	); err != nil {
-		_ = os.Remove(filePath)
-		_ = os.Remove(thumbPath)
+		_ = os.Remove(item.FilePath)
+		_ = os.Remove(item.ThumbPath)
 
-		return MediaItem{}, fmt.Errorf("inserting media item %q: %w", name, err)
+		return fmt.Errorf("inserting media item %q: %w", item.Name, err)
 	}
 
-	return MediaItem{
-		ID:           id,
-		Name:         name,
-		FilePath:     filePath,
-		ThumbPath:    thumbPath,
-		ByteSize:     int64(len(original)),
-		CreatedAt:    now,
-		ReferencedBy: make([]string, 0),
-	}, nil
+	return nil
 }
 
 // Delete removes a media item's row and its library files. The
@@ -196,13 +255,13 @@ func (r *MediaRepository) Insert(name string, source []byte) (MediaItem, error) 
 // An imported item's original is the user's own file outside the media
 // data directory, so only files stored under that directory are
 // removed.
-func (r *MediaRepository) Delete(id string) error {
-	item, err := r.get(id)
+func (r *MediaRepository) Delete(ctx context.Context, id string) error {
+	item, err := r.get(ctx, id)
 	if err != nil {
 		return err
 	}
 
-	result, err := r.db.Exec(`DELETE FROM media_items WHERE id = ?`, id)
+	result, err := r.db.ExecContext(ctx, `DELETE FROM media_items WHERE id = ?`, id)
 	if err != nil {
 		// The ON DELETE RESTRICT references from pool, entry, and
 		// assignment rows refuse deleting referenced media; surface
@@ -246,12 +305,12 @@ func (r *MediaRepository) removeLibraryFiles(item MediaItem) {
 // CalendarsReferencingMedia names the calendars whose pool, entries, or
 // assignments point at the media item, sorted by name. It explains a
 // delete the RESTRICT references refused.
-func (r *MediaRepository) CalendarsReferencingMedia(id string) ([]string, error) {
-	if _, err := r.get(id); err != nil {
+func (r *MediaRepository) CalendarsReferencingMedia(ctx context.Context, id string) ([]string, error) {
+	if _, err := r.get(ctx, id); err != nil {
 		return nil, err
 	}
 
-	refByMedia, err := r.mediaReferences()
+	refByMedia, err := r.mediaReferences(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -269,8 +328,8 @@ func (r *MediaRepository) CalendarsReferencingMedia(id string) ([]string, error)
 // original is the user's own advent file outside the media data
 // directory, so serving resolves through the repository instead of a
 // directory root.
-func (r *MediaRepository) StoredPaths(id string) (original, thumbnail string, err error) {
-	item, err := r.get(id)
+func (r *MediaRepository) StoredPaths(ctx context.Context, id string) (original, thumbnail string, err error) {
+	item, err := r.get(ctx, id)
 	if err != nil {
 		return "", "", err
 	}
@@ -278,11 +337,11 @@ func (r *MediaRepository) StoredPaths(id string) (original, thumbnail string, er
 	return item.FilePath, item.ThumbPath, nil
 }
 
-func (r *MediaRepository) get(id string) (MediaItem, error) {
+func (r *MediaRepository) get(ctx context.Context, id string) (MediaItem, error) {
 	var item MediaItem
 	var createdAt string
 
-	err := r.db.QueryRow(
+	err := r.db.QueryRowContext(ctx,
 		`SELECT id, name, file_path, thumb_path, byte_size, created_at
 		 FROM media_items WHERE id = ?`,
 		id,
@@ -309,8 +368,8 @@ type mediaReference struct {
 
 // mediaReferences lists every (media, calendar) reference across the
 // pool, entry, and assignment tables.
-func (r *MediaRepository) mediaReferences() (map[string][]mediaReference, error) {
-	rows, err := r.db.Query(
+func (r *MediaRepository) mediaReferences(ctx context.Context) (map[string][]mediaReference, error) {
+	rows, err := r.db.QueryContext(ctx,
 		`SELECT refs.media_id, calendars.name
 		 FROM (
 		 	SELECT media_id, calendar_id FROM calendar_pool
@@ -325,7 +384,7 @@ func (r *MediaRepository) mediaReferences() (map[string][]mediaReference, error)
 	if err != nil {
 		return nil, fmt.Errorf("listing media references: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	byMedia := map[string][]mediaReference{}
 	seen := map[string]bool{}

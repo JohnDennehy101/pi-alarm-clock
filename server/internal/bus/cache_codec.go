@@ -60,13 +60,13 @@ func cursorUint64(cursor cacheCursor) (uint64, error) {
 func cursorInt32(cursor cacheCursor) (int32, error) {
 	value, err := cursorUint32(cursor)
 
-	return int32(value), err
+	return int32(value), err // #nosec G115 -- two's-complement reinterpretation of the cache word; mirrors the encode side
 }
 
 func cursorInt64(cursor cacheCursor) (int64, error) {
 	value, err := cursorUint64(cursor)
 
-	return int64(value), err
+	return int64(value), err // #nosec G115 -- two's-complement reinterpretation of the cache word; mirrors the encode side
 }
 
 func cursorFloat64(cursor cacheCursor) (float64, error) {
@@ -104,7 +104,7 @@ func readStringSlice(cursor cacheCursor) ([]string, error) {
 	}
 
 	values := make([]string, 0, count)
-	for i := uint32(0); i < count; i++ {
+	for range count {
 		value, err := readString(cursor)
 		if err != nil {
 			return nil, err
@@ -116,16 +116,48 @@ func readStringSlice(cursor cacheCursor) ([]string, error) {
 	return values, nil
 }
 
-func stringSlicesEqual(a, b []string) bool {
+// readCounted decodes a uint32 item count followed by that many
+// items, each decoded by readOne in encode order.
+func readCounted[T any](cursor cacheCursor, readOne func(cacheCursor) (T, error)) ([]T, error) {
+	count, err := cursorUint32(cursor)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]T, 0, count)
+
+	for range count {
+		item, err := readOne(cursor)
+		if err != nil {
+			return nil, err
+		}
+
+		items = append(items, item)
+	}
+
+	return items, nil
+}
+
+func stringSlicesEqual[A ~string, B ~string](a []A, b []B) bool {
 	if len(a) != len(b) {
 		return false
 	}
 
 	for i := range a {
-		if a[i] != b[i] {
+		if string(a[i]) != string(b[i]) {
 			return false
 		}
 	}
 
 	return true
+}
+
+// stringsOf converts named string values to plain strings.
+func stringsOf[T ~string](values []T) []string {
+	out := make([]string, len(values))
+	for i, value := range values {
+		out[i] = string(value)
+	}
+
+	return out
 }

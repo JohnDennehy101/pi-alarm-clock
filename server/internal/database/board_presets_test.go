@@ -12,7 +12,12 @@ import (
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 )
 
-func TestBoardPresetsMigrationUp(t *testing.T) {
+// boardPresetsFixture builds the legacy board-presets scenario: a
+// timeline file with a default and a morning preset, five legacy alarms
+// covering each reference shape, migrated and seeded.
+func boardPresetsFixture(t *testing.T) *sql.DB {
+	t.Helper()
+
 	dataDir := t.TempDir()
 	writeTimelineFile(t, dataDir, `
 presets:
@@ -28,7 +33,7 @@ presets:
 `)
 
 	db := openLegacyDB(t, dataDir)
-	defer db.Close()
+	t.Cleanup(func() { _ = db.Close() })
 
 	insertLegacyAlarm(t, db, "preset-alarm", "default")
 	insertLegacyAlarm(t, db, "builtin-alarm", "bus-focus")
@@ -36,40 +41,56 @@ presets:
 	insertLegacyAlarm(t, db, "custom-alarm", "weather,bus.map")
 	insertLegacyAlarm(t, db, "unknown-alarm", "no-such-preset")
 
-	if err := applyMigrations(db, migrationPaths{boardTimeline: boardTimelinePath(dataDir)}); err != nil {
+	paths := migrationPaths{boardTimeline: boardTimelinePath(dataDir)}
+	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
 	}
-
-	// A file preset wins over a same-named built-in, keeping the built-in
-	// flag with the name.
-	composition, builtIn, ok := queryPreset(t, db, "default")
-	if !ok || composition != "weather,bus.map" || !builtIn {
-		t.Errorf("preset default = (%q, %t, %t), want (%q, true, true)", composition, builtIn, ok, "weather,bus.map")
+	if err := seedDatabase(context.Background(), db, paths); err != nil {
+		t.Fatalf("seedDatabase: %v", err)
 	}
 
-	// Built-ins for names the file did not import are seeded.
-	composition, builtIn, ok = queryPreset(t, db, "bus-focus")
-	if !ok || composition != "bus.map,bus.schedule,bus.progress,weather" || !builtIn {
-		t.Errorf("preset bus-focus = (%q, %t, %t), want seeded built-in", composition, builtIn, ok)
-	}
+	return db
+}
 
-	composition, builtIn, ok = queryPreset(t, db, "interleaved")
-	if !ok || composition != "weather,bus.map,weather,bus.schedule,weather,bus.progress" || !builtIn {
-		t.Errorf("preset interleaved = (%q, %t, %t), want seeded built-in", composition, builtIn, ok)
-	}
+// assertPreset checks one stored preset's composition, built-in flag,
+// and presence.
+func assertPreset(t *testing.T, db *sql.DB, name, wantComposition string, wantBuiltIn bool) {
+	t.Helper()
 
-	if _, _, ok := queryPreset(t, db, "advent"); !ok {
-		t.Error("preset advent was not seeded")
+	composition, builtIn, ok := queryPreset(t, db, name)
+	if !ok {
+		t.Errorf("preset %s was not stored", name)
+
+		return
 	}
-	if _, _, ok := queryPreset(t, db, "advent-intro"); !ok {
-		t.Error("preset advent-intro was not seeded")
+	if composition != wantComposition || builtIn != wantBuiltIn {
+		t.Errorf("preset %s = (%q, %t), want (%q, %t)", name, composition, builtIn, wantComposition, wantBuiltIn)
 	}
+}
+
+func TestBoardPresetsMigrationImportsFilePresets(t *testing.T) {
+	db := boardPresetsFixture(t)
+
+	// A file preset wins over a same-named built-in, keeping the
+	// built-in flag with the name.
+	assertPreset(t, db, "default", "weather,bus.map", true)
 
 	// The imported file preset carries its rendered composition.
-	composition, builtIn, ok = queryPreset(t, db, "morning")
-	if !ok || composition != "calendar.countdown:2m:1m,bus.schedule:45s" || builtIn {
-		t.Errorf("preset morning = (%q, %t, %t), want (calendar.countdown:2m:1m,bus.schedule:45s, false, true)", composition, builtIn, ok)
-	}
+	assertPreset(t, db, "morning", "calendar.countdown:2m:1m,bus.schedule:45s", false)
+}
+
+func TestBoardPresetsMigrationSeedsMissingBuiltins(t *testing.T) {
+	db := boardPresetsFixture(t)
+
+	// Built-ins for names the file did not import are seeded.
+	assertPreset(t, db, "bus-focus", "bus.map,bus.schedule,bus.progress,weather", true)
+	assertPreset(t, db, "interleaved", "weather,bus.map,weather,bus.schedule,weather,bus.progress", true)
+	assertPreset(t, db, "advent", "weather,bus.schedule,calendar.grid,calendar.content", true)
+	assertPreset(t, db, "advent-intro", "calendar.countdown,calendar.reveal,calendar.content", true)
+}
+
+func TestBoardPresetsMigrationBackfillsAlarmReferences(t *testing.T) {
+	db := boardPresetsFixture(t)
 
 	// The backfill moves expressions that exactly match a preset name and
 	// clears the expression column for those rows.
@@ -80,14 +101,18 @@ presets:
 	// Unmatched expressions are left alone.
 	assertAlarmBoardTimeline(t, db, "custom-alarm", "weather,bus.map", "")
 	assertAlarmBoardTimeline(t, db, "unknown-alarm", "no-such-preset", "")
+}
+
+func TestBoardPresetsMigrationEnforcesReferences(t *testing.T) {
+	db := boardPresetsFixture(t)
 
 	// The reference is enforced: deleting a referenced preset is refused,
 	// deleting an unreferenced one succeeds.
-	if _, err := db.Exec(`DELETE FROM board_presets WHERE name = 'default'`); err == nil {
+	if _, err := db.ExecContext(context.Background(), `DELETE FROM board_presets WHERE name = 'default'`); err == nil {
 		t.Error("deleting referenced preset default succeeded, want foreign key refusal")
 	}
 
-	if _, err := db.Exec(`DELETE FROM board_presets WHERE name = 'interleaved'`); err != nil {
+	if _, err := db.ExecContext(context.Background(), `DELETE FROM board_presets WHERE name = 'interleaved'`); err != nil {
 		t.Errorf("deleting unreferenced preset interleaved: %v", err)
 	}
 }
@@ -101,13 +126,17 @@ presets:
 `)
 
 	db := openLegacyDB(t, dataDir)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	insertLegacyAlarm(t, db, "preset-alarm", "morning")
 	insertLegacyAlarm(t, db, "custom-alarm", "weather,bus.map")
 
-	if err := applyMigrations(db, migrationPaths{boardTimeline: boardTimelinePath(dataDir)}); err != nil {
+	paths := migrationPaths{boardTimeline: boardTimelinePath(dataDir)}
+	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
+	}
+	if err := seedDatabase(context.Background(), db, paths); err != nil {
+		t.Fatalf("seedDatabase: %v", err)
 	}
 
 	m := newMigrator(t, db)
@@ -126,7 +155,7 @@ presets:
 
 	// The backfilled values are restored to the expression column.
 	var boardTimeline string
-	if err := db.QueryRow(`SELECT board_timeline FROM alarms WHERE id = 'preset-alarm'`).Scan(&boardTimeline); err != nil {
+	if err := db.QueryRowContext(context.Background(), `SELECT board_timeline FROM alarms WHERE id = 'preset-alarm'`).Scan(&boardTimeline); err != nil {
 		t.Fatalf("querying restored alarm: %v", err)
 	}
 
@@ -134,7 +163,7 @@ presets:
 		t.Errorf("preset-alarm board_timeline = %q, want %q", boardTimeline, "morning")
 	}
 
-	if err := db.QueryRow(`SELECT board_timeline FROM alarms WHERE id = 'custom-alarm'`).Scan(&boardTimeline); err != nil {
+	if err := db.QueryRowContext(context.Background(), `SELECT board_timeline FROM alarms WHERE id = 'custom-alarm'`).Scan(&boardTimeline); err != nil {
 		t.Fatalf("querying custom alarm: %v", err)
 	}
 
@@ -148,7 +177,7 @@ func TestBoardPresetsMigrationSeedsBuiltins(t *testing.T) {
 	if err != nil {
 		t.Fatalf("database.New: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	want := map[string]string{
 		"default":      "weather,bus.map,bus.schedule,bus.progress",
@@ -166,7 +195,7 @@ func TestBoardPresetsMigrationSeedsBuiltins(t *testing.T) {
 	}
 
 	var count int
-	if err := db.DB.QueryRow(`SELECT COUNT(*) FROM board_presets`).Scan(&count); err != nil {
+	if err := db.DB.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM board_presets`).Scan(&count); err != nil {
 		t.Fatalf("counting presets: %v", err)
 	}
 
@@ -185,7 +214,7 @@ func openLegacyDB(t *testing.T, dataDir string) *sql.DB {
 
 	m := newMigrator(t, db)
 	if err := m.Migrate(8); err != nil {
-		db.Close()
+		_ = db.Close()
 		t.Fatalf("migrating to version 8: %v", err)
 	}
 
@@ -221,7 +250,7 @@ func writeTimelineFile(t *testing.T, dataDir, content string) {
 	if err := os.WriteFile(
 		filepath.Join(dataDir, "board-timeline.yml"),
 		[]byte(content),
-		0o644,
+		0o600,
 	); err != nil {
 		t.Fatalf("writing timeline file: %v", err)
 	}
@@ -230,7 +259,7 @@ func writeTimelineFile(t *testing.T, dataDir, content string) {
 func insertLegacyAlarm(t *testing.T, db *sql.DB, id, boardTimeline string) {
 	t.Helper()
 
-	if _, err := db.Exec(
+	if _, err := db.ExecContext(context.Background(),
 		`INSERT INTO alarms (id, name, time, target_type, target_id, source_type,
 		                     created_at, updated_at, board_timeline)
 		 VALUES (?, ?, '07:00', 'speaker', 'spk-1', 'radio',
@@ -246,7 +275,7 @@ func assertAlarmBoardTimeline(t *testing.T, db *sql.DB, id, wantTimeline, wantPr
 
 	var timeline string
 	var preset sql.NullString
-	if err := db.QueryRow(
+	if err := db.QueryRowContext(context.Background(),
 		`SELECT board_timeline, board_timeline_preset FROM alarms WHERE id = ?`,
 		id,
 	).Scan(&timeline, &preset); err != nil {
@@ -270,7 +299,7 @@ func assertAlarmBoardTimeline(t *testing.T, db *sql.DB, id, wantTimeline, wantPr
 func queryPreset(t *testing.T, db *sql.DB, name string) (composition string, builtIn bool, ok bool) {
 	t.Helper()
 
-	err := db.QueryRow(
+	err := db.QueryRowContext(context.Background(),
 		`SELECT composition, built_in FROM board_presets WHERE name = ?`,
 		name,
 	).Scan(&composition, &builtIn)
@@ -287,11 +316,11 @@ func queryPreset(t *testing.T, db *sql.DB, name string) (composition string, bui
 func columnExists(t *testing.T, db *sql.DB, table, column string) bool {
 	t.Helper()
 
-	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
+	rows, err := db.QueryContext(context.Background(), `PRAGMA table_info(`+table+`)`)
 	if err != nil {
 		t.Fatalf("reading %s columns: %v", table, err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var cid int
@@ -321,7 +350,7 @@ func tableExists(t *testing.T, db *sql.DB, table string) bool {
 	t.Helper()
 
 	var count int
-	if err := db.QueryRow(
+	if err := db.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`,
 		table,
 	).Scan(&count); err != nil {

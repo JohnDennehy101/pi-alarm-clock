@@ -7,6 +7,48 @@ import (
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarm"
 )
 
+// createAlarmOK stores one alarm, failing the test on error.
+func createAlarmOK(t *testing.T, db *Database, a *alarm.Alarm) {
+	t.Helper()
+
+	if err := db.AlarmRepository.Create(context.Background(), a); err != nil {
+		t.Fatalf("create %s: %v", a.Name, err)
+	}
+}
+
+// getAlarmOK answers one stored alarm, failing the test on error.
+func getAlarmOK(t *testing.T, db *Database, id string) *alarm.Alarm {
+	t.Helper()
+
+	got, err := db.AlarmRepository.Get(context.Background(), id)
+	if err != nil {
+		t.Fatalf("get %s: %v", id, err)
+	}
+
+	return got
+}
+
+// updateAlarmOK replaces one stored alarm, failing the test on error.
+func updateAlarmOK(t *testing.T, db *Database, a *alarm.Alarm) {
+	t.Helper()
+
+	if err := db.AlarmRepository.Update(context.Background(), a); err != nil {
+		t.Fatalf("update %s: %v", a.Name, err)
+	}
+}
+
+// listAlarmsOK answers the alarm listing, failing the test on error.
+func listAlarmsOK(t *testing.T, db *Database) []alarm.Alarm {
+	t.Helper()
+
+	list, err := db.AlarmRepository.List(context.Background())
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+
+	return list
+}
+
 func TestKasaRepoRoundTrip(t *testing.T) {
 	ctx := context.Background()
 
@@ -14,7 +56,7 @@ func TestKasaRepoRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	a := &alarm.Alarm{
 		Name:    "kasa enabled",
@@ -70,7 +112,7 @@ func TestKasaRepoDefaultsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	a := &alarm.Alarm{
 		Name:    "kasa defaults",
@@ -96,13 +138,7 @@ func TestKasaRepoDefaultsRoundTrip(t *testing.T) {
 }
 
 func TestChromecastRepoRoundTrip(t *testing.T) {
-	ctx := context.Background()
-
-	db, err := New(ctx, t.TempDir())
-	if err != nil {
-		t.Fatalf("db: %v", err)
-	}
-	defer db.Close()
+	db := newTestDB(t)
 
 	a := &alarm.Alarm{
 		Name:    "test",
@@ -133,15 +169,9 @@ func TestChromecastRepoRoundTrip(t *testing.T) {
 		},
 	}
 
-	if err := db.AlarmRepository.Create(ctx, a); err != nil {
-		t.Fatalf("create: %v", err)
-	}
+	createAlarmOK(t, db, a)
 
-	got, err := db.AlarmRepository.Get(ctx, a.ID)
-	if err != nil {
-		t.Fatalf("get: %v", err)
-	}
-
+	got := getAlarmOK(t, db, a.ID)
 	if got.Chromecast != a.Chromecast {
 		t.Fatalf("get mismatch: %+v vs %+v", got.Chromecast, a.Chromecast)
 	}
@@ -151,15 +181,9 @@ func TestChromecastRepoRoundTrip(t *testing.T) {
 	got.Chromecast.BoardIntro = "weather,bus.map"
 	got.Hue.StartOffsetMinutes = 3
 
-	if err := db.AlarmRepository.Update(ctx, got); err != nil {
-		t.Fatalf("update: %v", err)
-	}
+	updateAlarmOK(t, db, got)
 
-	updated, err := db.AlarmRepository.Get(ctx, got.ID)
-	if err != nil {
-		t.Fatalf("get2: %v", err)
-	}
-
+	updated := getAlarmOK(t, db, got.ID)
 	if updated.Chromecast.DisplayDurationMinutes != 30 ||
 		updated.Chromecast.DisplayOffsetMinutes != 15 ||
 		updated.Chromecast.DeviceID != "cast-uuid" ||
@@ -173,9 +197,8 @@ func TestChromecastRepoRoundTrip(t *testing.T) {
 		t.Fatalf("hue start offset was not persisted: %d", updated.Hue.StartOffsetMinutes)
 	}
 
-	list, err := db.AlarmRepository.List(ctx)
-	if err != nil || len(list) != 1 {
-		t.Fatalf("list: %v %d", err, len(list))
+	if list := listAlarmsOK(t, db); len(list) != 1 {
+		t.Fatalf("list holds %d alarms, want 1", len(list))
 	}
 }
 
@@ -186,7 +209,7 @@ func TestSonosEnabledRepoRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	enabled := &alarm.Alarm{
 		Name:    "loud",
@@ -258,17 +281,11 @@ func TestSonosEnabledRepoRoundTrip(t *testing.T) {
 }
 
 func TestChromecastBoardTimelinePresetRepoRoundTrip(t *testing.T) {
-	ctx := context.Background()
-
-	db, err := New(ctx, t.TempDir())
-	if err != nil {
-		t.Fatalf("db: %v", err)
-	}
-	defer db.Close()
+	db := newTestDB(t)
 
 	// The migrations seed the built-in presets; a user preset goes
 	// through the preset repository.
-	if err := db.BoardPresetRepository.Create("morning", "weather,bus.map"); err != nil {
+	if err := db.BoardPresetRepository.Create(context.Background(), "morning", "weather,bus.map"); err != nil {
 		t.Fatalf("creating preset: %v", err)
 	}
 
@@ -284,15 +301,9 @@ func TestChromecastBoardTimelinePresetRepoRoundTrip(t *testing.T) {
 		},
 	}
 
-	if err := db.AlarmRepository.Create(ctx, a); err != nil {
-		t.Fatalf("create: %v", err)
-	}
+	createAlarmOK(t, db, a)
 
-	got, err := db.AlarmRepository.Get(ctx, a.ID)
-	if err != nil {
-		t.Fatalf("get: %v", err)
-	}
-
+	got := getAlarmOK(t, db, a.ID)
 	if got.Chromecast.BoardTimelinePreset != "morning" {
 		t.Errorf("BoardTimelinePreset = %q, want %q", got.Chromecast.BoardTimelinePreset, "morning")
 	}
@@ -315,15 +326,9 @@ func TestChromecastBoardTimelinePresetRepoRoundTrip(t *testing.T) {
 		},
 	}
 
-	if err := db.AlarmRepository.Create(ctx, padded); err != nil {
-		t.Fatalf("create padded: %v", err)
-	}
+	createAlarmOK(t, db, padded)
 
-	paddedGot, err := db.AlarmRepository.Get(ctx, padded.ID)
-	if err != nil {
-		t.Fatalf("get padded: %v", err)
-	}
-
+	paddedGot := getAlarmOK(t, db, padded.ID)
 	if paddedGot.Chromecast.BoardTimelinePreset != "morning" {
 		t.Errorf("padded BoardTimelinePreset = %q, want %q", paddedGot.Chromecast.BoardTimelinePreset, "morning")
 	}
@@ -332,15 +337,9 @@ func TestChromecastBoardTimelinePresetRepoRoundTrip(t *testing.T) {
 	got.Chromecast.BoardTimelinePreset = ""
 	got.Chromecast.BoardTimeline = "weather:30s,bus.map"
 
-	if err := db.AlarmRepository.Update(ctx, got); err != nil {
-		t.Fatalf("update to custom order: %v", err)
-	}
+	updateAlarmOK(t, db, got)
 
-	custom, err := db.AlarmRepository.Get(ctx, got.ID)
-	if err != nil {
-		t.Fatalf("get custom: %v", err)
-	}
-
+	custom := getAlarmOK(t, db, got.ID)
 	if custom.Chromecast.BoardTimeline != "weather:30s,bus.map" {
 		t.Errorf("BoardTimeline = %q, want %q", custom.Chromecast.BoardTimeline, "weather:30s,bus.map")
 	}
@@ -349,9 +348,8 @@ func TestChromecastBoardTimelinePresetRepoRoundTrip(t *testing.T) {
 		t.Errorf("BoardTimelinePreset = %q, want empty", custom.Chromecast.BoardTimelinePreset)
 	}
 
-	list, err := db.AlarmRepository.List(ctx)
-	if err != nil || len(list) != 2 {
-		t.Fatalf("list with a NULL preset reference: %v %d", err, len(list))
+	if list := listAlarmsOK(t, db); len(list) != 2 {
+		t.Fatalf("list with a NULL preset reference holds %d alarms, want 2", len(list))
 	}
 
 	// Switching back stores the reference again; a seeded built-in is a
@@ -359,15 +357,9 @@ func TestChromecastBoardTimelinePresetRepoRoundTrip(t *testing.T) {
 	custom.Chromecast.BoardTimeline = ""
 	custom.Chromecast.BoardTimelinePreset = "bus-focus"
 
-	if err := db.AlarmRepository.Update(ctx, custom); err != nil {
-		t.Fatalf("update to preset: %v", err)
-	}
+	updateAlarmOK(t, db, custom)
 
-	repointed, err := db.AlarmRepository.Get(ctx, custom.ID)
-	if err != nil {
-		t.Fatalf("get repointed: %v", err)
-	}
-
+	repointed := getAlarmOK(t, db, custom.ID)
 	if repointed.Chromecast.BoardTimelinePreset != "bus-focus" {
 		t.Errorf("BoardTimelinePreset = %q, want %q", repointed.Chromecast.BoardTimelinePreset, "bus-focus")
 	}
@@ -378,22 +370,16 @@ func TestChromecastBoardTimelinePresetRepoRoundTrip(t *testing.T) {
 }
 
 func TestChromecastCalendarIDRepoRoundTrip(t *testing.T) {
-	ctx := context.Background()
-
-	db, err := New(ctx, t.TempDir())
-	if err != nil {
-		t.Fatalf("db: %v", err)
-	}
-	defer db.Close()
+	db := newTestDB(t)
 
 	// The alarm reference is a foreign key into calendars, so the
 	// referenced calendar must exist first.
-	calendar, err := db.CalendarRepository.Create(
-		"Winter", CalendarTypeStandard, "2026-12-01", "2026-12-24", nil,
-	)
-	if err != nil {
-		t.Fatalf("create calendar: %v", err)
-	}
+	winter := createCalendarOK(t, db.CalendarRepository, CalendarDraft{
+		Name:      "Winter",
+		Type:      CalendarTypeStandard,
+		StartDate: "2026-12-01",
+		EndDate:   "2026-12-24",
+	})
 
 	a := &alarm.Alarm{
 		Name:    "calendar board",
@@ -403,59 +389,41 @@ func TestChromecastCalendarIDRepoRoundTrip(t *testing.T) {
 		Chromecast: alarm.ChromecastSettings{
 			Enabled:    true,
 			DeviceID:   "cast-uuid",
-			CalendarID: calendar.ID,
+			CalendarID: winter.ID,
 		},
 	}
 
-	if err := db.AlarmRepository.Create(ctx, a); err != nil {
-		t.Fatalf("create: %v", err)
-	}
+	createAlarmOK(t, db, a)
 
-	got, err := db.AlarmRepository.Get(ctx, a.ID)
-	if err != nil {
-		t.Fatalf("get: %v", err)
-	}
-
-	if got.Chromecast.CalendarID != calendar.ID {
-		t.Errorf("created CalendarID = %q, want %q", got.Chromecast.CalendarID, calendar.ID)
+	got := getAlarmOK(t, db, a.ID)
+	if got.Chromecast.CalendarID != winter.ID {
+		t.Errorf("created CalendarID = %q, want %q", got.Chromecast.CalendarID, winter.ID)
 	}
 
 	// An update repoints the reference; the update path stores it too.
-	repointed, err := db.CalendarRepository.Create(
-		"Spring", CalendarTypeStandard, "2027-03-01", "2027-03-24", nil,
-	)
-	if err != nil {
-		t.Fatalf("create repointed calendar: %v", err)
-	}
+	spring := createCalendarOK(t, db.CalendarRepository, CalendarDraft{
+		Name:      "Spring",
+		Type:      CalendarTypeStandard,
+		StartDate: "2027-03-01",
+		EndDate:   "2027-03-24",
+	})
 
-	got.Chromecast.CalendarID = repointed.ID
+	got.Chromecast.CalendarID = spring.ID
 
-	if err := db.AlarmRepository.Update(ctx, got); err != nil {
-		t.Fatalf("update: %v", err)
-	}
+	updateAlarmOK(t, db, got)
 
-	updated, err := db.AlarmRepository.Get(ctx, got.ID)
-	if err != nil {
-		t.Fatalf("get after update: %v", err)
-	}
-
-	if updated.Chromecast.CalendarID != repointed.ID {
-		t.Errorf("updated CalendarID = %q, want %q", updated.Chromecast.CalendarID, repointed.ID)
+	updated := getAlarmOK(t, db, got.ID)
+	if updated.Chromecast.CalendarID != spring.ID {
+		t.Errorf("updated CalendarID = %q, want %q", updated.Chromecast.CalendarID, spring.ID)
 	}
 
 	// Clearing the reference stores NULL again: the alarm stays
 	// calendar-free.
 	updated.Chromecast.CalendarID = ""
 
-	if err := db.AlarmRepository.Update(ctx, updated); err != nil {
-		t.Fatalf("update to clear: %v", err)
-	}
+	updateAlarmOK(t, db, updated)
 
-	cleared, err := db.AlarmRepository.Get(ctx, updated.ID)
-	if err != nil {
-		t.Fatalf("get cleared: %v", err)
-	}
-
+	cleared := getAlarmOK(t, db, updated.ID)
 	if cleared.Chromecast.CalendarID != "" {
 		t.Errorf("cleared CalendarID = %q, want empty", cleared.Chromecast.CalendarID)
 	}
@@ -472,33 +440,21 @@ func TestChromecastCalendarIDRepoRoundTrip(t *testing.T) {
 		},
 	}
 
-	if err := db.AlarmRepository.Create(ctx, plain); err != nil {
-		t.Fatalf("create plain: %v", err)
-	}
+	createAlarmOK(t, db, plain)
 
-	plainGot, err := db.AlarmRepository.Get(ctx, plain.ID)
-	if err != nil {
-		t.Fatalf("get plain: %v", err)
-	}
-
+	plainGot := getAlarmOK(t, db, plain.ID)
 	if plainGot.Chromecast.CalendarID != "" {
 		t.Errorf("plain CalendarID = %q, want empty", plainGot.Chromecast.CalendarID)
 	}
 
-	list, err := db.AlarmRepository.List(ctx)
-	if err != nil || len(list) != 2 {
-		t.Fatalf("list with a NULL calendar reference: %v %d", err, len(list))
+	if list := listAlarmsOK(t, db); len(list) != 2 {
+		t.Fatalf("list with a NULL calendar reference holds %d alarms, want 2", len(list))
 	}
 }
 
 func TestChromecastBoardIntroDurationRepoRoundTrip(t *testing.T) {
+	db := newTestDB(t)
 	ctx := context.Background()
-
-	db, err := New(ctx, t.TempDir())
-	if err != nil {
-		t.Fatalf("db: %v", err)
-	}
-	defer db.Close()
 
 	a := &alarm.Alarm{
 		Name:    "intro board",
@@ -512,23 +468,17 @@ func TestChromecastBoardIntroDurationRepoRoundTrip(t *testing.T) {
 		},
 	}
 
-	if err := db.AlarmRepository.Create(ctx, a); err != nil {
-		t.Fatalf("create: %v", err)
-	}
+	createAlarmOK(t, db, a)
 
 	// Unset round-trips as NULL, leaving the resolved views' default
 	// durations in play.
-	got, err := db.AlarmRepository.Get(ctx, a.ID)
-	if err != nil {
-		t.Fatalf("get: %v", err)
-	}
-
+	got := getAlarmOK(t, db, a.ID)
 	if got.Chromecast.BoardIntroDuration != nil {
 		t.Errorf("BoardIntroDuration = %v, want nil", *got.Chromecast.BoardIntroDuration)
 	}
 
 	var columnNULL bool
-	err = db.DB.QueryRowContext(ctx,
+	err := db.DB.QueryRowContext(ctx,
 		"SELECT board_intro_duration IS NULL FROM alarms WHERE id = ?", a.ID,
 	).Scan(&columnNULL)
 	if err != nil {
@@ -542,15 +492,9 @@ func TestChromecastBoardIntroDurationRepoRoundTrip(t *testing.T) {
 	duration := 45
 	a.Chromecast.BoardIntroDuration = &duration
 
-	if err := db.AlarmRepository.Update(ctx, a); err != nil {
-		t.Fatalf("update: %v", err)
-	}
+	updateAlarmOK(t, db, a)
 
-	updated, err := db.AlarmRepository.Get(ctx, a.ID)
-	if err != nil {
-		t.Fatalf("get after update: %v", err)
-	}
-
+	updated := getAlarmOK(t, db, a.ID)
 	if updated.Chromecast.BoardIntroDuration == nil ||
 		*updated.Chromecast.BoardIntroDuration != 45 {
 		t.Errorf("BoardIntroDuration = %v, want 45", updated.Chromecast.BoardIntroDuration)
@@ -571,15 +515,9 @@ func TestChromecastBoardIntroDurationRepoRoundTrip(t *testing.T) {
 		},
 	}
 
-	if err := db.AlarmRepository.Create(ctx, withDuration); err != nil {
-		t.Fatalf("create with duration: %v", err)
-	}
+	createAlarmOK(t, db, withDuration)
 
-	created, err := db.AlarmRepository.Get(ctx, withDuration.ID)
-	if err != nil {
-		t.Fatalf("get created: %v", err)
-	}
-
+	created := getAlarmOK(t, db, withDuration.ID)
 	if created.Chromecast.BoardIntroDuration == nil ||
 		*created.Chromecast.BoardIntroDuration != 120 {
 		t.Errorf("created BoardIntroDuration = %v, want 120", created.Chromecast.BoardIntroDuration)
@@ -588,15 +526,9 @@ func TestChromecastBoardIntroDurationRepoRoundTrip(t *testing.T) {
 	// Clearing the duration stores NULL again.
 	created.Chromecast.BoardIntroDuration = nil
 
-	if err := db.AlarmRepository.Update(ctx, created); err != nil {
-		t.Fatalf("update to clear: %v", err)
-	}
+	updateAlarmOK(t, db, created)
 
-	cleared, err := db.AlarmRepository.Get(ctx, created.ID)
-	if err != nil {
-		t.Fatalf("get cleared: %v", err)
-	}
-
+	cleared := getAlarmOK(t, db, created.ID)
 	if cleared.Chromecast.BoardIntroDuration != nil {
 		t.Errorf("cleared BoardIntroDuration = %v, want nil", *cleared.Chromecast.BoardIntroDuration)
 	}

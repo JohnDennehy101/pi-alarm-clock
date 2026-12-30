@@ -97,27 +97,36 @@ const (
 	PanelCalendarContent
 )
 
+// panelByAlias maps each accepted panel alias (lowercased and trimmed)
+// to its panel.
+var panelByAlias = map[string]Panel{
+	"":                   PanelWeather,
+	"weather":            PanelWeather,
+	"bus":                PanelBus,
+	"buses":              PanelBus,
+	"schedule":           PanelBus,
+	"map":                PanelBusMap,
+	"bus-map":            PanelBusMap,
+	"position":           PanelBusMap,
+	"progress":           PanelBusProgress,
+	"track":              PanelBusProgress,
+	"calendar":           PanelCalendarGrid,
+	"grid":               PanelCalendarGrid,
+	"calendar.grid":      PanelCalendarGrid,
+	"calendar.countdown": PanelCalendarCountdown,
+	"countdown":          PanelCalendarCountdown,
+	"calendar.reveal":    PanelCalendarReveal,
+	"reveal":             PanelCalendarReveal,
+	"calendar.content":   PanelCalendarContent,
+	"content":            PanelCalendarContent,
+}
+
 func ParsePanel(value string) (Panel, error) {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "", "weather":
-		return PanelWeather, nil
-	case "bus", "buses", "schedule":
-		return PanelBus, nil
-	case "map", "bus-map", "position":
-		return PanelBusMap, nil
-	case "progress", "track":
-		return PanelBusProgress, nil
-	case "calendar", "grid", "calendar.grid":
-		return PanelCalendarGrid, nil
-	case "calendar.countdown", "countdown":
-		return PanelCalendarCountdown, nil
-	case "calendar.reveal", "reveal":
-		return PanelCalendarReveal, nil
-	case "calendar.content", "content":
-		return PanelCalendarContent, nil
-	default:
-		return PanelWeather, fmt.Errorf("unknown board panel %q", value)
+	if panel, ok := panelByAlias[strings.ToLower(strings.TrimSpace(value))]; ok {
+		return panel, nil
 	}
+
+	return PanelWeather, fmt.Errorf("unknown board panel %q", value)
 }
 
 func (p Panel) String() string {
@@ -249,7 +258,7 @@ func (r *BoardRenderer) RenderBoard(
 	case PanelBusProgress:
 		r.drawBusProgress(dc, now, view.Progress)
 	case PanelCalendarCountdown, PanelCalendarGrid, PanelCalendarReveal, PanelCalendarContent:
-		r.drawCalendar(dc, now, view.Calendar)
+		r.drawCalendar(dc, view.Calendar)
 	default:
 		r.drawWeatherBoard(ctx, dc, now)
 	}
@@ -274,11 +283,11 @@ func (r *BoardRenderer) drawWeatherBoard(
 
 	forecast, err := r.weather.Forecast(ctx)
 	if err != nil {
-		r.drawWeatherUnavailable(dc, err)
+		r.drawWeatherUnavailable(dc)
 		return
 	}
 
-	r.drawCurrent(dc, now, forecast)
+	r.drawCurrent(dc, forecast)
 	r.drawHourly(dc, now, forecast)
 }
 
@@ -383,7 +392,6 @@ func (r *BoardRenderer) drawClock(dc *gg.Context, now time.Time) {
 
 func (r *BoardRenderer) drawCurrent(
 	dc *gg.Context,
-	now time.Time,
 	forecast *weather.Forecast,
 ) {
 	current := forecast.Current
@@ -399,9 +407,7 @@ func (r *BoardRenderer) drawCurrent(
 	drawWeatherIcon(
 		dc,
 		current.Code,
-		60+temperatureWidth+55,
-		405,
-		100,
+		iconSpot{cx: 60 + temperatureWidth + 55, cy: 405, size: 100},
 		isNightHour(current.Time.Hour()),
 	)
 
@@ -422,9 +428,26 @@ func (r *BoardRenderer) drawHourly(
 	now time.Time,
 	forecast *weather.Forecast,
 ) {
+	upcoming := upcomingHours(now, forecast.Hourly)
+	if len(upcoming) == 0 {
+		return
+	}
+
+	columnWidth := float64(BoardWidth-120) / float64(len(upcoming))
+
+	for i, hour := range upcoming {
+		x := 60 + columnWidth*float64(i) + columnWidth/2
+
+		r.drawHourlyColumn(dc, hour, x, i == 0)
+	}
+}
+
+// upcomingHours returns the forecast hours from now onward, capped at
+// the hourly slot count.
+func upcomingHours(now time.Time, hourly []weather.Conditions) []weather.Conditions {
 	upcoming := make([]weather.Conditions, 0, hourlySlots)
 
-	for _, hour := range forecast.Hourly {
+	for _, hour := range hourly {
 		if hour.Time.Before(now.Truncate(time.Hour)) {
 			continue
 		}
@@ -436,60 +459,53 @@ func (r *BoardRenderer) drawHourly(
 		}
 	}
 
-	if len(upcoming) == 0 {
-		return
+	return upcoming
+}
+
+// drawHourlyColumn renders one hour column: its label (the first column
+// reads "Now"), icon, temperature, and precipitation when present.
+func (r *BoardRenderer) drawHourlyColumn(dc *gg.Context, hour weather.Conditions, x float64, first bool) {
+	label := hour.Time.Format("3pm")
+	if first {
+		label = "Now"
 	}
 
-	columnWidth := float64(BoardWidth-120) / float64(len(upcoming))
+	dc.SetFontFace(r.face(34))
+	dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
+	dc.DrawStringAnchored(label, x, 544, 0.5, 0.5)
 
-	for i, hour := range upcoming {
-		x := 60 + columnWidth*float64(i) + columnWidth/2
+	drawWeatherIcon(
+		dc,
+		hour.Code,
+		iconSpot{cx: x, cy: 600, size: 40},
+		isNightHour(hour.Time.Hour()),
+	)
 
-		label := hour.Time.Format("3pm")
-		if i == 0 {
-			label = "Now"
-		}
+	dc.SetFontFace(r.face(44))
+	dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
+	dc.DrawStringAnchored(
+		fmt.Sprintf("%.0f°", hour.Temperature),
+		x,
+		652,
+		0.5,
+		0.5,
+	)
 
-		dc.SetFontFace(r.face(34))
-		dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
-		dc.DrawStringAnchored(label, x, 544, 0.5, 0.5)
-
-		drawWeatherIcon(
-			dc,
-			hour.Code,
-			x,
-			600,
-			40,
-			isNightHour(hour.Time.Hour()),
-		)
-
-		dc.SetFontFace(r.face(44))
-		dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
+	if hour.Precipitation > 0 {
+		dc.SetFontFace(r.face(28))
+		dc.SetColor(color.RGBA{R: 96, G: 165, B: 250, A: 255})
 		dc.DrawStringAnchored(
-			fmt.Sprintf("%.0f°", hour.Temperature),
+			fmt.Sprintf("%d%%", hour.Precipitation),
 			x,
-			652,
+			694,
 			0.5,
 			0.5,
 		)
-
-		if hour.Precipitation > 0 {
-			dc.SetFontFace(r.face(28))
-			dc.SetColor(color.RGBA{R: 96, G: 165, B: 250, A: 255})
-			dc.DrawStringAnchored(
-				fmt.Sprintf("%d%%", hour.Precipitation),
-				x,
-				694,
-				0.5,
-				0.5,
-			)
-		}
 	}
 }
 
 func (r *BoardRenderer) drawWeatherUnavailable(
 	dc *gg.Context,
-	err error,
 ) {
 	dc.SetFontFace(r.face(40))
 	dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
@@ -502,39 +518,42 @@ func (r *BoardRenderer) drawWeatherUnavailable(
 	)
 }
 
+// weatherDescriptions maps WMO weather codes to their board labels.
+var weatherDescriptions = map[int]string{
+	0:  "Clear",
+	1:  "Mainly clear",
+	2:  "Partly cloudy",
+	3:  "Overcast",
+	45: "Fog",
+	48: "Fog",
+	51: "Drizzle",
+	53: "Drizzle",
+	55: "Drizzle",
+	56: "Freezing drizzle",
+	57: "Freezing drizzle",
+	61: "Rain",
+	63: "Rain",
+	65: "Rain",
+	66: "Freezing rain",
+	67: "Freezing rain",
+	71: "Snow",
+	73: "Snow",
+	75: "Snow",
+	77: "Snow grains",
+	80: "Showers",
+	81: "Showers",
+	82: "Showers",
+	85: "Snow showers",
+	86: "Snow showers",
+	95: "Thunderstorm",
+	96: "Thunderstorm with hail",
+	99: "Thunderstorm with hail",
+}
+
 func describeWeather(code int) string {
-	switch code {
-	case 0:
-		return "Clear"
-	case 1:
-		return "Mainly clear"
-	case 2:
-		return "Partly cloudy"
-	case 3:
-		return "Overcast"
-	case 45, 48:
-		return "Fog"
-	case 51, 53, 55:
-		return "Drizzle"
-	case 56, 57:
-		return "Freezing drizzle"
-	case 61, 63, 65:
-		return "Rain"
-	case 66, 67:
-		return "Freezing rain"
-	case 71, 73, 75:
-		return "Snow"
-	case 77:
-		return "Snow grains"
-	case 80, 81, 82:
-		return "Showers"
-	case 85, 86:
-		return "Snow showers"
-	case 95:
-		return "Thunderstorm"
-	case 96, 99:
-		return "Thunderstorm with hail"
-	default:
-		return "Unknown"
+	if description, ok := weatherDescriptions[code]; ok {
+		return description
 	}
+
+	return "Unknown"
 }

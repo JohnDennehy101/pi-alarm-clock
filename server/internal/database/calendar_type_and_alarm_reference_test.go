@@ -1,21 +1,25 @@
 package database
 
 import (
+	"context"
 	"database/sql"
 	"testing"
+
+	"github.com/golang-migrate/migrate/v4"
 )
 
-// TestCalendarTypeAndAlarmReferenceMigration walks the stored schema
-// across migration 000012 the way an existing deployment meets it: the
-// pre-change schema holds the calendars (the imported "Advent" one
-// among them) and the active pointer row. The up migration types the
-// Advent calendar advent, defaults every other calendar to standard,
-// adds the alarms' nullable calendar reference behind a RESTRICT
-// foreign key, and drops the settings table; the down migration
-// recreates the settings table empty and removes both added columns.
-func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
+// calendarTypeFixture walks the stored schema to version 12 the way an
+// existing deployment meets it: the pre-change schema holds the
+// calendars (the imported "Advent" one among them) and the active
+// pointer row, then the up migration types the Advent calendar advent,
+// defaults every other calendar to standard, adds the alarms' nullable
+// calendar reference behind a RESTRICT foreign key, and drops the
+// settings table. It answers the database and the migrator.
+func calendarTypeFixture(t *testing.T) (*sql.DB, *migrate.Migrate) {
+	t.Helper()
+
 	db := openImportTestDB(t, t.TempDir())
-	defer db.Close()
+	t.Cleanup(func() { _ = db.Close() })
 
 	m := newMigrator(t, db)
 	if err := m.Migrate(11); err != nil {
@@ -28,6 +32,12 @@ func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 		t.Fatalf("migrating up to version 12: %v", err)
 	}
 
+	return db, m
+}
+
+func TestCalendarTypeMigrationTypesCalendars(t *testing.T) {
+	db, _ := calendarTypeFixture(t)
+
 	// The imported Advent calendar is typed advent; every other
 	// calendar keeps the standard default.
 	if got := calendarType(t, db, "advent-1"); got != "advent" {
@@ -38,7 +48,7 @@ func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 	}
 
 	// An unknown type is refused by the column's CHECK.
-	if _, err := db.Exec(`UPDATE calendars SET type = 'bogus' WHERE id = 'birthday-1'`); err == nil {
+	if _, err := db.ExecContext(context.Background(), `UPDATE calendars SET type = 'bogus' WHERE id = 'birthday-1'`); err == nil {
 		t.Error("setting an unknown calendar type succeeded, want CHECK refusal")
 	}
 
@@ -46,6 +56,10 @@ func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 	if tableExists(t, db, "calendar_settings") {
 		t.Error("calendar_settings still exists after the up migration")
 	}
+}
+
+func TestCalendarAlarmReferenceMigration(t *testing.T) {
+	db, _ := calendarTypeFixture(t)
 
 	// The alarm reference is nullable: an alarm without one stores no
 	// reference, and one naming a calendar round-trips.
@@ -69,22 +83,27 @@ func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 	}
 
 	// A calendar an alarm references cannot be deleted.
-	if _, err := db.Exec(`DELETE FROM calendars WHERE id = 'birthday-1'`); err == nil {
+	if _, err := db.ExecContext(context.Background(), `DELETE FROM calendars WHERE id = 'birthday-1'`); err == nil {
 		t.Error("deleting a referenced calendar succeeded, want RESTRICT refusal")
 	}
+}
+
+// TestCalendarTypeAndAlarmReferenceMigrationDown walks back to version
+// 11: the down migration recreates the settings table empty and removes
+// both added columns; the calendar rows survive.
+func TestCalendarTypeAndAlarmReferenceMigrationDown(t *testing.T) {
+	db, m := calendarTypeFixture(t)
 
 	if err := m.Migrate(11); err != nil {
 		t.Fatalf("migrating down to version 11: %v", err)
 	}
 
-	// The down migration recreates the settings table empty and removes
-	// both added columns; the calendar rows survive.
 	if !tableExists(t, db, "calendar_settings") {
 		t.Error("calendar_settings missing after the down migration")
 	}
 
 	var settings int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM calendar_settings`).Scan(&settings); err != nil {
+	if err := db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM calendar_settings`).Scan(&settings); err != nil {
 		t.Fatalf("counting settings rows: %v", err)
 	}
 	if settings != 0 {
@@ -99,7 +118,7 @@ func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 	}
 
 	var name string
-	if err := db.QueryRow(
+	if err := db.QueryRowContext(context.Background(),
 		`SELECT name FROM calendars WHERE id = 'advent-1'`,
 	).Scan(&name); err != nil {
 		t.Fatalf("reading Advent calendar after down: %v", err)
@@ -115,21 +134,21 @@ func TestCalendarTypeAndAlarmReferenceMigration(t *testing.T) {
 func seedPreChangeCalendars(t *testing.T, db *sql.DB) {
 	t.Helper()
 
-	if _, err := db.Exec(
+	if _, err := db.ExecContext(context.Background(),
 		`INSERT INTO calendars (id, name, start_date, end_date)
 		 VALUES ('advent-1', 'Advent', '2025-12-01', '2025-12-24')`,
 	); err != nil {
 		t.Fatalf("seeding Advent calendar: %v", err)
 	}
 
-	if _, err := db.Exec(
+	if _, err := db.ExecContext(context.Background(),
 		`INSERT INTO calendars (id, name, start_date, end_date)
 		 VALUES ('birthday-1', 'Birthday', '2026-01-01', '2026-12-31')`,
 	); err != nil {
 		t.Fatalf("seeding Birthday calendar: %v", err)
 	}
 
-	if _, err := db.Exec(
+	if _, err := db.ExecContext(context.Background(),
 		`INSERT INTO calendar_settings (id, active_calendar_id) VALUES (0, 'advent-1')`,
 	); err != nil {
 		t.Fatalf("seeding active pointer: %v", err)
@@ -140,7 +159,7 @@ func calendarType(t *testing.T, db *sql.DB, id string) string {
 	t.Helper()
 
 	var calendarType string
-	if err := db.QueryRow(
+	if err := db.QueryRowContext(context.Background(),
 		`SELECT type FROM calendars WHERE id = ?`, id,
 	).Scan(&calendarType); err != nil {
 		t.Fatalf("reading calendar %q type: %v", id, err)
@@ -155,7 +174,7 @@ func insertAlarmWithCalendar(t *testing.T, db *sql.DB, id, calendarID string) er
 	t.Helper()
 
 	if calendarID == "" {
-		_, err := db.Exec(
+		_, err := db.ExecContext(context.Background(),
 			`INSERT INTO alarms (id, name, time, target_type, target_id, source_type,
 			                    created_at, updated_at)
 			 VALUES (?, ?, '07:00', 'speaker', 'spk-1', 'radio',
@@ -166,7 +185,7 @@ func insertAlarmWithCalendar(t *testing.T, db *sql.DB, id, calendarID string) er
 		return err
 	}
 
-	_, err := db.Exec(
+	_, err := db.ExecContext(context.Background(),
 		`INSERT INTO alarms (id, name, time, target_type, target_id, source_type,
 		                    created_at, updated_at, chromecast_calendar_id)
 		 VALUES (?, ?, '07:00', 'speaker', 'spk-1', 'radio',
@@ -181,7 +200,7 @@ func alarmCalendarID(t *testing.T, db *sql.DB, id string) string {
 	t.Helper()
 
 	var calendarID sql.NullString
-	if err := db.QueryRow(
+	if err := db.QueryRowContext(context.Background(),
 		`SELECT chromecast_calendar_id FROM alarms WHERE id = ?`, id,
 	).Scan(&calendarID); err != nil {
 		t.Fatalf("reading alarm %q calendar reference: %v", id, err)

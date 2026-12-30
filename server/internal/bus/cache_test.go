@@ -22,7 +22,7 @@ func testLocation(t *testing.T) *time.Location {
 
 // testTimetable builds a small timetable through NewTimetable's zip
 // path, so round-trips exercise the real encoder input.
-func testTimetable(t *testing.T, focus []string) *Timetable {
+func testTimetable(t *testing.T, focus []StopNumber) *Timetable {
 	t.Helper()
 
 	timetable, err := NewTimetable(
@@ -43,19 +43,23 @@ func decodeCacheFromBytesForTest(
 	data []byte,
 	gtfsSum [32]byte,
 	location *time.Location,
-	focus []string,
+	focus []StopNumber,
 ) (*Timetable, error) {
 	cursor := &bytesCursor{data: data}
 
-	return decodeCache(cursor, gtfsSum, location, focus, func(rows int) ([]stopDeparture, error) {
+	return decodeCache(cursor, cacheDecodeContext{
+		gtfsSum:          gtfsSum,
+		location:         location,
+		focusStopNumbers: focus,
+	}, func(rows int) ([]stopDeparture, error) {
 		base := cursor.pos()
 
 		entries := make([]stopDeparture, rows)
 		for i := range entries {
 			b := data[base+int64(i)*8 : base+int64(i)*8+8]
 			entries[i] = stopDeparture{
-				TripIndex: int32(binary.LittleEndian.Uint32(b)),
-				Seconds:   int32(binary.LittleEndian.Uint32(b[4:])),
+				TripIndex: int32(binary.LittleEndian.Uint32(b)),     // #nosec G115 -- mirrors the codec's two's-complement word reinterpretation.
+				Seconds:   int32(binary.LittleEndian.Uint32(b[4:])), // #nosec G115 -- mirrors the codec's two's-complement word reinterpretation.
 			}
 		}
 
@@ -66,14 +70,17 @@ func decodeCacheFromBytesForTest(
 }
 
 func TestCacheRoundTrip(t *testing.T) {
-	focus := []string{"000001"}
+	focus := []StopNumber{"000001"}
 	original := testTimetable(t, focus)
 
 	sum := [32]byte{1, 2, 3}
 
 	var buf bytes.Buffer
 
-	if err := original.writeCacheBuffer(&buf, sum, focus); err != nil {
+	if err := original.writeCacheBuffer(&buf, cacheEncodeContext{
+		gtfsSum:          sum,
+		focusStopNumbers: focus,
+	}); err != nil {
 		t.Fatalf("encode: %v", err)
 	}
 
@@ -98,11 +105,15 @@ func TestCacheRoundTrip(t *testing.T) {
 			name: "level2-mmap",
 			load: func() (*Timetable, error) {
 				path := filepath.Join(t.TempDir(), "timetable.cache")
-				if err := os.WriteFile(path, data, 0o644); err != nil {
+				if err := os.WriteFile(path, data, 0o600); err != nil {
 					t.Fatalf("write cache: %v", err)
 				}
 
-				return loadTimetableCache(path, sum, testLocation(t), focus)
+				return loadTimetableCache(path, cacheDecodeContext{
+					gtfsSum:          sum,
+					location:         testLocation(t),
+					focusStopNumbers: focus,
+				})
 			},
 		},
 	}
@@ -114,53 +125,61 @@ func TestCacheRoundTrip(t *testing.T) {
 				t.Fatalf("load: %v", err)
 			}
 
-			if len(restored.stopIDs) != len(original.stopIDs) {
-				t.Errorf("stops = %d, want %d", len(restored.stopIDs), len(original.stopIDs))
-			}
-
-			if len(restored.tripInfos) != len(original.tripInfos) {
-				t.Errorf("trips = %d, want %d", len(restored.tripInfos), len(original.tripInfos))
-			}
-
-			if len(restored.focusTrips) != len(original.focusTrips) {
-				t.Errorf("focus trips = %d, want %d", len(restored.focusTrips), len(original.focusTrips))
-			}
-
-			for stopNumber, stopID := range original.stopIDs {
-				if restored.stopIDs[stopNumber] != stopID {
-					t.Errorf("stop %s = %q, want %q", stopNumber, restored.stopIDs[stopNumber], stopID)
-				}
-			}
-
-			for stopID, departures := range original.departures {
-				restoredDepartures := restored.departures[stopID]
-				if len(restoredDepartures) != len(departures) {
-					t.Errorf(
-						"stop %s departures = %d, want %d",
-						stopID,
-						len(restoredDepartures),
-						len(departures),
-					)
-
-					continue
-				}
-
-				for i, departure := range departures {
-					if restoredDepartures[i] != departure {
-						t.Errorf(
-							"stop %s departure %d = %+v, want %+v",
-							stopID,
-							i,
-							restoredDepartures[i],
-							departure,
-						)
-					}
-				}
-			}
-
+			assertSameTimetable(t, original, restored)
 			assertSameDepartures(t, original, restored)
 			assertSameMapTrips(t, original, restored)
 		})
+	}
+}
+
+// assertSameTimetable compares the decoded cache's raw tables against
+// the original timetable: section counts, the stopID map, and every
+// stop's departure rows.
+func assertSameTimetable(t *testing.T, original, restored *Timetable) {
+	t.Helper()
+
+	if len(restored.stopIDs) != len(original.stopIDs) {
+		t.Errorf("stops = %d, want %d", len(restored.stopIDs), len(original.stopIDs))
+	}
+
+	if len(restored.tripInfos) != len(original.tripInfos) {
+		t.Errorf("trips = %d, want %d", len(restored.tripInfos), len(original.tripInfos))
+	}
+
+	if len(restored.focusTrips) != len(original.focusTrips) {
+		t.Errorf("focus trips = %d, want %d", len(restored.focusTrips), len(original.focusTrips))
+	}
+
+	for stopNumber, stopID := range original.stopIDs {
+		if restored.stopIDs[stopNumber] != stopID {
+			t.Errorf("stop %s = %q, want %q", stopNumber, restored.stopIDs[stopNumber], stopID)
+		}
+	}
+
+	for stopID, departures := range original.departures {
+		restoredDepartures := restored.departures[stopID]
+		if len(restoredDepartures) != len(departures) {
+			t.Errorf(
+				"stop %s departures = %d, want %d",
+				stopID,
+				len(restoredDepartures),
+				len(departures),
+			)
+
+			continue
+		}
+
+		for i, departure := range departures {
+			if restoredDepartures[i] != departure {
+				t.Errorf(
+					"stop %s departure %d = %+v, want %+v",
+					stopID,
+					i,
+					restoredDepartures[i],
+					departure,
+				)
+			}
+		}
 	}
 }
 
@@ -169,7 +188,7 @@ func assertSameDepartures(t *testing.T, original, restored *Timetable) {
 
 	now := time.Date(2026, 3, 2, 7, 45, 0, 0, testLocation(t))
 
-	for _, stopNumber := range []string{"000001", "000002"} {
+	for _, stopNumber := range []StopNumber{"000001", "000002"} {
 		originalDepartures, err := original.GetDepartures(stopNumber, now, 5)
 		if err != nil {
 			// Stop may legitimately have no departures in this tiny
@@ -264,7 +283,7 @@ func assertSameMapTrips(t *testing.T, original, restored *Timetable) {
 }
 
 func TestCacheInvalidation(t *testing.T) {
-	focus := []string{"000001"}
+	focus := []StopNumber{"000001"}
 	original := testTimetable(t, focus)
 
 	path := filepath.Join(t.TempDir(), "timetable.cache")
@@ -276,17 +295,21 @@ func TestCacheInvalidation(t *testing.T) {
 	tests := []struct {
 		name    string
 		sum     [32]byte
-		focus   []string
+		focus   []StopNumber
 		wantErr bool
 	}{
 		{name: "matching", sum: [32]byte{9}, focus: focus, wantErr: false},
 		{name: "dataset changed", sum: [32]byte{8}, focus: focus, wantErr: true},
-		{name: "focus changed", sum: [32]byte{9}, focus: []string{"000002"}, wantErr: true},
+		{name: "focus changed", sum: [32]byte{9}, focus: []StopNumber{"000002"}, wantErr: true},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := loadTimetableCache(path, test.sum, testLocation(t), test.focus)
+			_, err := loadTimetableCache(path, cacheDecodeContext{
+				gtfsSum:          test.sum,
+				location:         testLocation(t),
+				focusStopNumbers: test.focus,
+			})
 			if (err != nil) != test.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, test.wantErr)
 			}
@@ -295,11 +318,14 @@ func TestCacheInvalidation(t *testing.T) {
 }
 
 func TestCacheTruncated(t *testing.T) {
-	focus := []string{"000001"}
+	focus := []StopNumber{"000001"}
 	original := testTimetable(t, focus)
 
 	var buf bytes.Buffer
-	if err := original.writeCacheBuffer(&buf, [32]byte{9}, focus); err != nil {
+	if err := original.writeCacheBuffer(&buf, cacheEncodeContext{
+		gtfsSum:          [32]byte{9},
+		focusStopNumbers: focus,
+	}); err != nil {
 		t.Fatalf("encode: %v", err)
 	}
 
@@ -308,11 +334,15 @@ func TestCacheTruncated(t *testing.T) {
 	data := buf.Bytes()
 
 	for _, cut := range []int{5, 50, len(data) / 2, len(data) - 3} {
-		if err := os.WriteFile(path, data[:cut], 0o644); err != nil {
+		if err := os.WriteFile(path, data[:cut], 0o600); err != nil {
 			t.Fatalf("write truncated cache: %v", err)
 		}
 
-		if _, err := loadTimetableCache(path, [32]byte{9}, testLocation(t), focus); err == nil {
+		if _, err := loadTimetableCache(path, cacheDecodeContext{
+			gtfsSum:          [32]byte{9},
+			location:         testLocation(t),
+			focusStopNumbers: focus,
+		}); err == nil {
 			t.Errorf("truncated cache at %d bytes decoded without error", cut)
 		}
 	}
@@ -321,7 +351,7 @@ func TestCacheTruncated(t *testing.T) {
 func TestOpenTimetableMissAndHit(t *testing.T) {
 	zipPath := filepath.Join("testdata", "gtfs.zip")
 	cachePath := filepath.Join(t.TempDir(), "timetable.cache")
-	focus := []string{"000001"}
+	focus := []StopNumber{"000001"}
 
 	now := time.Date(2026, 3, 2, 7, 45, 0, 0, testLocation(t))
 

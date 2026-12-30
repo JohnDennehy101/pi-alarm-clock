@@ -3,6 +3,7 @@ package bus
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,27 +16,34 @@ const (
 	realtimeMaxResponseBytes = 20 << 20
 )
 
+// RealtimeConfig is the connection configuration for a RealtimeClient.
+type RealtimeConfig struct {
+	URL    string
+	APIKey string
+}
+
 type RealtimeClient struct {
 	url    string
 	apiKey string
 	client *http.Client
 }
 
-func NewRealtimeClient(url string, apiKey string) *RealtimeClient {
+func NewRealtimeClient(cfg RealtimeConfig) *RealtimeClient {
+	url := cfg.URL
 	if url == "" {
 		url = DefaultRealtimeURL
 	}
 
 	return &RealtimeClient{
 		url:    url,
-		apiKey: apiKey,
+		apiKey: cfg.APIKey,
 		client: &http.Client{Timeout: 15 * time.Second},
 	}
 }
 
 type RealtimeUpdate struct {
-	TripID string
-	StopID string
+	TripID TripID
+	StopID StopID
 	Time   time.Time
 }
 
@@ -51,7 +59,7 @@ func (c *RealtimeClient) Fetch(ctx context.Context) ([]RealtimeUpdate, error) {
 	if err != nil {
 		return nil, fmt.Errorf("download realtime feed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("realtime feed returned status %s", resp.Status)
@@ -82,9 +90,9 @@ func (c *RealtimeClient) Fetch(ctx context.Context) ([]RealtimeUpdate, error) {
 func parseRealtimeFeed(data []byte) ([]RealtimeUpdate, error) {
 	var updates []RealtimeUpdate
 
-	err := walkProto(data, func(field int, value []byte, _ uint64) error {
-		if field == 2 {
-			return parseRealtimeEntity(value, &updates)
+	err := walkProto(data, func(field protoField) error {
+		if field.number == 2 {
+			return parseRealtimeEntity(field.value, &updates)
 		}
 
 		return nil
@@ -97,9 +105,9 @@ func parseRealtimeFeed(data []byte) ([]RealtimeUpdate, error) {
 }
 
 func parseRealtimeEntity(data []byte, updates *[]RealtimeUpdate) error {
-	return walkProto(data, func(field int, value []byte, _ uint64) error {
-		if field == 3 {
-			return parseRealtimeTripUpdate(value, updates)
+	return walkProto(data, func(field protoField) error {
+		if field.number == 3 {
+			return parseRealtimeTripUpdate(field.value, updates)
 		}
 
 		return nil
@@ -107,36 +115,15 @@ func parseRealtimeEntity(data []byte, updates *[]RealtimeUpdate) error {
 }
 
 func parseRealtimeTripUpdate(data []byte, updates *[]RealtimeUpdate) error {
-	tripID := ""
+	var tripID TripID
 
-	return walkProto(data, func(field int, value []byte, _ uint64) error {
-		switch field {
+	return walkProto(data, func(field protoField) error {
+		switch field.number {
 		case 1:
-			return walkProto(value, func(field int, value []byte, _ uint64) error {
-				if field == 1 {
-					tripID = string(value)
-				}
-
-				return nil
-			})
+			return parseRealtimeTripDescriptor(field.value, &tripID)
 
 		case 2:
-			stopID, at, skipped, err := parseRealtimeStopTimeUpdate(value)
-			if err != nil {
-				return err
-			}
-
-			if skipped || tripID == "" || stopID == "" || at.IsZero() {
-				return nil
-			}
-
-			*updates = append(*updates, RealtimeUpdate{
-				TripID: tripID,
-				StopID: stopID,
-				Time:   at,
-			})
-
-			return nil
+			return appendRealtimeStopTimeUpdate(field.value, tripID, updates)
 
 		default:
 			return nil
@@ -144,69 +131,158 @@ func parseRealtimeTripUpdate(data []byte, updates *[]RealtimeUpdate) error {
 	})
 }
 
-func parseRealtimeStopTimeUpdate(data []byte) (string, time.Time, bool, error) {
-	var (
-		stopID    string
-		arrival   int64
-		departure int64
-		skipped   bool
-	)
-
-	err := walkProto(data, func(field int, value []byte, varint uint64) error {
-		switch field {
-		case 2:
-			at, err := parseRealtimeStopTimeEvent(value)
-			if err != nil {
-				return err
-			}
-
-			arrival = at
-
-		case 3:
-			at, err := parseRealtimeStopTimeEvent(value)
-			if err != nil {
-				return err
-			}
-
-			departure = at
-
-		case 4:
-			stopID = string(value)
-
-		case 5:
-			// ScheduleRelationship SKIPPED (1).
-			if varint == 1 {
-				skipped = true
-			}
+// parseRealtimeTripDescriptor walks a TripDescriptor message,
+// overwriting tripID only when the message carries a trip_id — a
+// descriptor without one leaves any earlier value intact.
+func parseRealtimeTripDescriptor(data []byte, tripID *TripID) error {
+	return walkProto(data, func(field protoField) error {
+		if field.number == 1 {
+			*tripID = TripID(field.value)
 		}
 
 		return nil
 	})
+}
+
+// appendRealtimeStopTimeUpdate parses one StopTimeUpdate and appends
+// it to updates when it carries a usable time for the trip. The trip
+// ID is read as it stands when this field is processed, since
+// protobuf fields may arrive in any order.
+func appendRealtimeStopTimeUpdate(
+	data []byte,
+	tripID TripID,
+	updates *[]RealtimeUpdate,
+) error {
+	update, err := parseRealtimeStopTimeUpdate(data)
 	if err != nil {
-		return "", time.Time{}, false, err
+		return err
 	}
 
-	if skipped {
-		return "", time.Time{}, true, nil
+	if unusableStopTimeUpdate(update, tripID) {
+		return nil
 	}
 
-	at := departure
+	*updates = append(*updates, RealtimeUpdate{
+		TripID: tripID,
+		StopID: update.stopID,
+		Time:   update.at,
+	})
+
+	return nil
+}
+
+// unusableStopTimeUpdate reports whether a parsed StopTimeUpdate
+// carries nothing worth recording: a SKIPPED schedule relationship,
+// or a missing trip ID, stop ID, or event time.
+func unusableStopTimeUpdate(update parsedStopTimeUpdate, tripID TripID) bool {
+	return update.skipped || tripID == "" || update.stopID == "" || update.at.IsZero()
+}
+
+// parsedStopTimeUpdate is a parsed StopTimeUpdate: the stop, the resolved
+// event time, and whether the schedule relationship is SKIPPED.
+type parsedStopTimeUpdate struct {
+	stopID  StopID
+	at      time.Time
+	skipped bool
+}
+
+// stopTimeUpdateFields is the raw parse state of a StopTimeUpdate
+// message before the event time is resolved.
+type stopTimeUpdateFields struct {
+	stopID    StopID
+	arrival   int64
+	departure int64
+	skipped   bool
+}
+
+func parseRealtimeStopTimeUpdate(data []byte) (parsedStopTimeUpdate, error) {
+	fields, err := parseStopTimeUpdateFields(data)
+	if err != nil {
+		return parsedStopTimeUpdate{}, err
+	}
+
+	return fields.resolve(), nil
+}
+
+// parseStopTimeUpdateFields walks a StopTimeUpdate message,
+// collecting the stop ID, arrival and departure event times, and
+// the schedule relationship.
+func parseStopTimeUpdateFields(data []byte) (stopTimeUpdateFields, error) {
+	var fields stopTimeUpdateFields
+
+	if err := walkProto(data, fields.visit); err != nil {
+		return stopTimeUpdateFields{}, err
+	}
+
+	return fields, nil
+}
+
+// visit handles one field of a StopTimeUpdate message.
+func (f *stopTimeUpdateFields) visit(field protoField) error {
+	switch field.number {
+	case 2, 3:
+		return f.visitEventTime(field.number, field.value)
+
+	case 4:
+		f.stopID = StopID(field.value)
+
+	case 5:
+		f.visitScheduleRelationship(field.varint)
+	}
+
+	return nil
+}
+
+// visitEventTime parses an arrival (field 2) or departure (field 3)
+// event time.
+func (f *stopTimeUpdateFields) visitEventTime(field int, value []byte) error {
+	at, err := parseRealtimeStopTimeEvent(value)
+	if err != nil {
+		return err
+	}
+
+	if field == 2 {
+		f.arrival = at
+	} else {
+		f.departure = at
+	}
+
+	return nil
+}
+
+// visitScheduleRelationship records a SKIPPED (1) relationship.
+func (f *stopTimeUpdateFields) visitScheduleRelationship(varint uint64) {
+	if varint == 1 {
+		f.skipped = true
+	}
+}
+
+// resolve turns the raw fields into a parsedStopTimeUpdate: SKIPPED wins,
+// then the departure time, then the arrival time; no time at all
+// means an empty update.
+func (f stopTimeUpdateFields) resolve() parsedStopTimeUpdate {
+	if f.skipped {
+		return parsedStopTimeUpdate{skipped: true}
+	}
+
+	at := f.departure
 	if at == 0 {
-		at = arrival
-	}
-	if at == 0 {
-		return "", time.Time{}, false, nil
+		at = f.arrival
 	}
 
-	return stopID, time.Unix(at, 0), false, nil
+	if at == 0 {
+		return parsedStopTimeUpdate{}
+	}
+
+	return parsedStopTimeUpdate{stopID: f.stopID, at: time.Unix(at, 0)}
 }
 
 func parseRealtimeStopTimeEvent(data []byte) (int64, error) {
 	at := int64(0)
 
-	err := walkProto(data, func(field int, _ []byte, varint uint64) error {
-		if field == 2 {
-			at = int64(varint)
+	err := walkProto(data, func(field protoField) error {
+		if field.number == 2 {
+			at = int64(field.varint) // #nosec G115 -- GTFS-realtime timestamp in seconds since epoch, far below the int64 max
 		}
 
 		return nil
@@ -218,72 +294,123 @@ func parseRealtimeStopTimeEvent(data []byte) (int64, error) {
 	return at, nil
 }
 
-func walkProto(
-	data []byte,
-	visit func(field int, value []byte, varint uint64) error,
-) error {
+// protoField is one decoded protobuf field: its number, the raw
+// bytes for length-delimited and fixed-width fields, and the decoded
+// value for varint fields.
+type protoField struct {
+	number int
+	value  []byte
+	varint uint64
+}
+
+// protoVisitor handles one decoded protobuf field.
+type protoVisitor func(field protoField) error
+
+// protoWalker decodes protobuf wire format, invoking the visitor for
+// each field.
+type protoWalker struct {
+	visit protoVisitor
+}
+
+func walkProto(data []byte, visit protoVisitor) error {
+	return protoWalker{visit: visit}.walk(data)
+}
+
+// walk consumes fields until data is exhausted.
+func (w protoWalker) walk(data []byte) error {
 	for len(data) > 0 {
 		tag, n := binary.Uvarint(data)
 		if n <= 0 {
-			return fmt.Errorf("invalid protobuf tag")
+			return errors.New("invalid protobuf tag")
 		}
 		data = data[n:]
 
-		switch wire := tag & 7; wire {
-		case 0:
-			varint, n := binary.Uvarint(data)
-			if n <= 0 {
-				return fmt.Errorf("invalid protobuf varint")
-			}
-			data = data[n:]
-
-			if err := visit(int(tag>>3), nil, varint); err != nil {
-				return err
-			}
-
-		case 1:
-			if len(data) < 8 {
-				return fmt.Errorf("truncated protobuf 64-bit field")
-			}
-
-			if err := visit(int(tag>>3), data[:8], 0); err != nil {
-				return err
-			}
-
-			data = data[8:]
-
-		case 2:
-			length, n := binary.Uvarint(data)
-			if n <= 0 {
-				return fmt.Errorf("invalid protobuf length")
-			}
-			data = data[n:]
-
-			if uint64(len(data)) < length {
-				return fmt.Errorf("truncated protobuf field")
-			}
-
-			if err := visit(int(tag>>3), data[:length], 0); err != nil {
-				return err
-			}
-
-			data = data[length:]
-
-		case 5:
-			if len(data) < 4 {
-				return fmt.Errorf("truncated protobuf 32-bit field")
-			}
-
-			if err := visit(int(tag>>3), data[:4], 0); err != nil {
-				return err
-			}
-
-			data = data[4:]
-
-		default:
-			return fmt.Errorf("unsupported protobuf wire type %d", wire)
+		rest, err := w.field(data, tag)
+		if err != nil {
+			return err
 		}
+
+		data = rest
 	}
 
 	return nil
+}
+
+// field consumes one field of the given tag and returns the
+// remaining bytes.
+func (w protoWalker) field(data []byte, tag uint64) ([]byte, error) {
+	switch wire := tag & 7; wire {
+	case 0:
+		return w.varint(data, tag)
+
+	case 1:
+		return w.fixed(data, tag, fixed64Field)
+
+	case 2:
+		return w.lengthDelimited(data, tag)
+
+	case 5:
+		return w.fixed(data, tag, fixed32Field)
+
+	default:
+		return nil, fmt.Errorf("unsupported protobuf wire type %d", wire)
+	}
+}
+
+// fixedField describes a fixed-width wire type: its byte width and
+// the label used in truncation errors.
+type fixedField struct {
+	width int
+	bits  string
+}
+
+var (
+	fixed64Field = fixedField{width: 8, bits: "64-bit"}
+	fixed32Field = fixedField{width: 4, bits: "32-bit"}
+)
+
+// varint consumes a wire-type 0 varint field.
+func (w protoWalker) varint(data []byte, tag uint64) ([]byte, error) {
+	varint, n := binary.Uvarint(data)
+	if n <= 0 {
+		return nil, errors.New("invalid protobuf varint")
+	}
+
+	if err := w.visit(protoField{number: int(tag >> 3), varint: varint}); err != nil {
+		return nil, err
+	}
+
+	return data[n:], nil
+}
+
+// fixed consumes a fixed-width field of the given kind.
+func (w protoWalker) fixed(data []byte, tag uint64, kind fixedField) ([]byte, error) {
+	if len(data) < kind.width {
+		return nil, fmt.Errorf("truncated protobuf %s field", kind.bits)
+	}
+
+	if err := w.visit(protoField{number: int(tag >> 3), value: data[:kind.width]}); err != nil {
+		return nil, err
+	}
+
+	return data[kind.width:], nil
+}
+
+// lengthDelimited consumes a wire-type 2 length-delimited field.
+func (w protoWalker) lengthDelimited(data []byte, tag uint64) ([]byte, error) {
+	length, n := binary.Uvarint(data)
+	if n <= 0 {
+		return nil, errors.New("invalid protobuf length")
+	}
+	data = data[n:]
+
+	if uint64(len(data)) < length {
+		return nil, errors.New("truncated protobuf field")
+	}
+
+	if err := w.visit(protoField{number: int(tag >> 3), value: data[:length]}); err != nil {
+		return nil, err
+	}
+
+	return data[length:], nil
 }

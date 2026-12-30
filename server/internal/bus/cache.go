@@ -10,11 +10,13 @@ import (
 )
 
 func GTFSChecksum(path string) ([32]byte, error) {
+	// #nosec G304 -- path is the GTFS dataset file ensured by the
+	// dataset manager under the configured data dir at startup.
 	file, err := os.Open(path)
 	if err != nil {
 		return [32]byte{}, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	var sum [32]byte
 
@@ -32,16 +34,18 @@ func OpenTimetable(
 	zipPath string,
 	cachePath string,
 	location *time.Location,
-	focusStopNumbers ...string,
+	focusStopNumbers ...StopNumber,
 ) (*Timetable, error) {
 	sum, sumErr := GTFSChecksum(zipPath)
 
 	if sumErr == nil && cachePath != "" {
 		timetable, err := loadTimetableCache(
 			cachePath,
-			sum,
-			location,
-			focusStopNumbers,
+			cacheDecodeContext{
+				gtfsSum:          sum,
+				location:         location,
+				focusStopNumbers: focusStopNumbers,
+			},
 		)
 		if err == nil {
 			return timetable, nil
@@ -63,16 +67,21 @@ func OpenTimetable(
 func (t *Timetable) WriteCache(
 	path string,
 	gtfsSum [32]byte,
-	focusStopNumbers []string,
+	focusStopNumbers []StopNumber,
 ) error {
 	tmpPath := path + ".tmp"
 
+	// #nosec G304 -- path is the configured data dir joined with the
+	// fixed timetable.cache name.
 	file, err := os.Create(tmpPath)
 	if err != nil {
 		return fmt.Errorf("creating timetable cache: %w", err)
 	}
 
-	err = t.writeCache(bufio.NewWriterSize(file, 1<<20), gtfsSum, focusStopNumbers)
+	err = t.writeCache(bufio.NewWriterSize(file, 1<<20), cacheEncodeContext{
+		gtfsSum:          gtfsSum,
+		focusStopNumbers: focusStopNumbers,
+	})
 
 	if flushErr := file.Sync(); flushErr != nil && err == nil {
 		err = flushErr
@@ -99,12 +108,11 @@ func (t *Timetable) WriteCache(
 
 func (t *Timetable) writeCache(
 	w *bufio.Writer,
-	gtfsSum [32]byte,
-	focusStopNumbers []string,
+	params cacheEncodeContext,
 ) error {
 	counter := &writeCounter{w: w}
 
-	err := t.encode(counter, gtfsSum, focusStopNumbers)
+	err := t.encode(counter, params)
 
 	if flushErr := w.Flush(); err == nil {
 		err = flushErr
@@ -115,8 +123,7 @@ func (t *Timetable) writeCache(
 
 func (t *Timetable) writeCacheBuffer(
 	w io.Writer,
-	gtfsSum [32]byte,
-	focusStopNumbers []string,
+	params cacheEncodeContext,
 ) error {
-	return t.writeCache(bufio.NewWriterSize(w, 1<<16), gtfsSum, focusStopNumbers)
+	return t.writeCache(bufio.NewWriterSize(w, 1<<16), params)
 }

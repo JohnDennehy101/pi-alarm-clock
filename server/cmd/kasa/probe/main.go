@@ -15,19 +15,24 @@ import (
 )
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	plugs, err := kasa.Discover(ctx)
 	if err != nil {
 		log.Printf("kasa discovery failed: %v", err)
-		os.Exit(1)
+
+		return 1
 	}
 
 	if len(plugs) == 0 {
 		fmt.Println("no Kasa plugs found")
 
-		return
+		return 0
 	}
 
 	fmt.Printf("%-24s %-24s %-16s %-16s %s\n", "ID", "ALIAS", "MODEL", "IP", "STATE")
@@ -47,4 +52,6 @@ func main() {
 			state,
 		)
 	}
+
+	return 0
 }

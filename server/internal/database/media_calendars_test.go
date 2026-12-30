@@ -13,7 +13,13 @@ import (
 	"time"
 )
 
-func TestMediaAndCalendarsMigrationUp(t *testing.T) {
+// importFixture builds the media-and-calendars import scenario — two
+// images, a calendar config with two entries, and a ledger with one
+// valid and one missing assignment — migrated and seeded. It answers
+// the database, the year, and the import paths.
+func importFixture(t *testing.T) (*sql.DB, int, migrationPaths) {
+	t.Helper()
+
 	dataDir := t.TempDir()
 	imageDir := t.TempDir()
 	year := time.Now().Year()
@@ -46,17 +52,62 @@ entries:
 }`, year, year, year))
 
 	db := openImportTestDB(t, dataDir)
-	defer db.Close()
+	t.Cleanup(func() { _ = db.Close() })
 
 	paths := importTestPaths(dataDir)
 
-	if err := applyMigrations(db, paths); err != nil {
+	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
 	}
+	if err := seedDatabase(context.Background(), db, paths); err != nil {
+		t.Fatalf("seedDatabase: %v", err)
+	}
+
+	return db, year, paths
+}
+
+// mediaItemsByName indexes the queried media rows by name.
+func mediaItemsByName(items []testMediaItem) map[string]testMediaItem {
+	byName := make(map[string]testMediaItem, len(items))
+	for _, item := range items {
+		byName[item.name] = item
+	}
+
+	return byName
+}
+
+// assertImportedMedia checks one imported media row's files on disk:
+// the stored file exists with the row's byte size, and the thumbnail
+// decodes at the library-grid size.
+func assertImportedMedia(t *testing.T, item testMediaItem) {
+	t.Helper()
+
+	source, err := os.Stat(item.filePath)
+	if err != nil {
+		t.Errorf("media %q file path %q missing: %v", item.name, item.filePath, err)
+
+		return
+	}
+
+	if item.byteSize != source.Size() {
+		t.Errorf("media %q byte size = %d, want %d", item.name, item.byteSize, source.Size())
+	}
+
+	width, height := decodeTestImage(t, item.thumb)
+	if width != thumbnailWidth || height != thumbnailHeight {
+		t.Errorf(
+			"media %q thumbnail = %dx%d, want %dx%d",
+			item.name, width, height, thumbnailWidth, thumbnailHeight,
+		)
+	}
+}
+
+func TestMediaAndCalendarsMigrationImportsCalendar(t *testing.T) {
+	db, year, _ := importFixture(t)
 
 	// The imported Advent calendar carries the configured range and the
 	// advent type.
-	calendarID, name, calendarType, start, end := queryCalendar(t, db)
+	_, name, calendarType, start, end := queryCalendar(t, db)
 	if name != "Advent" {
 		t.Errorf("calendar name = %q, want %q", name, "Advent")
 	}
@@ -69,6 +120,10 @@ entries:
 	if want := fmt.Sprintf("%d-12-27", year); end != want {
 		t.Errorf("calendar end = %q, want %q", end, want)
 	}
+}
+
+func TestMediaAndCalendarsMigrationImportsMedia(t *testing.T) {
+	db, _, _ := importFixture(t)
 
 	// Every image file became a media row with a thumbnail on disk.
 	media := queryMediaItems(t, db)
@@ -76,11 +131,7 @@ entries:
 		t.Fatalf("media_items holds %d rows, want 2", len(media))
 	}
 
-	byName := map[string]testMediaItem{}
-	for _, item := range media {
-		byName[item.name] = item
-	}
-
+	byName := mediaItemsByName(media)
 	for _, name := range []string{"aurora.jpg", "three wise men.jpeg"} {
 		item, ok := byName[name]
 		if !ok {
@@ -89,32 +140,19 @@ entries:
 			continue
 		}
 
-		source, err := os.Stat(item.filePath)
-		if err != nil {
-			t.Errorf("media %q file path %q missing: %v", name, item.filePath, err)
-
-			continue
-		}
-
-		if item.byteSize != source.Size() {
-			t.Errorf("media %q byte size = %d, want %d", name, item.byteSize, source.Size())
-		}
-
-		width, height := decodeTestImage(t, item.thumb)
-		if width != thumbnailWidth || height != thumbnailHeight {
-			t.Errorf(
-				"media %q thumbnail = %dx%d, want %dx%d",
-				name, width, height, thumbnailWidth, thumbnailHeight,
-			)
-		}
+		assertImportedMedia(t, item)
 	}
+}
 
-	auroraID := byName["aurora.jpg"].id
-	wiseMenID := byName["three wise men.jpeg"].id
+func TestMediaAndCalendarsMigrationImportsPool(t *testing.T) {
+	db, _, _ := importFixture(t)
+
+	calendarID, _, _, _, _ := queryCalendar(t, db)
+	byName := mediaItemsByName(queryMediaItems(t, db))
 
 	// The pool holds the imported images in sorted filename order.
 	pool := queryPool(t, db, calendarID)
-	wantPool := []string{auroraID, wiseMenID}
+	wantPool := []string{byName["aurora.jpg"].id, byName["three wise men.jpeg"].id}
 	if len(pool) != len(wantPool) {
 		t.Fatalf("pool holds %d rows, want %d", len(pool), len(wantPool))
 	}
@@ -123,6 +161,13 @@ entries:
 			t.Errorf("pool position %d = %q, want %q", i, id, wantPool[i])
 		}
 	}
+}
+
+func TestMediaAndCalendarsMigrationImportsEntries(t *testing.T) {
+	db, year, _ := importFixture(t)
+
+	calendarID, _, _, _, _ := queryCalendar(t, db)
+	wiseMenID := mediaItemsByName(queryMediaItems(t, db))["three wise men.jpeg"].id
 
 	// The YAML entry with a matching image keeps its media link, and the
 	// message-only entry keeps its message with no media link.
@@ -148,6 +193,13 @@ entries:
 			wiseMenID, "Wisemen",
 		)
 	}
+}
+
+func TestMediaAndCalendarsMigrationImportsAssignments(t *testing.T) {
+	db, year, _ := importFixture(t)
+
+	calendarID, _, _, _, _ := queryCalendar(t, db)
+	auroraID := mediaItemsByName(queryMediaItems(t, db))["aurora.jpg"].id
 
 	// The current season's ledger imported with its media link; the
 	// assignment naming a missing file was skipped.
@@ -162,17 +214,24 @@ entries:
 	}
 
 	// Referenced media is protected: the database refuses the delete.
-	if _, err := db.Exec(`DELETE FROM media_items WHERE id = ?`, auroraID); err == nil {
+	if _, err := db.ExecContext(context.Background(), `DELETE FROM media_items WHERE id = ?`, auroraID); err == nil {
 		t.Error("deleting referenced media item succeeded, want foreign key refusal")
 	}
+}
+
+func TestMediaAndCalendarsMigrationRerunIsNoOp(t *testing.T) {
+	db, _, paths := importFixture(t)
 
 	// The import is a no-op once rows exist: a second run leaves the
 	// tables untouched.
-	if err := applyMigrations(db, paths); err != nil {
+	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations (second run): %v", err)
 	}
+	if err := seedDatabase(context.Background(), db, paths); err != nil {
+		t.Fatalf("seedDatabase (second run): %v", err)
+	}
 	var count int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM media_items`).Scan(&count); err != nil {
+	if err := db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM media_items`).Scan(&count); err != nil {
 		t.Fatalf("counting media after re-run: %v", err)
 	}
 	if count != 2 {
@@ -190,7 +249,7 @@ func TestMediaAndCalendarsMigrationDown(t *testing.T) {
 	configPath := calendarConfigPath(dataDir)
 	ledgerPath := filepath.Join(calendarLedgerDir(dataDir), fmt.Sprintf("%d.json", year))
 
-	if err := os.MkdirAll(filepath.Dir(ledgerPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(ledgerPath), 0o750); err != nil {
 		t.Fatalf("creating ledger dir: %v", err)
 	}
 
@@ -198,15 +257,18 @@ func TestMediaAndCalendarsMigrationDown(t *testing.T) {
 	writeCalendarImportFile(t, dataDir, configBefore)
 
 	ledgerBefore := fmt.Sprintf(`{"season": "%d", "assignments": {}}`, year)
-	if err := os.WriteFile(ledgerPath, []byte(ledgerBefore), 0o644); err != nil {
+	if err := os.WriteFile(ledgerPath, []byte(ledgerBefore), 0o600); err != nil {
 		t.Fatalf("writing ledger: %v", err)
 	}
 
 	db := openImportTestDB(t, dataDir)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
-	if err := applyMigrations(db, importTestPaths(dataDir)); err != nil {
+	if err := applyMigrations(db); err != nil {
 		t.Fatalf("applyMigrations: %v", err)
+	}
+	if err := seedDatabase(context.Background(), db, importTestPaths(dataDir)); err != nil {
+		t.Fatalf("seedDatabase: %v", err)
 	}
 
 	m := newMigrator(t, db)
@@ -229,7 +291,7 @@ func TestMediaAndCalendarsMigrationDown(t *testing.T) {
 
 	// The import only reads the YAML and ledger files: both are untouched,
 	// and the source images stay in place.
-	configAfter, err := os.ReadFile(configPath)
+	configAfter, err := os.ReadFile(configPath) // #nosec G304 -- config under the test's temp data dir.
 	if err != nil {
 		t.Fatalf("reading calendar config after down: %v", err)
 	}
@@ -237,7 +299,7 @@ func TestMediaAndCalendarsMigrationDown(t *testing.T) {
 		t.Errorf("calendar config after down = %q, want %q", configAfter, configBefore)
 	}
 
-	ledgerAfter, err := os.ReadFile(ledgerPath)
+	ledgerAfter, err := os.ReadFile(ledgerPath) // #nosec G304 -- ledger under the test's temp data dir.
 	if err != nil {
 		t.Fatalf("reading ledger after down: %v", err)
 	}
@@ -255,7 +317,7 @@ func TestMediaAndCalendarsImportDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("database.New: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// With no calendar files, the import still creates the Advent
 	// calendar with the default December 1-24 range and the advent type.
@@ -276,7 +338,7 @@ func TestMediaAndCalendarsImportDefaults(t *testing.T) {
 	}
 
 	var count int
-	if err := db.DB.QueryRow(`SELECT COUNT(*) FROM media_items`).Scan(&count); err != nil {
+	if err := db.DB.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM media_items`).Scan(&count); err != nil {
 		t.Fatalf("counting media: %v", err)
 	}
 	if count != 0 {
@@ -315,14 +377,14 @@ func openImportTestDB(t *testing.T, dataDir string) *sql.DB {
 func writeCalendarImportFile(t *testing.T, dataDir, content string) {
 	t.Helper()
 
-	if err := os.MkdirAll(filepath.Join(dataDir, "calendar"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dataDir, "calendar"), 0o750); err != nil {
 		t.Fatalf("creating calendar dir: %v", err)
 	}
 
 	if err := os.WriteFile(
 		calendarConfigPath(dataDir),
 		[]byte(content),
-		0o644,
+		0o600,
 	); err != nil {
 		t.Fatalf("writing calendar config: %v", err)
 	}
@@ -331,12 +393,12 @@ func writeCalendarImportFile(t *testing.T, dataDir, content string) {
 func writeLedgerImportFile(t *testing.T, dataDir string, year int, content string) {
 	t.Helper()
 
-	if err := os.MkdirAll(calendarLedgerDir(dataDir), 0o755); err != nil {
+	if err := os.MkdirAll(calendarLedgerDir(dataDir), 0o750); err != nil {
 		t.Fatalf("creating ledger dir: %v", err)
 	}
 
 	path := filepath.Join(calendarLedgerDir(dataDir), fmt.Sprintf("%d.json", year))
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatalf("writing ledger: %v", err)
 	}
 }
@@ -346,17 +408,17 @@ func writeTestJPEG(t *testing.T, path string, width, height int) {
 	t.Helper()
 
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
-	for y := 0; y < height; y++ {
-		for x := 0; x < width; x++ {
+	for y := range height {
+		for x := range width {
 			img.Set(x, y, color.RGBA{R: uint8(x % 256), G: uint8(y % 256), B: 128, A: 255})
 		}
 	}
 
-	file, err := os.Create(path)
+	file, err := os.Create(path) // #nosec G304 -- creates an image fixture under t.TempDir().
 	if err != nil {
 		t.Fatalf("creating %s: %v", path, err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	if err := jpeg.Encode(file, img, &jpeg.Options{Quality: 90}); err != nil {
 		t.Fatalf("encoding %s: %v", path, err)
@@ -366,11 +428,11 @@ func writeTestJPEG(t *testing.T, path string, width, height int) {
 func decodeTestImage(t *testing.T, path string) (int, int) {
 	t.Helper()
 
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- opens an image fixture under t.TempDir().
 	if err != nil {
 		t.Fatalf("opening %s: %v", path, err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	img, _, err := image.Decode(file)
 	if err != nil {
@@ -383,7 +445,7 @@ func decodeTestImage(t *testing.T, path string) (int, int) {
 func queryCalendar(t *testing.T, db *sql.DB) (id, name, calendarType, start, end string) {
 	t.Helper()
 
-	err := db.QueryRow(
+	err := db.QueryRowContext(context.Background(),
 		`SELECT id, name, type, start_date, end_date FROM calendars`,
 	).Scan(&id, &name, &calendarType, &start, &end)
 	if err != nil {
@@ -396,13 +458,13 @@ func queryCalendar(t *testing.T, db *sql.DB) (id, name, calendarType, start, end
 func queryMediaItems(t *testing.T, db *sql.DB) []testMediaItem {
 	t.Helper()
 
-	rows, err := db.Query(
+	rows, err := db.QueryContext(context.Background(),
 		`SELECT id, name, file_path, thumb_path, byte_size FROM media_items ORDER BY name`,
 	)
 	if err != nil {
 		t.Fatalf("querying media items: %v", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []testMediaItem
 	for rows.Next() {
@@ -429,14 +491,14 @@ func queryMediaItems(t *testing.T, db *sql.DB) []testMediaItem {
 func queryPool(t *testing.T, db *sql.DB, calendarID string) []string {
 	t.Helper()
 
-	rows, err := db.Query(
+	rows, err := db.QueryContext(context.Background(),
 		`SELECT media_id FROM calendar_pool WHERE calendar_id = ? ORDER BY position`,
 		calendarID,
 	)
 	if err != nil {
 		t.Fatalf("querying pool: %v", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var ids []string
 	for rows.Next() {
@@ -457,7 +519,7 @@ func queryPool(t *testing.T, db *sql.DB, calendarID string) []string {
 func queryEntries(t *testing.T, db *sql.DB, calendarID string) ([]string, []sql.NullString, []string) {
 	t.Helper()
 
-	rows, err := db.Query(
+	rows, err := db.QueryContext(context.Background(),
 		`SELECT date, media_id, message FROM calendar_entries
 		  WHERE calendar_id = ? ORDER BY date`,
 		calendarID,
@@ -465,7 +527,7 @@ func queryEntries(t *testing.T, db *sql.DB, calendarID string) ([]string, []sql.
 	if err != nil {
 		t.Fatalf("querying entries: %v", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var dates []string
 	var media []sql.NullString
@@ -495,7 +557,7 @@ func queryEntries(t *testing.T, db *sql.DB, calendarID string) ([]string, []sql.
 func queryAssignments(t *testing.T, db *sql.DB, calendarID string) ([]string, []string) {
 	t.Helper()
 
-	rows, err := db.Query(
+	rows, err := db.QueryContext(context.Background(),
 		`SELECT date, media_id FROM calendar_assignments
 		  WHERE calendar_id = ? ORDER BY date`,
 		calendarID,
@@ -503,7 +565,7 @@ func queryAssignments(t *testing.T, db *sql.DB, calendarID string) ([]string, []
 	if err != nil {
 		t.Fatalf("querying assignments: %v", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var dates []string
 	var media []string

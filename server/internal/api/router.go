@@ -3,16 +3,15 @@ package api
 import (
 	"net/http"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/auth"
 )
 
 type API struct {
-	services *app.Services
+	services *Services
 	devices  *auth.Store
 }
 
-func NewRouter(services *app.Services, devices *auth.Store, pairing *PairingHandler) http.Handler {
+func NewRouter(services *Services, devices *auth.Store, pairing *PairingHandler) http.Handler {
 	a := &API{
 		services: services,
 		devices:  devices,
@@ -134,7 +133,5 @@ func (a *API) registerAlarmRoutes(mux *http.ServeMux) {
 }
 
 func (a *API) health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{
-		"status": "ok",
-	})
+	writeJSON(w, http.StatusOK, healthResponse{Status: "ok"})
 }

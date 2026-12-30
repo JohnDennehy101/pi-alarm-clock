@@ -3,6 +3,7 @@ package chromecast
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -42,17 +43,17 @@ func DiscoverDevices(ctx context.Context) ([]Device, error) {
 		return nil, fmt.Errorf("discovering Chromecast devices: %w", err)
 	}
 
+	return collectDevices(entries)
+}
+
+// collectDevices drains the discovered mDNS entries into the sorted
+// device list, deduplicating by ID and skipping incomplete entries.
+func collectDevices(entries <-chan dns.CastEntry) ([]Device, error) {
 	devicesByID := make(map[string]Device)
 
 	for entry := range entries {
-		device := Device{
-			ID:   entry.GetUUID(),
-			Name: entry.GetName(),
-			IP:   entry.GetAddr(),
-			Port: entry.GetPort(),
-		}
-
-		if device.ID == "" || device.IP == "" || device.Port == 0 {
+		device := deviceFromEntry(entry)
+		if !usableDevice(device) {
 			continue
 		}
 
@@ -65,9 +66,32 @@ func DiscoverDevices(ctx context.Context) ([]Device, error) {
 	}
 
 	if len(devices) == 0 {
-		return nil, fmt.Errorf("no Chromecast devices found")
+		return nil, errors.New("no Chromecast devices found")
 	}
 
+	sortDevices(devices)
+
+	return devices, nil
+}
+
+// deviceFromEntry maps one mDNS entry to a Device.
+func deviceFromEntry(entry dns.CastEntry) Device {
+	return Device{
+		ID:   entry.GetUUID(),
+		Name: entry.GetName(),
+		IP:   entry.GetAddr(),
+		Port: entry.GetPort(),
+	}
+}
+
+// usableDevice reports whether a discovered device carries everything
+// a connection needs: an ID, an address, and a port.
+func usableDevice(device Device) bool {
+	return device.ID != "" && device.IP != "" && device.Port != 0
+}
+
+// sortDevices orders devices by lower-case name, breaking ties by ID.
+func sortDevices(devices []Device) {
 	sort.Slice(devices, func(i, j int) bool {
 		nameI := strings.ToLower(devices[i].Name)
 		nameJ := strings.ToLower(devices[j].Name)
@@ -78,8 +102,6 @@ func DiscoverDevices(ctx context.Context) ([]Device, error) {
 
 		return nameI < nameJ
 	})
-
-	return devices, nil
 }
 
 func FindDevice(devices []Device, deviceID string) (Device, error) {
@@ -89,7 +111,7 @@ func FindDevice(devices []Device, deviceID string) (Device, error) {
 		}
 	}
 
-	return Device{}, fmt.Errorf("Chromecast device %q not found", deviceID)
+	return Device{}, fmt.Errorf("chromecast device %q not found", deviceID)
 }
 
 type Client struct {
@@ -192,7 +214,7 @@ func Connect(ctx context.Context, device Device) (*Client, error) {
 	app.AddMessageFunc(newReceiverEventWatcher())
 
 	if err := app.Start(device.IP, device.Port); err != nil {
-		app.Close(false)
+		_ = app.Close(false)
 		return nil, fmt.Errorf("connecting to Chromecast %q: %w", device.Name, err)
 	}
 
@@ -212,34 +234,33 @@ const boardFramePlaybackDuration = time.Minute
 // item reports PLAYING, so the receiver holds the frame for the whole
 // display window. Board frames are PNGs rendered by the board service.
 func (c *Client) LoadImage(ctx context.Context, uri string) error {
-	if uri == "" {
-		return fmt.Errorf("image URI cannot be empty")
-	}
-
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-
-	if err := c.app.QueueLoadURL(uri, "image/png", boardFramePlaybackDuration); err != nil {
-		return fmt.Errorf("loading image on Chromecast: %w", err)
-	}
-
-	return nil
+	return c.loadMedia(ctx, uri, "image", func() error {
+		return c.app.QueueLoadURL(uri, "image/png", boardFramePlaybackDuration)
+	})
 }
 
 // LoadVideo plays a silent mp4 clip through the Default Media Receiver,
 // mirroring LoadVideo duration handling in the board cast loop.
 func (c *Client) LoadVideo(ctx context.Context, uri string) error {
+	return c.loadMedia(ctx, uri, "video", func() error {
+		return c.app.Load(uri, 0, "video/mp4", false, true, false)
+	})
+}
+
+// loadMedia runs one media load behind the shared guards: the URI must
+// be non-empty, the context must not be cancelled, and a load failure
+// wraps with the media kind's message.
+func (c *Client) loadMedia(ctx context.Context, uri, kind string, load func() error) error {
 	if uri == "" {
-		return fmt.Errorf("video URI cannot be empty")
+		return fmt.Errorf("%s URI cannot be empty", kind)
 	}
 
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 
-	if err := c.app.Load(uri, 0, "video/mp4", false, true, false); err != nil {
-		return fmt.Errorf("loading video on Chromecast: %w", err)
+	if err := load(); err != nil {
+		return fmt.Errorf("loading %s on Chromecast: %w", kind, err)
 	}
 
 	return nil

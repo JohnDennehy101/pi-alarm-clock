@@ -57,15 +57,19 @@ func (h *PairingHandler) Pair(w http.ResponseWriter, r *http.Request) {
 
 	device, token, err := h.store.Pair(request.DeviceName)
 	if err != nil {
+		// #nosec G706 -- ip is a parsed net.IP (dotted-quad via String)
+		// and err is a store persist failure (marshal/IO error text).
 		log.Printf("pairing for %s failed: %v", ip, err)
 		writeError(w, http.StatusInternalServerError, "pairing failed")
 		return
 	}
 
+	// #nosec G706 -- DeviceName is logged with %q, which escapes
+	// newlines and control characters.
 	log.Printf("device %q paired as %s from %s", request.DeviceName, device.ID, ip)
-	writeJSON(w, http.StatusCreated, map[string]string{
-		"deviceId": device.ID,
-		"token":    token,
+	writeJSON(w, http.StatusCreated, pairDeviceResponse{
+		DeviceID: device.ID,
+		Token:    token,
 	})
 }
 
@@ -98,7 +102,10 @@ func (h *PairingHandler) verifyWithLockout(w http.ResponseWriter, ip net.IP, req
 		return true
 	}
 
-	log.Printf("pairing denied for %s (%s)", ip, request.DeviceName)
+	// #nosec G706 -- DeviceName is logged with %q (escaped); ip passed
+	// the isLocalIP check, so it is a parsed net.IP whose String is
+	// dotted-quad only.
+	log.Printf("pairing denied for %s (%q)", ip, request.DeviceName)
 
 	if h.recordFailure(ip) {
 		writeLocked(w, pairLockout)

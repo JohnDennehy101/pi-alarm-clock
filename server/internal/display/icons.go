@@ -56,44 +56,69 @@ func isNightHour(hour int) bool {
 	return hour >= 20 || hour < 6
 }
 
-func drawWeatherIcon(
-	dc *gg.Context,
-	code int,
-	cx float64,
-	cy float64,
-	size float64,
-	night bool,
-) {
-	switch kindForCode(code) {
-	case kindClear:
+// iconSpot is a weather icon's geometry: centre point and size.
+type iconSpot struct {
+	cx, cy, size float64
+}
+
+// iconPart is one drawing step of a weather icon: which primitive to
+// draw, where relative to the icon centre (in size units), and at what
+// size multiplier.
+type iconPart struct {
+	draw  func(dc *gg.Context, cx, cy, size float64)
+	dx    float64
+	dy    float64
+	scale float64
+}
+
+// iconParts lists the drawing steps per weather kind; kindClear is
+// handled separately because it depends on night.
+var iconParts = map[weatherKind][]iconPart{
+	kindPartly: {
+		{draw: drawSun, dx: 0.16, dy: -0.16, scale: 0.5},
+		{draw: drawCloud, dx: -0.08, dy: 0.10, scale: 1},
+	},
+	kindCloudy: {
+		{draw: drawCloud, scale: 1},
+	},
+	kindFog: {
+		{draw: drawCloud, dy: -0.16, scale: 0.8},
+		{draw: drawFogLines, dy: 0.22, scale: 1},
+	},
+	kindRain: {
+		{draw: drawCloud, dy: -0.16, scale: 0.85},
+		{draw: drawRainDrops, dy: 0.24, scale: 1},
+	},
+	kindSnow: {
+		{draw: drawCloud, dy: -0.16, scale: 0.85},
+		{draw: drawSnowFlakes, dy: 0.24, scale: 1},
+	},
+	kindThunder: {
+		{draw: drawCloud, dy: -0.20, scale: 0.85},
+		{draw: drawBolt, dy: 0.16, scale: 1},
+	},
+}
+
+func drawWeatherIcon(dc *gg.Context, code int, spot iconSpot, night bool) {
+	kind := kindForCode(code)
+
+	if kind == kindClear {
 		if night {
-			drawMoon(dc, cx, cy, size)
+			drawMoon(dc, spot.cx, spot.cy, spot.size)
 		} else {
-			drawSun(dc, cx, cy, size)
+			drawSun(dc, spot.cx, spot.cy, spot.size)
 		}
 
-	case kindPartly:
-		drawSun(dc, cx+size*0.16, cy-size*0.16, size*0.5)
-		drawCloud(dc, cx-size*0.08, cy+size*0.10, size)
+		return
+	}
 
-	case kindCloudy:
-		drawCloud(dc, cx, cy, size)
-
-	case kindFog:
-		drawCloud(dc, cx, cy-size*0.16, size*0.8)
-		drawFogLines(dc, cx, cy+size*0.22, size)
-
-	case kindRain:
-		drawCloud(dc, cx, cy-size*0.16, size*0.85)
-		drawRainDrops(dc, cx, cy+size*0.24, size)
-
-	case kindSnow:
-		drawCloud(dc, cx, cy-size*0.16, size*0.85)
-		drawSnowFlakes(dc, cx, cy+size*0.24, size)
-
-	case kindThunder:
-		drawCloud(dc, cx, cy-size*0.20, size*0.85)
-		drawBolt(dc, cx, cy+size*0.16, size)
+	for _, part := range iconParts[kind] {
+		part.draw(
+			dc,
+			spot.cx+part.dx*spot.size,
+			spot.cy+part.dy*spot.size,
+			spot.size*part.scale,
+		)
 	}
 }
 
@@ -102,7 +127,7 @@ func drawSun(dc *gg.Context, cx, cy, size float64) {
 
 	radius := size * 0.2
 
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		angle := float64(i) * (2 * math.Pi / 8)
 		x1 := cx + 0.34*size*math.Cos(angle)
 		y1 := cy + 0.34*size*math.Sin(angle)
@@ -184,7 +209,7 @@ func drawSnowFlakes(dc *gg.Context, cx, cy, size float64) {
 		fy := cy + centre[1]*size
 		radius := size * 0.075
 
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			angle := float64(i) * (math.Pi / 3)
 			x1 := fx - radius*math.Cos(angle)
 			y1 := fy - radius*math.Sin(angle)

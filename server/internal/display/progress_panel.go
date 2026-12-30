@@ -55,7 +55,7 @@ func (r *BoardRenderer) drawBusProgress(
 
 	dc.SetFontFace(r.face(40))
 	dc.SetColor(color.RGBA{R: 154, G: 164, B: 178, A: 255})
-	dc.DrawString(fmt.Sprintf("to %s", progress.Destination), 250, 390)
+	dc.DrawString("to "+progress.Destination, 250, 390)
 
 	r.drawProgressTrack(dc, progress, markerColor)
 
@@ -97,26 +97,7 @@ func (r *BoardRenderer) drawProgressTrack(
 	dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
 	dc.DrawStringAnchored("route start", x1, progressTrackY+26, 0, 0.5)
 
-	dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
-	dc.SetLineWidth(3)
-	dc.DrawRectangle(x2-9, progressTrackY-9, 18, 18)
-	dc.Stroke()
-
-	dc.SetColor(color.RGBA{R: 20, G: 23, B: 30, A: 235})
-	dc.DrawRoundedRectangle(x2-70, progressTrackY-58, 140, 34, 8)
-	dc.Fill()
-
-	dc.SetFontFace(r.face(24))
-	dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
-	dc.DrawStringAnchored(
-		fmt.Sprintf("Stop %s", progress.StopNumber),
-		x2,
-		progressTrackY-41,
-		1,
-		0.5,
-	)
-
-	dc.DrawStringAnchored("your stop", x2, progressTrackY+26, 1, 0.5)
+	r.drawProgressStopBadge(dc, x2, progress.StopNumber)
 
 	previousX := x1 + width*previous
 	dc.SetColor(color.RGBA{R: 96, G: 165, B: 250, A: 90})
@@ -144,6 +125,32 @@ func (r *BoardRenderer) drawProgressTrack(
 	dc.Fill()
 }
 
+// drawProgressStopBadge draws the destination marker at the track's end
+// x: the stop square on the line, the "Stop N" chip above it, and the
+// "your stop" caption below.
+func (r *BoardRenderer) drawProgressStopBadge(dc *gg.Context, x float64, stopNumber string) {
+	dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
+	dc.SetLineWidth(3)
+	dc.DrawRectangle(x-9, progressTrackY-9, 18, 18)
+	dc.Stroke()
+
+	dc.SetColor(color.RGBA{R: 20, G: 23, B: 30, A: 235})
+	dc.DrawRoundedRectangle(x-70, progressTrackY-58, 140, 34, 8)
+	dc.Fill()
+
+	dc.SetFontFace(r.face(24))
+	dc.SetColor(color.RGBA{R: 235, G: 240, B: 245, A: 255})
+	dc.DrawStringAnchored(
+		"Stop "+stopNumber,
+		x,
+		progressTrackY-41,
+		1,
+		0.5,
+	)
+
+	dc.DrawStringAnchored("your stop", x, progressTrackY+26, 1, 0.5)
+}
+
 func (r *BoardRenderer) drawProgressReadout(
 	dc *gg.Context,
 	now time.Time,
@@ -168,34 +175,59 @@ func (r *BoardRenderer) drawProgressReadout(
 		636,
 	)
 
-	delayText := "on schedule"
-	if !progress.ExpectedArrival.Equal(progress.ScheduledArrival) {
-		delay := progress.ExpectedArrival.Sub(progress.ScheduledArrival)
-		if delay > 0 {
-			delayText = fmt.Sprintf("%d min late", int(
-				delay.Minutes()+0.5,
-			))
-		} else {
-			delayText = fmt.Sprintf("%d min early", int(
-				(-delay).Minutes()+0.5,
-			))
-		}
+	r.drawDelayChip(dc, progress, status)
+
+	dc.SetFontFace(r.face(28))
+	dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
+	dc.DrawStringAnchored(
+		progressRemainingLabel(progress),
+		float64(BoardWidth)-100,
+		636,
+		1,
+		0,
+	)
+}
+
+// progressDelayLabel describes the delay against the schedule: "on
+// schedule" when expected matches scheduled, otherwise the minutes late
+// or early, rounded to the nearest minute.
+func progressDelayLabel(progress *BusProgress) string {
+	if progress.ExpectedArrival.Equal(progress.ScheduledArrival) {
+		return "on schedule"
 	}
 
-	chipText := delayText
-	if status == arrivalUnknown {
-		chipText = delayText + " (scheduled)"
+	delay := progress.ExpectedArrival.Sub(progress.ScheduledArrival)
+	if delay > 0 {
+		return fmt.Sprintf("%d min late", int(delay.Minutes()+0.5))
 	}
+
+	return fmt.Sprintf("%d min early", int((-delay).Minutes()+0.5))
+}
+
+// delayChip resolves the status chip's text and colour: the delay
+// label, suffixed with "(scheduled)" and drawn in the muted colour
+// when the arrival status is unknown.
+func delayChip(progress *BusProgress, status arrivalStatus) (string, color.RGBA) {
+	text := progressDelayLabel(progress)
+	if status == arrivalUnknown {
+		return text + " (scheduled)", color.RGBA{R: 40, G: 46, B: 58, A: 255}
+	}
+
+	return text, status.statusColor()
+}
+
+// drawDelayChip draws the delay chip at the bottom right of the panel.
+func (r *BoardRenderer) drawDelayChip(
+	dc *gg.Context,
+	progress *BusProgress,
+	status arrivalStatus,
+) {
+	chipText, chipColor := delayChip(progress, status)
 
 	dc.SetFontFace(r.face(28))
 
 	chipWidth, _ := dc.MeasureString(chipText)
 	chipWidth += 28
-
-	chipColor := status.statusColor()
-	if status == arrivalUnknown {
-		chipColor = color.RGBA{R: 40, G: 46, B: 58, A: 255}
-	}
 
 	dc.SetColor(chipColor)
 	dc.DrawRoundedRectangle(
@@ -215,24 +247,24 @@ func (r *BoardRenderer) drawProgressReadout(
 		0.5,
 		0.36,
 	)
+}
 
-	dc.SetFontFace(r.face(28))
-	dc.SetColor(color.RGBA{R: 130, G: 140, B: 155, A: 255})
-	remaining := fmt.Sprintf(
+// progressRemainingLabel describes where the bus is relative to the
+// user's stop: the stops remaining, the next stop, or at the stop.
+func progressRemainingLabel(progress *BusProgress) string {
+	if progress.StopsRemaining == 1 {
+		return "next stop is Stop " + progress.StopNumber
+	}
+
+	if progress.StopsRemaining == 0 {
+		return "at Stop " + progress.StopNumber
+	}
+
+	return fmt.Sprintf(
 		"%d stops to Stop %s",
 		progress.StopsRemaining,
 		progress.StopNumber,
 	)
-	if progress.StopsRemaining == 1 {
-		remaining = fmt.Sprintf(
-			"next stop is Stop %s",
-			progress.StopNumber,
-		)
-	} else if progress.StopsRemaining == 0 {
-		remaining = fmt.Sprintf("at Stop %s", progress.StopNumber)
-	}
-
-	dc.DrawStringAnchored(remaining, float64(BoardWidth)-100, 636, 1, 0)
 }
 
 func (r *BoardRenderer) drawProgressUnavailable(dc *gg.Context) {

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -22,65 +23,403 @@ func NewAlarmRepository(db *sql.DB) *AlarmRepository {
 	return &AlarmRepository{db: db}
 }
 
-// alarmColumns must match the column order scanned in scanAlarm.
-const alarmColumns = `id, name, time, enabled, days, date,
-			target_type, target_id,
-			source_type, source_uri, source_name,
-			sonos_enabled, volume, gradual_volume, volume_duration, sonos_start_volume, sonos_start_offset,
-			hue_enabled, hue_light_ids,
-			hue_start_offset,
-			hue_start_brightness, hue_brightness,
-			hue_gradual_brightness, hue_brightness_duration,
-			hue_colour_temperature,
-			kasa_enabled, kasa_plug_ids,
-			chromecast_enabled, chromecast_device_id,
-			chromecast_display_offset, chromecast_display_duration,
-			board_timeline, board_timeline_preset, board_intro, board_intro_duration,
-			chromecast_calendar_id,
-			created_at, updated_at`
+// alarmRow mirrors the alarms table columns. The db tags are the single
+// source of truth for column names and ordering — SELECT column lists,
+// INSERT/UPDATE statements, and scan destinations are all derived from
+// this struct via reflection, eliminating the positional mapping
+// duplication that previously existed across alarmColumns, scanAlarm,
+// Create, and Update.
+type alarmRow struct {
+	ID                        string         `db:"id"`
+	Name                      string         `db:"name"`
+	Time                      string         `db:"time"`
+	Enabled                   bool           `db:"enabled"`
+	Days                      string         `db:"days"`
+	Date                      sql.NullString `db:"date"`
+	TargetType                string         `db:"target_type"`
+	TargetID                  string         `db:"target_id"`
+	SourceType                string         `db:"source_type"`
+	SourceURI                 string         `db:"source_uri"`
+	SourceName                string         `db:"source_name"`
+	SonosEnabled              bool           `db:"sonos_enabled"`
+	Volume                    int            `db:"volume"`
+	GradualVolume             bool           `db:"gradual_volume"`
+	VolumeDuration            int            `db:"volume_duration"`
+	SonosStartVolume          int            `db:"sonos_start_volume"`
+	SonosStartOffset          int            `db:"sonos_start_offset"`
+	HueEnabled                bool           `db:"hue_enabled"`
+	HueLightIDs               string         `db:"hue_light_ids"`
+	HueStartOffset            int            `db:"hue_start_offset"`
+	HueStartBrightness        int            `db:"hue_start_brightness"`
+	HueBrightness             int            `db:"hue_brightness"`
+	HueGradualBrightness      bool           `db:"hue_gradual_brightness"`
+	HueBrightnessDuration     int            `db:"hue_brightness_duration"`
+	HueColourTemperature      sql.NullInt64  `db:"hue_colour_temperature"`
+	KasaEnabled               bool           `db:"kasa_enabled"`
+	KasaPlugIDs               string         `db:"kasa_plug_ids"`
+	ChromecastEnabled         bool           `db:"chromecast_enabled"`
+	ChromecastDeviceID        string         `db:"chromecast_device_id"`
+	ChromecastDisplayOffset   int            `db:"chromecast_display_offset"`
+	ChromecastDisplayDuration int            `db:"chromecast_display_duration"`
+	BoardTimeline             string         `db:"board_timeline"`
+	BoardTimelinePreset       sql.NullString `db:"board_timeline_preset"`
+	BoardIntro                string         `db:"board_intro"`
+	BoardIntroDuration        sql.NullInt64  `db:"board_intro_duration"`
+	ChromecastCalendarID      sql.NullString `db:"chromecast_calendar_id"`
+	CreatedAt                 string         `db:"created_at"`
+	UpdatedAt                 string         `db:"updated_at"`
+}
 
-// alarmValues encodes the JSON columns and nullable scalars for
-// INSERT/UPDATE. The board preset reference, intro duration, and the
-// calendar reference store NULL when unset, matching the shapes
-// migrations 000009, 000010, and 000012 leave behind.
-func alarmValues(a *alarm.Alarm) (days string, lightIDs string, plugIDs string, date any, colourTemperature any, boardTimelinePreset any, boardIntroDuration any, calendarID any, err error) {
-	daysRaw, err := json.Marshal(a.Days)
+// alarmColumns derives the SELECT column list from the alarmRow db tags.
+var alarmColumns = func() string {
+	cols := make([]string, 0, reflect.TypeOf(alarmRow{}).NumField())
+	t := reflect.TypeOf(alarmRow{})
+	for i := range t.NumField() {
+		cols = append(cols, t.Field(i).Tag.Get("db"))
+	}
+	return strings.Join(cols, ", ")
+}()
+
+// scanDestinations returns pointers to each alarmRow field in db-tag
+// order, suitable for passing to row.Scan.
+func scanDestinations(row *alarmRow) []any {
+	v := reflect.ValueOf(row).Elem()
+	dests := make([]any, 0, v.NumField())
+	for i := range v.NumField() {
+		dests = append(dests, v.Field(i).Addr().Interface())
+	}
+	return dests
+}
+
+// writeValues returns the field values in db-tag order, suitable for
+// passing as INSERT/UPDATE arguments. Nullable fields are unwrapped to
+// their underlying value or nil.
+func writeValues(row *alarmRow) []any {
+	v := reflect.ValueOf(row).Elem()
+	vals := make([]any, 0, v.NumField())
+	for i := range v.NumField() {
+		vals = append(vals, writeValue(v.Field(i)))
+	}
+	return vals
+}
+
+// writeValue unwraps one alarmRow field for a write: sql.Null* types
+// become their underlying value or nil, everything else passes through.
+func writeValue(f reflect.Value) any {
+	switch value := f.Interface().(type) {
+	case sql.NullString:
+		if !value.Valid {
+			return nil
+		}
+		return value.String
+	case sql.NullInt64:
+		if !value.Valid {
+			return nil
+		}
+		return value.Int64
+	default:
+		return value
+	}
+}
+
+// placeholders returns a comma-separated list of ? placeholders matching
+// the number of alarmRow fields.
+var placeholders = func() string {
+	n := reflect.TypeOf(alarmRow{}).NumField()
+	ph := make([]string, n)
+	for i := range ph {
+		ph[i] = "?"
+	}
+	return strings.Join(ph, ", ")
+}()
+
+// updateAssignments returns "col = ?" pairs for all fields except id and
+// created_at, which are not updated.
+var updateAssignments = func() string {
+	t := reflect.TypeOf(alarmRow{})
+	parts := make([]string, 0, t.NumField()-2)
+	for i := range t.NumField() {
+		col := t.Field(i).Tag.Get("db")
+		if col == "id" || col == "created_at" {
+			continue
+		}
+		parts = append(parts, col+" = ?")
+	}
+	return strings.Join(parts, ", ")
+}()
+
+// updateValues returns write values excluding id and created_at, with
+// the id appended last for the WHERE clause.
+func updateValues(row *alarmRow) []any {
+	all := writeValues(row)
+	t := reflect.TypeOf(alarmRow{})
+	vals := make([]any, 0, len(all))
+	for i := range t.NumField() {
+		col := t.Field(i).Tag.Get("db")
+		if col == "id" || col == "created_at" {
+			continue
+		}
+		vals = append(vals, all[i])
+	}
+	// Append id for the WHERE clause.
+	vals = append(vals, row.ID)
+	return vals
+}
+
+// alarmToRow converts a domain alarm to its database row representation,
+// handling JSON encoding, nullable fields, and reference trimming.
+func alarmToRow(a *alarm.Alarm, id string, now time.Time) (*alarmRow, error) {
+	jsonFields, err := marshalAlarmJSON(a)
 	if err != nil {
-		return "", "", "", nil, nil, nil, nil, nil, fmt.Errorf("encoding alarm days: %w", err)
+		return nil, err
 	}
 
-	lightIDsRaw, err := json.Marshal(a.Hue.LightIDs)
-	if err != nil {
-		return "", "", "", nil, nil, nil, nil, nil, fmt.Errorf("encoding Hue light IDs: %w", err)
+	row := &alarmRow{
+		ID:                        id,
+		Name:                      a.Name,
+		Time:                      a.Time,
+		Enabled:                   a.Enabled,
+		Days:                      jsonFields.days,
+		TargetType:                a.Sonos.Target.Type,
+		TargetID:                  a.Sonos.Target.ID,
+		SourceType:                a.Sonos.Source.Type,
+		SourceURI:                 a.Sonos.Source.URI,
+		SourceName:                a.Sonos.Source.Name,
+		SonosEnabled:              a.Sonos.Enabled,
+		Volume:                    a.Sonos.Volume,
+		GradualVolume:             a.Sonos.GradualVolume,
+		VolumeDuration:            a.Sonos.VolumeDuration,
+		SonosStartVolume:          a.Sonos.StartVolume,
+		SonosStartOffset:          a.Sonos.StartOffsetMinutes,
+		HueEnabled:                a.Hue.Enabled,
+		HueLightIDs:               jsonFields.lightIDs,
+		HueStartOffset:            a.Hue.StartOffsetMinutes,
+		HueStartBrightness:        a.Hue.StartBrightness,
+		HueBrightness:             a.Hue.Brightness,
+		HueGradualBrightness:      a.Hue.GradualBrightness,
+		HueBrightnessDuration:     a.Hue.BrightnessDuration,
+		KasaEnabled:               a.Kasa.Enabled,
+		KasaPlugIDs:               jsonFields.plugIDs,
+		ChromecastEnabled:         a.Chromecast.Enabled,
+		ChromecastDeviceID:        a.Chromecast.DeviceID,
+		ChromecastDisplayOffset:   a.Chromecast.DisplayOffsetMinutes,
+		ChromecastDisplayDuration: a.Chromecast.DisplayDurationMinutes,
+		BoardTimeline:             a.Chromecast.BoardTimeline,
+		BoardIntro:                a.Chromecast.BoardIntro,
+		CreatedAt:                 now.Format(time.RFC3339Nano),
+		UpdatedAt:                 now.Format(time.RFC3339Nano),
 	}
 
-	plugIDsRaw, err := json.Marshal(a.Kasa.PlugIDs)
+	setNullableFields(row, a)
+
+	return row, nil
+}
+
+// alarmJSONFields holds the JSON-encoded columns of an alarm row.
+type alarmJSONFields struct {
+	days     string
+	lightIDs string
+	plugIDs  string
+}
+
+// marshalAlarmJSON encodes the alarm's JSON columns in row order:
+// days, Hue light IDs, Kasa plug IDs.
+func marshalAlarmJSON(a *alarm.Alarm) (alarmJSONFields, error) {
+	days, err := marshalJSON(a.Days, "alarm days")
 	if err != nil {
-		return "", "", "", nil, nil, nil, nil, nil, fmt.Errorf("encoding Kasa plug IDs: %w", err)
+		return alarmJSONFields{}, err
 	}
 
+	lightIDs, err := marshalJSON(a.Hue.LightIDs, "Hue light IDs")
+	if err != nil {
+		return alarmJSONFields{}, err
+	}
+
+	plugIDs, err := marshalJSON(a.Kasa.PlugIDs, "Kasa plug IDs")
+	if err != nil {
+		return alarmJSONFields{}, err
+	}
+
+	return alarmJSONFields{days: days, lightIDs: lightIDs, plugIDs: plugIDs}, nil
+}
+
+func marshalJSON(v any, what string) (string, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return "", fmt.Errorf("encoding %s: %w", what, err)
+	}
+
+	return string(raw), nil
+}
+
+// setNullableFields fills the row's nullable columns from the domain
+// alarm: zero values stay NULL.
+func setNullableFields(row *alarmRow, a *alarm.Alarm) {
 	if a.Date != nil {
-		date = a.Date.Format("2006-01-02")
+		row.Date = sql.NullString{String: a.Date.Format("2006-01-02"), Valid: true}
 	}
 	if a.Hue.ColourTemperature != 0 {
-		colourTemperature = a.Hue.ColourTemperature
+		row.HueColourTemperature = sql.NullInt64{Int64: int64(a.Hue.ColourTemperature), Valid: true}
 	}
 	// Trim to match the cast path's lookup, so a padded reference cannot
 	// reach the foreign key and fail with an opaque constraint error.
 	if preset := strings.TrimSpace(a.Chromecast.BoardTimelinePreset); preset != "" {
-		boardTimelinePreset = preset
+		row.BoardTimelinePreset = sql.NullString{String: preset, Valid: true}
 	}
 	if a.Chromecast.BoardIntroDuration != nil {
-		boardIntroDuration = *a.Chromecast.BoardIntroDuration
+		row.BoardIntroDuration = sql.NullInt64{Int64: int64(*a.Chromecast.BoardIntroDuration), Valid: true}
 	}
 	// Trim to match the calendar lookup's IDs, so a padded reference
 	// cannot reach the foreign key and fail with an opaque constraint
 	// error.
 	if trimmed := strings.TrimSpace(a.Chromecast.CalendarID); trimmed != "" {
-		calendarID = trimmed
+		row.ChromecastCalendarID = sql.NullString{String: trimmed, Valid: true}
+	}
+}
+
+// rowToAlarm converts a database row back to a domain alarm, handling
+// JSON decoding, nullable field extraction, and timestamp parsing.
+func rowToAlarm(row *alarmRow) (*alarm.Alarm, error) {
+	a := &alarm.Alarm{
+		ID:      row.ID,
+		Name:    row.Name,
+		Time:    row.Time,
+		Enabled: row.Enabled,
+		Sonos: alarm.SonosSettings{
+			Enabled: row.SonosEnabled,
+			Target: alarm.SonosTarget{
+				Type: row.TargetType,
+				ID:   row.TargetID,
+			},
+			Source: alarm.AudioSource{
+				Type: row.SourceType,
+				URI:  row.SourceURI,
+				Name: row.SourceName,
+			},
+			Volume:             row.Volume,
+			StartVolume:        row.SonosStartVolume,
+			GradualVolume:      row.GradualVolume,
+			VolumeDuration:     row.VolumeDuration,
+			StartOffsetMinutes: row.SonosStartOffset,
+		},
+		Hue: alarm.HueSettings{
+			Enabled:            row.HueEnabled,
+			StartOffsetMinutes: row.HueStartOffset,
+			StartBrightness:    row.HueStartBrightness,
+			Brightness:         row.HueBrightness,
+			GradualBrightness:  row.HueGradualBrightness,
+			BrightnessDuration: row.HueBrightnessDuration,
+		},
+		Kasa: alarm.KasaSettings{
+			Enabled: row.KasaEnabled,
+		},
+		Chromecast: alarm.ChromecastSettings{
+			Enabled:                row.ChromecastEnabled,
+			DeviceID:               row.ChromecastDeviceID,
+			DisplayOffsetMinutes:   row.ChromecastDisplayOffset,
+			DisplayDurationMinutes: row.ChromecastDisplayDuration,
+			BoardTimeline:          row.BoardTimeline,
+			BoardIntro:             row.BoardIntro,
+		},
 	}
 
-	return string(daysRaw), string(lightIDsRaw), string(plugIDsRaw), date, colourTemperature, boardTimelinePreset, boardIntroDuration, calendarID, nil
+	if err := decodeAlarmJSON(row, a); err != nil {
+		return nil, err
+	}
+
+	if err := extractNullableFields(row, a); err != nil {
+		return nil, err
+	}
+
+	if err := parseAlarmTimestamps(row, a); err != nil {
+		return nil, err
+	}
+
+	return a, nil
+}
+
+// decodeAlarmJSON decodes the row's JSON columns into the domain alarm,
+// in row order: days, Hue light IDs, Kasa plug IDs.
+func decodeAlarmJSON(row *alarmRow, a *alarm.Alarm) error {
+	if err := unmarshalJSON(row.Days, &a.Days, "alarm days"); err != nil {
+		return err
+	}
+
+	if err := unmarshalJSON(row.HueLightIDs, &a.Hue.LightIDs, "Hue light IDs"); err != nil {
+		return err
+	}
+
+	if err := unmarshalJSON(row.KasaPlugIDs, &a.Kasa.PlugIDs, "Kasa plug IDs"); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func unmarshalJSON(data string, dest any, what string) error {
+	if err := json.Unmarshal([]byte(data), dest); err != nil {
+		return fmt.Errorf("decoding %s: %w", what, err)
+	}
+
+	return nil
+}
+
+// extractNullableFields fills the domain alarm's optional fields from
+// the row's nullable columns: invalid columns leave the zero value.
+func extractNullableFields(row *alarmRow, a *alarm.Alarm) error {
+	if row.Date.Valid {
+		parsed, err := time.Parse("2006-01-02", row.Date.String)
+		if err != nil {
+			return fmt.Errorf("parsing alarm date: %w", err)
+		}
+		a.Date = &parsed
+	}
+
+	if row.HueColourTemperature.Valid {
+		a.Hue.ColourTemperature = int(row.HueColourTemperature.Int64)
+	}
+
+	if row.BoardTimelinePreset.Valid {
+		a.Chromecast.BoardTimelinePreset = row.BoardTimelinePreset.String
+	}
+
+	if row.BoardIntroDuration.Valid {
+		duration := int(row.BoardIntroDuration.Int64)
+		a.Chromecast.BoardIntroDuration = &duration
+	}
+
+	if row.ChromecastCalendarID.Valid {
+		a.Chromecast.CalendarID = row.ChromecastCalendarID.String
+	}
+
+	return nil
+}
+
+// parseAlarmTimestamps parses the row's RFC3339Nano timestamps into the
+// domain alarm.
+func parseAlarmTimestamps(row *alarmRow, a *alarm.Alarm) error {
+	createdAt, err := parseTimestamp(row.CreatedAt, "creation time")
+	if err != nil {
+		return err
+	}
+	a.CreatedAt = createdAt
+
+	updatedAt, err := parseTimestamp(row.UpdatedAt, "update time")
+	if err != nil {
+		return err
+	}
+	a.UpdatedAt = updatedAt
+
+	return nil
+}
+
+func parseTimestamp(value, what string) (time.Time, error) {
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parsing %s: %w", what, err)
+	}
+
+	return parsed, nil
 }
 
 func (r *AlarmRepository) Create(
@@ -94,84 +433,21 @@ func (r *AlarmRepository) Create(
 		return fmt.Errorf("generating alarm ID: %w", err)
 	}
 
-	days, lightIDs, plugIDs, date, colourTemperature, boardTimelinePreset, boardIntroDuration, calendarID, err := alarmValues(a)
+	row, err := alarmToRow(a, id, now)
 	if err != nil {
 		return err
 	}
 
-	_, err = r.db.ExecContext(ctx, `
-		INSERT INTO alarms (
-			id, name, time, enabled, days, date,
-			target_type, target_id,
-			source_type, source_uri, source_name,
-			sonos_enabled, volume, gradual_volume, volume_duration, sonos_start_volume, sonos_start_offset,
-			hue_enabled, hue_light_ids,
-			hue_start_offset,
-			hue_start_brightness, hue_brightness,
-			hue_gradual_brightness, hue_brightness_duration,
-			hue_colour_temperature,
-			kasa_enabled, kasa_plug_ids,
-			chromecast_enabled, chromecast_device_id,
-			chromecast_display_offset, chromecast_display_duration,
-			board_timeline, board_timeline_preset, board_intro, board_intro_duration,
-			chromecast_calendar_id,
-			created_at, updated_at
-		)
-		VALUES (
-			?, ?, ?, ?, ?, ?,
-			?, ?,
-			?, ?, ?,
-			?, ?, ?, ?, ?, ?,
-			?, ?,
-			?,
-			?, ?,
-			?, ?,
-			?,
-			?, ?,
-			?, ?,
-			?, ?,
-			?, ?, ?, ?, ?, ?, ?
-		)
-	`,
-		id,
-		a.Name,
-		a.Time,
-		a.Enabled,
-		string(days),
-		date,
-		a.Sonos.Target.Type,
-		a.Sonos.Target.ID,
-		a.Sonos.Source.Type,
-		a.Sonos.Source.URI,
-		a.Sonos.Source.Name,
-		a.Sonos.Enabled,
-		a.Sonos.Volume,
-		a.Sonos.GradualVolume,
-		a.Sonos.VolumeDuration,
-		a.Sonos.StartVolume,
-		a.Sonos.StartOffsetMinutes,
-		a.Hue.Enabled,
-		string(lightIDs),
-		a.Hue.StartOffsetMinutes,
-		a.Hue.StartBrightness,
-		a.Hue.Brightness,
-		a.Hue.GradualBrightness,
-		a.Hue.BrightnessDuration,
-		colourTemperature,
-		a.Kasa.Enabled,
-		string(plugIDs),
-		a.Chromecast.Enabled,
-		a.Chromecast.DeviceID,
-		a.Chromecast.DisplayOffsetMinutes,
-		a.Chromecast.DisplayDurationMinutes,
-		a.Chromecast.BoardTimeline,
-		boardTimelinePreset,
-		a.Chromecast.BoardIntro,
-		boardIntroDuration,
-		calendarID,
-		now.Format(time.RFC3339Nano),
-		now.Format(time.RFC3339Nano),
+	// #nosec G201 -- the column and placeholder lists derive from
+	// alarmRow's struct tags at package init; every value is a bound
+	// parameter, so no request input reaches the query text.
+	query := fmt.Sprintf(
+		"INSERT INTO alarms (%s) VALUES (%s)",
+		alarmColumns,
+		placeholders,
 	)
+
+	_, err = r.db.ExecContext(ctx, query, writeValues(row)...)
 	if err != nil {
 		return fmt.Errorf("creating alarm: %w", err)
 	}
@@ -189,7 +465,8 @@ func (r *AlarmRepository) Get(
 ) (*alarm.Alarm, error) {
 	query := "SELECT " + alarmColumns + " FROM alarms WHERE id = ?"
 
-	a, err := scanAlarm(r.db.QueryRowContext(ctx, query, id))
+	var row alarmRow
+	err := r.db.QueryRowContext(ctx, query, id).Scan(scanDestinations(&row)...)
 
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, alarm.ErrNotFound
@@ -199,24 +476,31 @@ func (r *AlarmRepository) Get(
 		return nil, fmt.Errorf("getting alarm: %w", err)
 	}
 
-	return a, nil
+	return rowToAlarm(&row)
 }
 
 func (r *AlarmRepository) List(
 	ctx context.Context,
 ) ([]alarm.Alarm, error) {
+	// #nosec G202 -- alarmColumns derives from alarmRow's struct tags at
+	// package init; no request input is concatenated into the query.
 	query := "SELECT " + alarmColumns + " FROM alarms ORDER BY time ASC"
 
 	rows, err := r.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("listing alarms: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	alarms := make([]alarm.Alarm, 0)
 
 	for rows.Next() {
-		a, err := scanAlarm(rows)
+		var row alarmRow
+		if err := rows.Scan(scanDestinations(&row)...); err != nil {
+			return nil, fmt.Errorf("scanning alarm: %w", err)
+		}
+
+		a, err := rowToAlarm(&row)
 		if err != nil {
 			return nil, fmt.Errorf("scanning alarm: %w", err)
 		}
@@ -235,92 +519,22 @@ func (r *AlarmRepository) Update(
 	ctx context.Context,
 	a *alarm.Alarm,
 ) error {
-	days, lightIDs, plugIDs, date, colourTemperature, boardTimelinePreset, boardIntroDuration, calendarID, err := alarmValues(a)
+	now := time.Now().UTC()
+
+	row, err := alarmToRow(a, a.ID, now)
 	if err != nil {
 		return err
 	}
 
-	now := time.Now().UTC()
-
-	result, err := r.db.ExecContext(ctx, `
-		UPDATE alarms
-		SET
-			name = ?,
-			time = ?,
-			enabled = ?,
-			days = ?,
-			date = ?,
-			target_type = ?,
-			target_id = ?,
-			source_type = ?,
-			source_uri = ?,
-			source_name = ?,
-			sonos_enabled = ?,
-			volume = ?,
-			gradual_volume = ?,
-			volume_duration = ?,
-			sonos_start_volume = ?,
-			sonos_start_offset = ?,
-			hue_enabled = ?,
-			hue_light_ids = ?,
-			hue_start_offset = ?,
-			hue_start_brightness = ?,
-			hue_brightness = ?,
-			hue_gradual_brightness = ?,
-			hue_brightness_duration = ?,
-			hue_colour_temperature = ?,
-			kasa_enabled = ?,
-			kasa_plug_ids = ?,
-			chromecast_enabled = ?,
-			chromecast_device_id = ?,
-			chromecast_display_offset = ?,
-			chromecast_display_duration = ?,
-			board_timeline = ?,
-			board_timeline_preset = ?,
-			board_intro = ?,
-			board_intro_duration = ?,
-			chromecast_calendar_id = ?,
-			updated_at = ?
-		WHERE id = ?
-	`,
-		a.Name,
-		a.Time,
-		a.Enabled,
-		string(days),
-		date,
-		a.Sonos.Target.Type,
-		a.Sonos.Target.ID,
-		a.Sonos.Source.Type,
-		a.Sonos.Source.URI,
-		a.Sonos.Source.Name,
-		a.Sonos.Enabled,
-		a.Sonos.Volume,
-		a.Sonos.GradualVolume,
-		a.Sonos.VolumeDuration,
-		a.Sonos.StartVolume,
-		a.Sonos.StartOffsetMinutes,
-		a.Hue.Enabled,
-		string(lightIDs),
-		a.Hue.StartOffsetMinutes,
-		a.Hue.StartBrightness,
-		a.Hue.Brightness,
-		a.Hue.GradualBrightness,
-		a.Hue.BrightnessDuration,
-		colourTemperature,
-		a.Kasa.Enabled,
-		string(plugIDs),
-		a.Chromecast.Enabled,
-		a.Chromecast.DeviceID,
-		a.Chromecast.DisplayOffsetMinutes,
-		a.Chromecast.DisplayDurationMinutes,
-		a.Chromecast.BoardTimeline,
-		boardTimelinePreset,
-		a.Chromecast.BoardIntro,
-		boardIntroDuration,
-		calendarID,
-		now.Format(time.RFC3339Nano),
-		a.ID,
+	// #nosec G201 -- updateAssignments derives from alarmRow's struct
+	// tags at package init; every value, including the WHERE id, is a
+	// bound parameter.
+	query := fmt.Sprintf(
+		"UPDATE alarms SET %s WHERE id = ?",
+		updateAssignments,
 	)
+
+	result, err := r.db.ExecContext(ctx, query, updateValues(row)...)
 	if err != nil {
 		return fmt.Errorf("updating alarm: %w", err)
 	}
@@ -361,135 +575,6 @@ func (r *AlarmRepository) Delete(
 	}
 
 	return nil
-}
-
-type rowScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanAlarm(row rowScanner) (*alarm.Alarm, error) {
-	var a alarm.Alarm
-
-	var (
-		enabled             bool
-		sonosEnabled        bool
-		gradualVolume       bool
-		hueEnabled          bool
-		kasaEnabled         bool
-		castEnabled         bool
-		gradualBrightness   bool
-		days                string
-		lightIDs            string
-		plugIDs             string
-		date                sql.NullString
-		colourTemperature   sql.NullInt64
-		boardTimelinePreset sql.NullString
-		boardIntroDuration  sql.NullInt64
-		calendarID          sql.NullString
-		createdAt           string
-		updatedAt           string
-	)
-
-	err := row.Scan(
-		&a.ID,
-		&a.Name,
-		&a.Time,
-		&enabled,
-		&days,
-		&date,
-		&a.Sonos.Target.Type,
-		&a.Sonos.Target.ID,
-		&a.Sonos.Source.Type,
-		&a.Sonos.Source.URI,
-		&a.Sonos.Source.Name,
-		&sonosEnabled,
-		&a.Sonos.Volume,
-		&gradualVolume,
-		&a.Sonos.VolumeDuration,
-		&a.Sonos.StartVolume,
-		&a.Sonos.StartOffsetMinutes,
-		&hueEnabled,
-		&lightIDs,
-		&a.Hue.StartOffsetMinutes,
-		&a.Hue.StartBrightness,
-		&a.Hue.Brightness,
-		&gradualBrightness,
-		&a.Hue.BrightnessDuration,
-		&colourTemperature,
-		&kasaEnabled,
-		&plugIDs,
-		&castEnabled,
-		&a.Chromecast.DeviceID,
-		&a.Chromecast.DisplayOffsetMinutes,
-		&a.Chromecast.DisplayDurationMinutes,
-		&a.Chromecast.BoardTimeline,
-		&boardTimelinePreset,
-		&a.Chromecast.BoardIntro,
-		&boardIntroDuration,
-		&calendarID,
-		&createdAt,
-		&updatedAt,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := json.Unmarshal([]byte(days), &a.Days); err != nil {
-		return nil, fmt.Errorf("decoding alarm days: %w", err)
-	}
-
-	if err := json.Unmarshal([]byte(lightIDs), &a.Hue.LightIDs); err != nil {
-		return nil, fmt.Errorf("decoding Hue light IDs: %w", err)
-	}
-
-	if err := json.Unmarshal([]byte(plugIDs), &a.Kasa.PlugIDs); err != nil {
-		return nil, fmt.Errorf("decoding Kasa plug IDs: %w", err)
-	}
-
-	if date.Valid {
-		parsed, err := time.Parse("2006-01-02", date.String)
-		if err != nil {
-			return nil, fmt.Errorf("parsing alarm date: %w", err)
-		}
-		a.Date = &parsed
-	}
-
-	if colourTemperature.Valid {
-		a.Hue.ColourTemperature = int(colourTemperature.Int64)
-	}
-
-	if boardTimelinePreset.Valid {
-		a.Chromecast.BoardTimelinePreset = boardTimelinePreset.String
-	}
-
-	if boardIntroDuration.Valid {
-		duration := int(boardIntroDuration.Int64)
-		a.Chromecast.BoardIntroDuration = &duration
-	}
-
-	if calendarID.Valid {
-		a.Chromecast.CalendarID = calendarID.String
-	}
-
-	a.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)
-	if err != nil {
-		return nil, fmt.Errorf("parsing creation time: %w", err)
-	}
-
-	a.UpdatedAt, err = time.Parse(time.RFC3339Nano, updatedAt)
-	if err != nil {
-		return nil, fmt.Errorf("parsing update time: %w", err)
-	}
-
-	a.Enabled = enabled
-	a.Sonos.Enabled = sonosEnabled
-	a.Sonos.GradualVolume = gradualVolume
-	a.Hue.Enabled = hueEnabled
-	a.Hue.GradualBrightness = gradualBrightness
-	a.Kasa.Enabled = kasaEnabled
-	a.Chromecast.Enabled = castEnabled
-
-	return &a, nil
 }
 
 func newID() (string, error) {

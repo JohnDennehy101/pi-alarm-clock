@@ -22,15 +22,18 @@ const (
 
 var (
 	ErrNotConfigured = errors.New("weather is not configured")
-
-	httpClient = &http.Client{
-		Timeout: requestTimeout,
-	}
 )
+
+// httpDoer is the subset of http.Client used by the weather fetch, so
+// tests can inject a fake transport.
+type httpDoer interface {
+	Do(req *http.Request) (*http.Response, error)
+}
 
 type Client struct {
 	latitude  float64
 	longitude float64
+	client    httpDoer
 
 	fetchMu sync.Mutex
 
@@ -60,20 +63,38 @@ type Conditions struct {
 }
 
 func NewWeatherService(latitude, longitude float64) (*Client, error) {
+	return NewWeatherServiceWithClient(
+		latitude,
+		longitude,
+		&http.Client{Timeout: requestTimeout},
+	)
+}
+
+// NewWeatherServiceWithClient constructs a weather client with an
+// injectable HTTP transport, so tests can stub the Open-Meteo API.
+func NewWeatherServiceWithClient(
+	latitude, longitude float64,
+	client httpDoer,
+) (*Client, error) {
 	if err := validateCoordinates(latitude, longitude); err != nil {
 		return nil, err
+	}
+
+	if client == nil {
+		client = &http.Client{Timeout: requestTimeout}
 	}
 
 	return &Client{
 		latitude:  latitude,
 		longitude: longitude,
+		client:    client,
 	}, nil
 }
 
 func validateCoordinates(latitude, longitude float64) error {
 	if !isValidCoordinate(latitude, -90, 90) ||
 		!isValidCoordinate(longitude, -180, 180) {
-		return fmt.Errorf("weather: invalid coordinates")
+		return errors.New("weather: invalid coordinates")
 	}
 
 	return nil
@@ -157,11 +178,11 @@ func (c *Client) fetch(ctx context.Context) (*Forecast, error) {
 		return nil, fmt.Errorf("building weather request: %w", err)
 	}
 
-	resp, err := httpClient.Do(req)
+	resp, err := c.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("requesting weather: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("weather API returned status %s", resp.Status)
@@ -229,7 +250,7 @@ func parseCurrent(data currentResponse, location *time.Location) (Current, error
 
 func parseHourly(data hourlyResponse, location *time.Location) ([]Conditions, error) {
 	if len(data.Time) == 0 {
-		return nil, fmt.Errorf("weather response contained no hourly data")
+		return nil, errors.New("weather response contained no hourly data")
 	}
 
 	hourly := make([]Conditions, 0, len(data.Time))

@@ -38,9 +38,7 @@ func (a *API) playRadio(w http.ResponseWriter, r *http.Request, station string) 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{
-		"message": "Playback started",
-	})
+	writeJSON(w, http.StatusOK, messageResponse{Message: "Playback started"})
 }
 
 func (a *API) playFile(w http.ResponseWriter, r *http.Request, filename string) {
@@ -65,9 +63,7 @@ func (a *API) playFile(w http.ResponseWriter, r *http.Request, filename string) 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{
-		"message": "Playback started",
-	})
+	writeJSON(w, http.StatusOK, messageResponse{Message: "Playback started"})
 }
 
 func (a *API) stopAudio(w http.ResponseWriter, r *http.Request) {
@@ -76,9 +72,7 @@ func (a *API) stopAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{
-		"message": "Playback stopped",
-	})
+	writeJSON(w, http.StatusOK, messageResponse{Message: "Playback stopped"})
 }
 
 func (a *API) getVolume(w http.ResponseWriter, r *http.Request) {
@@ -88,9 +82,7 @@ func (a *API) getVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]int{
-		"volume": volume,
-	})
+	writeJSON(w, http.StatusOK, volumeResponse{Volume: volume})
 }
 
 func (a *API) setVolume(w http.ResponseWriter, r *http.Request) {
@@ -110,9 +102,7 @@ func (a *API) setVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]int{
-		"volume": request.Volume,
-	})
+	writeJSON(w, http.StatusOK, volumeResponse(request))
 }
 
 func (a *API) getRadioStations(w http.ResponseWriter, r *http.Request) {

@@ -17,9 +17,10 @@ func (a *API) revokeDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("device %s revoked by %s", id, deviceIDFromContext(r.Context()))
+	// #nosec G706 -- id is logged with %q (escaped); the context device
+	// ID is a server-generated newID() hex string set by the auth
+	// middleware.
+	log.Printf("device %q revoked by %s", id, deviceIDFromContext(r.Context()))
 
-	writeJSON(w, http.StatusOK, map[string]string{
-		"message": "device revoked",
-	})
+	writeJSON(w, http.StatusOK, messageResponse{Message: "device revoked"})
 }

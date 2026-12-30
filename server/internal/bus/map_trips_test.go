@@ -25,7 +25,7 @@ func TestShapePointAtDist(t *testing.T) {
 	}
 
 	// Halfway between the first two points.
-	lat, lon = shapePointAtDist(shape, 111.32)
+	lat, _ = shapePointAtDist(shape, 111.32)
 	if math.Abs(lat-53.3110) > 0.0001 {
 		t.Errorf("midpoint lat = %v, want ~53.311", lat)
 	}
@@ -80,7 +80,7 @@ func TestTripDelayAtFocusStop(t *testing.T) {
 
 	updates := map[string]map[string]time.Time{
 		"s2": {
-			trip.TripID: serviceDate.Add(24 * time.Minute),
+			string(trip.TripID): serviceDate.Add(24 * time.Minute),
 		},
 	}
 

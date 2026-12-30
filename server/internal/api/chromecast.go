@@ -1,19 +1,21 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/alarmapp"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecast"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/chromecastapp"
 )
 
 func (a *API) getChromecast(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":  a.services.Chromecast.Status(),
-		"devices": a.services.Chromecast.Devices(),
+	writeJSON(w, http.StatusOK, chromecastStatusResponse{
+		Status:  a.services.Chromecast.Status(),
+		Devices: a.services.Chromecast.Devices(),
 	})
 }
 
@@ -24,16 +26,14 @@ func (a *API) discoverChromecast(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"devices": devices,
-		"status":  a.services.Chromecast.Status(),
+	writeJSON(w, http.StatusOK, chromecastDiscoverResponse{
+		Devices: devices,
+		Status:  a.services.Chromecast.Status(),
 	})
 }
 
 func (a *API) connectChromecast(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		DeviceID string `json:"deviceId"`
-	}
+	var request chromecastConnectRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -49,21 +49,14 @@ func (a *API) connectChromecast(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"message": "Connected to Chromecast device",
-		"status":  a.services.Chromecast.Status(),
+	writeJSON(w, http.StatusOK, chromecastConnectResponse{
+		Message: "Connected to Chromecast device",
+		Status:  a.services.Chromecast.Status(),
 	})
 }
 
 func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		DeviceID      string `json:"deviceId"`
-		WindowMinutes int    `json:"windowMinutes"`
-		StopNumber    string `json:"stopNumber"`
-		BoardTimeline string `json:"boardTimeline"`
-		BoardIntro    string `json:"boardIntro"`
-		SessionStart  string `json:"sessionStart"`
-	}
+	var request chromecastDisplayRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -74,10 +67,10 @@ func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if request.WindowMinutes < 0 || request.WindowMinutes > app.MaxChromecastDisplayDurationMinutes {
+	if request.WindowMinutes < 0 || request.WindowMinutes > alarmapp.MaxChromecastDisplayDurationMinutes {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf(
 			"windowMinutes must be between 0 and %d",
-			app.MaxChromecastDisplayDurationMinutes,
+			alarmapp.MaxChromecastDisplayDurationMinutes,
 		))
 		return
 	}
@@ -94,22 +87,24 @@ func (a *API) displayChromecastBoard(w http.ResponseWriter, r *http.Request) {
 
 	if err := a.services.Chromecast.CastBoard(
 		r.Context(),
-		deviceID,
-		request.WindowMinutes,
-		strings.TrimSpace(request.StopNumber),
-		strings.TrimSpace(request.BoardTimeline),
-		strings.TrimSpace(request.BoardIntro),
-		sessionStart,
+		chromecastapp.CastBoardParams{
+			DeviceID:      deviceID,
+			WindowMinutes: request.WindowMinutes,
+			StopNumber:    strings.TrimSpace(request.StopNumber),
+			Order:         strings.TrimSpace(request.BoardTimeline),
+			Intro:         strings.TrimSpace(request.BoardIntro),
+			SessionStart:  sessionStart,
+		},
 	); err != nil {
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"message":       "Board displayed on Chromecast",
-		"deviceId":      deviceID,
-		"windowMinutes": request.WindowMinutes,
-		"sessionStart":  boardSessionStartForResponse(sessionStart),
+	writeJSON(w, http.StatusOK, chromecastDisplayResponse{
+		Message:       "Board displayed on Chromecast",
+		DeviceID:      deviceID,
+		WindowMinutes: request.WindowMinutes,
+		SessionStart:  boardSessionStartForResponse(sessionStart),
 	})
 }
 
@@ -147,7 +142,7 @@ func parseBoardSessionStart(value string) (time.Time, error) {
 		return parsed, nil
 	}
 
-	return time.Time{}, fmt.Errorf(
+	return time.Time{}, errors.New(
 		"sessionStart must be HH:MM, YYYY-MM-DD HH:MM or an RFC3339 timestamp",
 	)
 }
@@ -203,9 +198,7 @@ func (a *API) chromecastDeviceID(w http.ResponseWriter, requestDeviceID string) 
 }
 
 func (a *API) stopChromecastBoard(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		DeviceID string `json:"deviceId"`
-	}
+	var request chromecastStopRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -221,8 +214,8 @@ func (a *API) stopChromecastBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"message":  "Chromecast board stopped",
-		"deviceId": deviceID,
+	writeJSON(w, http.StatusOK, chromecastStopResponse{
+		Message:  "Chromecast board stopped",
+		DeviceID: deviceID,
 	})
 }

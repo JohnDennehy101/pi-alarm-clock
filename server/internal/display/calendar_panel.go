@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"strconv"
 	"time"
 
 	"github.com/fogleman/gg"
@@ -18,8 +19,6 @@ const (
 	calendarDoorsColumns = 6
 	calendarDoorsRows    = 4
 	calendarMonthColumns = 7
-
-	calendarRevealStages = 4
 )
 
 type CalendarGridStyle int
@@ -150,7 +149,23 @@ func (v *CalendarView) theme() *CalendarTheme {
 	return v.Theme
 }
 
-func drawCoverImage(dc *gg.Context, img image.Image, x, y, w, h float64) {
+// drawRect is an image draw's target rectangle: position and size.
+type drawRect struct {
+	x, y, w, h float64
+}
+
+// empty reports whether the rect has no positive width or height.
+func (r drawRect) empty() bool {
+	return r.w <= 0 || r.h <= 0
+}
+
+// drawableSource reports whether the source dimensions and target rect
+// are all positive, so the draw can proceed.
+func drawableSource(srcW, srcH float64, rect drawRect) bool {
+	return srcW > 0 && srcH > 0 && !rect.empty()
+}
+
+func drawCoverImage(dc *gg.Context, img image.Image, rect drawRect) {
 	if img == nil {
 		return
 	}
@@ -159,20 +174,20 @@ func drawCoverImage(dc *gg.Context, img image.Image, x, y, w, h float64) {
 	srcW := float64(bounds.Dx())
 	srcH := float64(bounds.Dy())
 
-	if srcW <= 0 || srcH <= 0 || w <= 0 || h <= 0 {
+	if !drawableSource(srcW, srcH, rect) {
 		return
 	}
 
-	scale := w / srcW
-	if h/srcH > scale {
-		scale = h / srcH
+	scale := rect.w / srcW
+	if rect.h/srcH > scale {
+		scale = rect.h / srcH
 	}
 
-	dstW := int(w + 0.5)
-	dstH := int(h + 0.5)
+	dstW := int(rect.w + 0.5)
+	dstH := int(rect.h + 0.5)
 
-	visibleW := w / scale
-	visibleH := h / scale
+	visibleW := rect.w / scale
+	visibleH := rect.h / scale
 
 	srcRect := image.Rect(
 		bounds.Min.X+int((srcW-visibleW)/2),
@@ -189,14 +204,14 @@ func drawCoverImage(dc *gg.Context, img image.Image, x, y, w, h float64) {
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, srcRect, xdraw.Over, nil)
 
 	dc.Push()
-	dc.Translate(x, y)
+	dc.Translate(rect.x, rect.y)
 	dc.DrawImage(dst, 0, 0)
 	dc.Pop()
 }
 
 // drawContainImage scales img to fit entirely inside the rect, centred.
 // The area around it keeps whatever was drawn behind (letterboxing).
-func drawContainImage(dc *gg.Context, img image.Image, x, y, w, h float64) {
+func drawContainImage(dc *gg.Context, img image.Image, rect drawRect) {
 	if img == nil {
 		return
 	}
@@ -205,13 +220,13 @@ func drawContainImage(dc *gg.Context, img image.Image, x, y, w, h float64) {
 	srcW := float64(bounds.Dx())
 	srcH := float64(bounds.Dy())
 
-	if srcW <= 0 || srcH <= 0 || w <= 0 || h <= 0 {
+	if !drawableSource(srcW, srcH, rect) {
 		return
 	}
 
-	scale := w / srcW
-	if h/srcH < scale {
-		scale = h / srcH
+	scale := rect.w / srcW
+	if rect.h/srcH < scale {
+		scale = rect.h / srcH
 	}
 
 	dstW := int(srcW*scale + 0.5)
@@ -221,7 +236,7 @@ func drawContainImage(dc *gg.Context, img image.Image, x, y, w, h float64) {
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, bounds, xdraw.Over, nil)
 
 	dc.Push()
-	dc.Translate(x+(w-float64(dstW))/2, y+(h-float64(dstH))/2)
+	dc.Translate(rect.x+(rect.w-float64(dstW))/2, rect.y+(rect.h-float64(dstH))/2)
 	dc.DrawImage(dst, 0, 0)
 	dc.Pop()
 }
@@ -237,19 +252,11 @@ func (r *BoardRenderer) drawCalendarBackdrop(dc *gg.Context, theme *CalendarThem
 		return
 	}
 
-	drawCoverImage(
-		dc,
-		theme.Background,
-		0,
-		0,
-		BoardWidth,
-		BoardHeight,
-	)
+	drawCoverImage(dc, theme.Background, drawRect{w: BoardWidth, h: BoardHeight})
 }
 
 func (r *BoardRenderer) drawCalendar(
 	dc *gg.Context,
-	now time.Time,
 	view *CalendarView,
 ) {
 	if view == nil {
@@ -260,7 +267,7 @@ func (r *BoardRenderer) drawCalendar(
 	r.drawCalendarBackdrop(dc, theme)
 
 	if view.Scene != CalendarSceneCountdownTick {
-		r.drawCalendarScene(dc, now, view)
+		r.drawCalendarScene(dc, view)
 	} else {
 		switch {
 		case view.Countdown != nil:
@@ -302,7 +309,7 @@ func (r *BoardRenderer) drawCalendarCountdown(
 	dc.SetFontFace(r.face(210))
 	dc.SetColor(theme.Accent)
 	dc.DrawStringAnchored(
-		fmt.Sprintf("%d", seconds),
+		strconv.Itoa(seconds),
 		BoardWidth/2,
 		(calendarRegionTop+calendarRegionBottom)/2-56,
 		0.5,
@@ -351,22 +358,41 @@ func (r *BoardRenderer) drawCalendarDoors(
 		x := calendarRegionLeft + float64((door-1)%calendarDoorsColumns)*cellW
 		y := calendarRegionTop + float64((door-1)/calendarDoorsColumns)*cellH
 
-		r.drawCalendarDoorCell(dc, theme, x+5, y+5, cellW-10, cellH-10, door, grid)
+		cell := newCalendarDoorCell(
+			drawRect{x: x + 5, y: y + 5, w: cellW - 10, h: cellH - 10},
+			door,
+			grid,
+		)
+
+		r.drawCalendarDoorCell(dc, theme, cell)
 	}
 }
 
-func (r *BoardRenderer) drawCalendarDoorCell(
-	dc *gg.Context,
-	theme *CalendarTheme,
-	x, y, w, h float64,
-	day int,
-	grid *CalendarGrid,
-) {
-	completed := grid.Today > 0 && day < grid.Today
-	isToday := grid.Today == day
+// calendarDoorCell is one advent door cell's draw state: its rect, day
+// number, and whether the day is today or already completed.
+type calendarDoorCell struct {
+	drawRect
+	day       int
+	isToday   bool
+	completed bool
+}
 
-	border := color.RGBA{R: 62, G: 70, B: 86, A: 255}
-	fill := color.RGBA{R: 22, G: 25, B: 33, A: 255}
+// newCalendarDoorCell builds a door cell's draw state from the grid.
+func newCalendarDoorCell(rect drawRect, day int, grid *CalendarGrid) calendarDoorCell {
+	return calendarDoorCell{
+		drawRect:  rect,
+		day:       day,
+		isToday:   grid.Today == day,
+		completed: grid.Today > 0 && day < grid.Today,
+	}
+}
+
+// doorCellColors resolves a door cell's border and fill from its day
+// state and the theme: the plain palette, themed by christmas, then
+// overridden for today and completed days.
+func doorCellColors(theme *CalendarTheme, isToday, completed bool) (border, fill color.RGBA) {
+	border = color.RGBA{R: 62, G: 70, B: 86, A: 255}
+	fill = color.RGBA{R: 22, G: 25, B: 33, A: 255}
 
 	if theme.Style == CalendarStyleChristmas {
 		border = color.RGBA{R: 61, G: 104, B: 74, A: 255}
@@ -386,16 +412,22 @@ func (r *BoardRenderer) drawCalendarDoorCell(
 		}
 	}
 
-	dc.DrawRoundedRectangle(x, y, w, h, 10)
+	return border, fill
+}
+
+func (r *BoardRenderer) drawCalendarDoorCell(dc *gg.Context, theme *CalendarTheme, cell calendarDoorCell) {
+	border, fill := doorCellColors(theme, cell.isToday, cell.completed)
+
+	dc.DrawRoundedRectangle(cell.x, cell.y, cell.w, cell.h, 10)
 	dc.SetColor(fill)
 	dc.Fill()
 
-	dc.DrawRoundedRectangle(x, y, w, h, 10)
+	dc.DrawRoundedRectangle(cell.x, cell.y, cell.w, cell.h, 10)
 	dc.SetLineWidth(2)
 	dc.SetColor(border)
 	dc.Stroke()
 
-	if isToday {
+	if cell.isToday {
 		dc.SetFontFace(r.face(40))
 		dc.SetColor(theme.Accent)
 	} else {
@@ -404,15 +436,15 @@ func (r *BoardRenderer) drawCalendarDoorCell(
 	}
 
 	dc.DrawStringAnchored(
-		fmt.Sprintf("%d", day),
-		x+w/2,
-		y+h/2,
+		strconv.Itoa(cell.day),
+		cell.x+cell.w/2,
+		cell.y+cell.h/2,
 		0.5,
 		0.5,
 	)
 
-	if completed {
-		r.drawCrossMark(dc, x, y, w, h, theme.Accent)
+	if cell.completed {
+		r.drawCrossMark(dc, cell.drawRect, theme.Accent)
 	}
 }
 
@@ -470,7 +502,7 @@ func (r *BoardRenderer) drawCalendarMonth(
 		dc.SetFontFace(r.face(38))
 		dc.SetColor(textColor)
 		dc.DrawStringAnchored(
-			fmt.Sprintf("%d", day),
+			strconv.Itoa(day),
 			x+rowH*0.6,
 			y+(rowH-10)/2,
 			0.5,
@@ -478,22 +510,18 @@ func (r *BoardRenderer) drawCalendarMonth(
 		)
 
 		if completed {
-			r.drawCrossMark(dc, x, y, rowH*1.2, rowH-10, theme.Accent)
+			r.drawCrossMark(dc, drawRect{x: x, y: y, w: rowH * 1.2, h: rowH - 10}, theme.Accent)
 		}
 	}
 }
 
-func (r *BoardRenderer) drawCrossMark(
-	dc *gg.Context,
-	x, y, w, h float64,
-	accent color.RGBA,
-) {
+func (r *BoardRenderer) drawCrossMark(dc *gg.Context, rect drawRect, accent color.RGBA) {
 	inset := 18.0
 	dc.SetLineWidth(6)
 	dc.SetColor(accent)
 
-	dc.DrawLine(x+inset, y+inset, x+w-inset, y+h-inset)
-	dc.DrawLine(x+w-inset, y+inset, x+inset, y+h-inset)
+	dc.DrawLine(rect.x+inset, rect.y+inset, rect.x+rect.w-inset, rect.y+rect.h-inset)
+	dc.DrawLine(rect.x+rect.w-inset, rect.y+inset, rect.x+inset, rect.y+rect.h-inset)
 	dc.Stroke()
 }
 
@@ -522,10 +550,11 @@ func (r *BoardRenderer) drawCalendarReveal(
 			drawContainImage(
 				dc,
 				fadeImage(reveal.Image, 0.6),
-				0,
-				calendarRegionTop,
-				BoardWidth,
-				calendarRegionBottom-calendarRegionTop,
+				drawRect{
+					y: calendarRegionTop,
+					w: BoardWidth,
+					h: calendarRegionBottom - calendarRegionTop,
+				},
 			)
 		}
 	default:
@@ -552,9 +581,9 @@ func fadeImage(img image.Image, alpha float64) image.Image {
 				x,
 				y,
 				color.RGBA{
-					R: uint8(r32 >> 8),
-					G: uint8(g32 >> 8),
-					B: uint8(b32 >> 8),
+					R: uint8(r32 >> 8), // #nosec G115 -- RGBA() returns 16-bit channels; shift yields 0-255
+					G: uint8(g32 >> 8), // #nosec G115 -- RGBA() returns 16-bit channels; shift yields 0-255
+					B: uint8(b32 >> 8), // #nosec G115 -- RGBA() returns 16-bit channels; shift yields 0-255
 					A: uint8(float64(a32>>8) * alpha),
 				},
 			)
@@ -589,10 +618,12 @@ func (r *BoardRenderer) drawCalendarContentFrame(
 	drawContainImage(
 		dc,
 		content.Image,
-		calendarRegionLeft,
-		calendarRegionTop,
-		calendarRegionRight-calendarRegionLeft,
-		calendarRegionBottom-calendarRegionTop,
+		drawRect{
+			x: calendarRegionLeft,
+			y: calendarRegionTop,
+			w: calendarRegionRight - calendarRegionLeft,
+			h: calendarRegionBottom - calendarRegionTop,
+		},
 	)
 
 	dc.DrawRectangle(
@@ -634,7 +665,7 @@ func (r *BoardRenderer) drawCalendarContentView(
 		return
 	}
 
-	drawCoverImage(dc, content.Image, 0, 0, BoardWidth, BoardHeight)
+	drawCoverImage(dc, content.Image, drawRect{w: BoardWidth, h: BoardHeight})
 }
 
 func daysInMonth(year int, month time.Month) int {

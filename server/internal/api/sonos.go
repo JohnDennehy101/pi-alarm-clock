@@ -6,9 +6,9 @@ import (
 )
 
 func (a *API) getSonos(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":   a.services.Sonos.Status(),
-		"speakers": a.services.Sonos.Speakers(),
+	writeJSON(w, http.StatusOK, sonosStatusResponse{
+		Status:   a.services.Sonos.Status(),
+		Speakers: a.services.Sonos.Speakers(),
 	})
 }
 
@@ -19,16 +19,14 @@ func (a *API) discoverSonos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"speakers": speakers,
-		"status":   a.services.Sonos.Status(),
+	writeJSON(w, http.StatusOK, sonosDiscoverResponse{
+		Speakers: speakers,
+		Status:   a.services.Sonos.Status(),
 	})
 }
 
 func (a *API) connectSonos(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		SpeakerID string `json:"speakerId"`
-	}
+	var request sonosConnectRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -44,8 +42,8 @@ func (a *API) connectSonos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"message": "Connected to Sonos speaker",
-		"status":  a.services.Sonos.Status(),
+	writeJSON(w, http.StatusOK, sonosConnectResponse{
+		Message: "Connected to Sonos speaker",
+		Status:  a.services.Sonos.Status(),
 	})
 }

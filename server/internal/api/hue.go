@@ -28,9 +28,7 @@ func (a *API) getHueLights(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) setHueBrightness(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Brightness int `json:"brightness"`
-	}
+	var request hueBrightnessRequest
 
 	if !decodeBody(w, r, &request) {
 		return
@@ -46,9 +44,9 @@ func (a *API) setHueBrightness(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"message":    "Brightness updated",
-		"brightness": request.Brightness,
+	writeJSON(w, http.StatusOK, hueBrightnessResponse{
+		Message:    "Brightness updated",
+		Brightness: request.Brightness,
 	})
 }
 
@@ -58,9 +56,7 @@ func (a *API) turnHueOn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{
-		"message": "Hue lights switched on",
-	})
+	writeJSON(w, http.StatusOK, messageResponse{Message: "Hue lights switched on"})
 }
 
 func (a *API) turnHueOff(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +65,5 @@ func (a *API) turnHueOff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{
-		"message": "Hue lights switched off",
-	})
+	writeJSON(w, http.StatusOK, messageResponse{Message: "Hue lights switched off"})
 }

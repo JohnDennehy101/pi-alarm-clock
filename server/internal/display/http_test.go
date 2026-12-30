@@ -38,11 +38,11 @@ func (s *fakeBusSource) load(
 	}
 }
 
-func getBoardPNG(t *testing.T, handler http.Handler, target string) *httptest.ResponseRecorder {
+func getBoardPNG(t *testing.T, handler http.Handler, target string) {
 	t.Helper()
 
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, target, nil))
+	handler.ServeHTTP(recorder, httptest.NewRequestWithContext(context.Background(), http.MethodGet, target, nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("GET %s = %d, want 200", target, recorder.Code)
@@ -65,8 +65,6 @@ func getBoardPNG(t *testing.T, handler http.Handler, target string) *httptest.Re
 			BoardHeight,
 		)
 	}
-
-	return recorder
 }
 
 func TestLiveBoardBusPanelsResolveThroughSource(t *testing.T) {

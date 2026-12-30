@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/johndennehy101/pi-alarm-clock/server/internal/app"
 	"github.com/johndennehy101/pi-alarm-clock/server/internal/database"
+	"github.com/johndennehy101/pi-alarm-clock/server/internal/media"
 )
 
 func newMediaTestAPI(t *testing.T) (http.Handler, *database.Database) {
@@ -26,9 +26,11 @@ func newMediaTestAPI(t *testing.T) (http.Handler, *database.Database) {
 		t.Fatalf("database.New: %v", err)
 	}
 
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 
-	a := &API{services: &app.Services{Media: db.MediaRepository}}
+	a := &API{services: &Services{
+		MediaService: media.NewService(media.NewRepositoryPort(db.MediaRepository)),
+	}}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/media", a.listMedia)
@@ -36,7 +38,7 @@ func newMediaTestAPI(t *testing.T) (http.Handler, *database.Database) {
 	mux.HandleFunc("DELETE /api/v1/media/{id}", a.deleteMedia)
 	mux.Handle(
 		"/media/",
-		http.StripPrefix("/media/", app.NewMediaHandler(db.MediaRepository)),
+		http.StripPrefix("/media/", NewMediaHandler(media.NewRepositoryPort(db.MediaRepository))),
 	)
 
 	return mux, db
@@ -70,7 +72,7 @@ func multipartImageUpload(t *testing.T, filename string, content []byte) (*bytes
 func postMediaUpload(t *testing.T, handler http.Handler, body *bytes.Buffer, contentType string) *httptest.ResponseRecorder {
 	t.Helper()
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/media", body)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/v1/media", body)
 	req.Header.Set("Content-Type", contentType)
 
 	rec := httptest.NewRecorder()
@@ -106,24 +108,28 @@ type mediaListingItem struct {
 func TestMediaListAPI(t *testing.T) {
 	handler, db := newMediaTestAPI(t)
 
-	santa, err := db.MediaRepository.Insert("santa.jpg", encodeMediaTestJPEG(t))
+	santa, err := db.MediaRepository.Insert(context.Background(), "santa.jpg", encodeMediaTestJPEG(t))
 	if err != nil {
 		t.Fatalf("Insert santa: %v", err)
 	}
 
-	aurora, err := db.MediaRepository.Insert("aurora.jpg", encodeMediaTestJPEG(t))
+	aurora, err := db.MediaRepository.Insert(context.Background(), "aurora.jpg", encodeMediaTestJPEG(t))
 	if err != nil {
 		t.Fatalf("Insert aurora: %v", err)
 	}
 
-	if _, err := db.CalendarRepository.Create(
-		"Summer", "standard", "2026-06-01", "2026-06-30", []string{santa.ID},
-	); err != nil {
+	if _, err := db.CalendarRepository.Create(context.Background(), database.CalendarDraft{
+		Name:      "Summer",
+		Type:      "standard",
+		StartDate: "2026-06-01",
+		EndDate:   "2026-06-30",
+		Pool:      []string{santa.ID},
+	}); err != nil {
 		t.Fatalf("Create Summer: %v", err)
 	}
 
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/media", nil))
+	handler.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/media", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list = %d: %s", rec.Code, rec.Body)
 	}
@@ -174,7 +180,7 @@ func TestMediaListAPI(t *testing.T) {
 func TestMediaServingAPI(t *testing.T) {
 	_, db := newMediaTestAPI(t)
 
-	item, err := db.MediaRepository.Insert("santa.jpg", encodeMediaTestJPEG(t))
+	item, err := db.MediaRepository.Insert(context.Background(), "santa.jpg", encodeMediaTestJPEG(t))
 	if err != nil {
 		t.Fatalf("Insert santa: %v", err)
 	}
@@ -182,11 +188,11 @@ func TestMediaServingAPI(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.Handle(
 		"/media/",
-		http.StripPrefix("/media/", app.NewMediaHandler(db.MediaRepository)),
+		http.StripPrefix("/media/", NewMediaHandler(media.NewRepositoryPort(db.MediaRepository))),
 	)
 
 	original := httptest.NewRecorder()
-	mux.ServeHTTP(original, httptest.NewRequest(
+	mux.ServeHTTP(original, httptest.NewRequestWithContext(context.Background(),
 		http.MethodGet, "/media/"+item.ID+".jpg", nil,
 	))
 	if original.Code != http.StatusOK {
@@ -201,7 +207,7 @@ func TestMediaServingAPI(t *testing.T) {
 	}
 
 	thumbnail := httptest.NewRecorder()
-	mux.ServeHTTP(thumbnail, httptest.NewRequest(
+	mux.ServeHTTP(thumbnail, httptest.NewRequestWithContext(context.Background(),
 		http.MethodGet, "/media/thumbs/"+item.ID+".jpg", nil,
 	))
 	if thumbnail.Code != http.StatusOK {
@@ -213,13 +219,13 @@ func TestMediaServingAPI(t *testing.T) {
 	}
 
 	missing := httptest.NewRecorder()
-	mux.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/media/missing.jpg", nil))
+	mux.ServeHTTP(missing, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/media/missing.jpg", nil))
 	if missing.Code != http.StatusNotFound {
 		t.Errorf("missing = %d, want 404", missing.Code)
 	}
 
 	post := httptest.NewRecorder()
-	mux.ServeHTTP(post, httptest.NewRequest(http.MethodPost, "/media/"+item.ID+".jpg", nil))
+	mux.ServeHTTP(post, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/media/"+item.ID+".jpg", nil))
 	if post.Code != http.StatusMethodNotAllowed {
 		t.Errorf("post = %d, want 405", post.Code)
 	}
@@ -232,24 +238,24 @@ func TestMediaServingImportedOriginalAPI(t *testing.T) {
 	dataDir := t.TempDir()
 
 	imageDir := filepath.Join(dataDir, "advent_images")
-	if err := os.MkdirAll(imageDir, 0o755); err != nil {
+	if err := os.MkdirAll(imageDir, 0o750); err != nil {
 		t.Fatalf("images dir: %v", err)
 	}
 
 	if err := os.WriteFile(
-		filepath.Join(imageDir, "a.jpg"), encodeMediaTestJPEG(t), 0o644,
+		filepath.Join(imageDir, "a.jpg"), encodeMediaTestJPEG(t), 0o600,
 	); err != nil {
 		t.Fatalf("writing a.jpg: %v", err)
 	}
 
-	if err := os.MkdirAll(filepath.Join(dataDir, "calendar"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dataDir, "calendar"), 0o750); err != nil {
 		t.Fatalf("calendar dir: %v", err)
 	}
 
 	config := "images:\n  advent: " + imageDir + "\n"
 	if err := os.WriteFile(
 		filepath.Join(dataDir, "calendar", "calendar.yml"),
-		[]byte(config), 0o644,
+		[]byte(config), 0o600,
 	); err != nil {
 		t.Fatalf("writing calendar.yml: %v", err)
 	}
@@ -258,9 +264,9 @@ func TestMediaServingImportedOriginalAPI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("database.New: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
-	items, err := db.MediaRepository.List()
+	items, err := db.MediaRepository.List(context.Background())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -272,7 +278,7 @@ func TestMediaServingImportedOriginalAPI(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.Handle(
 		"/media/",
-		http.StripPrefix("/media/", app.NewMediaHandler(db.MediaRepository)),
+		http.StripPrefix("/media/", NewMediaHandler(media.NewRepositoryPort(db.MediaRepository))),
 	)
 
 	for _, path := range []string{
@@ -280,7 +286,7 @@ func TestMediaServingImportedOriginalAPI(t *testing.T) {
 		"/media/thumbs/" + items[0].ID + ".jpg",
 	} {
 		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		mux.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
 
 		if rec.Code != http.StatusOK {
 			t.Errorf("%s = %d: %s", path, rec.Code, rec.Body)
@@ -308,7 +314,7 @@ func TestMediaUploadAPI(t *testing.T) {
 	}
 
 	listing := httptest.NewRecorder()
-	handler.ServeHTTP(listing, httptest.NewRequest(http.MethodGet, "/api/v1/media", nil))
+	handler.ServeHTTP(listing, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/media", nil))
 	if listing.Code != http.StatusOK {
 		t.Fatalf("list = %d: %s", listing.Code, listing.Body)
 	}
@@ -325,7 +331,7 @@ func TestMediaUploadAPI(t *testing.T) {
 	}
 
 	preview := httptest.NewRecorder()
-	handler.ServeHTTP(preview, httptest.NewRequest(
+	handler.ServeHTTP(preview, httptest.NewRequestWithContext(context.Background(),
 		http.MethodGet, "/media/thumbs/"+uploaded.ID+".jpg", nil,
 	))
 	if preview.Code != http.StatusOK {
@@ -336,7 +342,7 @@ func TestMediaUploadAPI(t *testing.T) {
 		t.Error("preview body is empty")
 	}
 
-	items, err := db.MediaRepository.List()
+	items, err := db.MediaRepository.List(context.Background())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -368,7 +374,7 @@ func TestMediaUploadRejectsUnsupported(t *testing.T) {
 	}
 
 	listing := httptest.NewRecorder()
-	handler.ServeHTTP(listing, httptest.NewRequest(http.MethodGet, "/api/v1/media", nil))
+	handler.ServeHTTP(listing, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/media", nil))
 
 	var after struct {
 		Items []mediaListingItem `json:"items"`
@@ -406,7 +412,7 @@ func TestMediaUploadRejectsOversized(t *testing.T) {
 	}
 
 	listing := httptest.NewRecorder()
-	handler.ServeHTTP(listing, httptest.NewRequest(http.MethodGet, "/api/v1/media", nil))
+	handler.ServeHTTP(listing, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/media", nil))
 
 	var after struct {
 		Items []mediaListingItem `json:"items"`
@@ -425,7 +431,7 @@ func deleteMediaItem(t *testing.T, handler http.Handler, id string) *httptest.Re
 	t.Helper()
 
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/media/"+id, nil))
+	handler.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodDelete, "/api/v1/media/"+id, nil))
 
 	return rec
 }
@@ -433,12 +439,12 @@ func deleteMediaItem(t *testing.T, handler http.Handler, id string) *httptest.Re
 func TestMediaDeleteUnusedItem(t *testing.T) {
 	handler, db := newMediaTestAPI(t)
 
-	item, err := db.MediaRepository.Insert("santa.jpg", encodeMediaTestJPEG(t))
+	item, err := db.MediaRepository.Insert(context.Background(), "santa.jpg", encodeMediaTestJPEG(t))
 	if err != nil {
 		t.Fatalf("Insert santa: %v", err)
 	}
 
-	original, thumbnail, err := db.MediaRepository.StoredPaths(item.ID)
+	original, thumbnail, err := db.MediaRepository.StoredPaths(context.Background(), item.ID)
 	if err != nil {
 		t.Fatalf("StoredPaths: %v", err)
 	}
@@ -448,7 +454,7 @@ func TestMediaDeleteUnusedItem(t *testing.T) {
 		t.Fatalf("delete = %d: %s", rec.Code, rec.Body)
 	}
 
-	items, err := db.MediaRepository.List()
+	items, err := db.MediaRepository.List(context.Background())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -466,14 +472,18 @@ func TestMediaDeleteUnusedItem(t *testing.T) {
 func TestMediaDeleteReferencedItem(t *testing.T) {
 	handler, db := newMediaTestAPI(t)
 
-	item, err := db.MediaRepository.Insert("santa.jpg", encodeMediaTestJPEG(t))
+	item, err := db.MediaRepository.Insert(context.Background(), "santa.jpg", encodeMediaTestJPEG(t))
 	if err != nil {
 		t.Fatalf("Insert santa: %v", err)
 	}
 
-	if _, err := db.CalendarRepository.Create(
-		"Summer", "standard", "2026-06-01", "2026-06-30", []string{item.ID},
-	); err != nil {
+	if _, err := db.CalendarRepository.Create(context.Background(), database.CalendarDraft{
+		Name:      "Summer",
+		Type:      "standard",
+		StartDate: "2026-06-01",
+		EndDate:   "2026-06-30",
+		Pool:      []string{item.ID},
+	}); err != nil {
 		t.Fatalf("Create Summer: %v", err)
 	}
 
@@ -493,7 +503,7 @@ func TestMediaDeleteReferencedItem(t *testing.T) {
 		t.Errorf("error = %q, want it to name the referencing calendar", failure.Error)
 	}
 
-	items, err := db.MediaRepository.List()
+	items, err := db.MediaRepository.List(context.Background())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -501,7 +511,7 @@ func TestMediaDeleteReferencedItem(t *testing.T) {
 		t.Fatalf("items after refused delete = %+v, want the item kept", items)
 	}
 
-	original, thumbnail, err := db.MediaRepository.StoredPaths(item.ID)
+	original, thumbnail, err := db.MediaRepository.StoredPaths(context.Background(), item.ID)
 	if err != nil {
 		t.Fatalf("StoredPaths: %v", err)
 	}
